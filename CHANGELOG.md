@@ -9,6 +9,7 @@
 - The seabed takes a place and a size: `{kind: "sand", y: 1240}`, `{kind: "algae", count: 34, height: 380}`.
 - Times relative to the scene: `"+2.5"`. Words with an apostrophe («Γι' αυτό») are found as spoken.
 - A seabed can list its parts each with its own options: `{kinds: [{kind: "sand", y: 1240}, {kind: "algae", count: 34, height: 380}]}`. A shoal with a time fades in over 20 frames from 8 frames before it, as in fish-videos (`fadeIn` on any drawing to choose).
+- Maps as in fish-videos' MedMap: `bounds` (zoom 1 shows that area, so the same zoom numbers), the Suez route by name with the fish swimming along it, the canal lighting up, rotated and sized sea labels, labels and the route drawn with the same timing, widths and dashes. Times like `"σουεζ+1.33"` (a word plus seconds).
 - «Γι'» as a start or end word is that word, never the start of «για» or «γιατί».
 - `make_story` with `patch: true` changes only the scenes given and keeps the rest. `alt: ""` on the reveal leaves out the «ή αλλιώς» chip.
 

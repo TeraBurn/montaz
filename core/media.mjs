@@ -3,6 +3,7 @@
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { cacheDir } from './config.mjs';
@@ -100,6 +101,16 @@ export async function contentBox(file, width, height) {
   if (w <= 0 || h <= 0 || (w >= width - 4 && h >= height - 4)) return null;
   const r = (v) => Math.round(v * 10000) / 10000;
   return { x: r(x / width), y: r(y / height), w: r(w / width), h: r(h / height) };
+}
+
+/** A picture made small (width px) as a WebP data: URL, for graphics, which may not load files. */
+export async function smallImage(file, width = 380) {
+  const out = path.join(os.tmpdir(), `montaz-small-${process.pid}-${Date.now()}.webp`);
+  const r = await run(['-y', '-i', file, '-vf', `scale=${Math.round(width)}:-2`, '-c:v', 'libwebp', '-quality', '88', '-frames:v', '1', out]);
+  if (r.code !== 0 || !fs.existsSync(out)) throw new Error(`Could not make a small copy of "${path.basename(file)}": ${r.stderr.slice(-200)}`);
+  const data = fs.readFileSync(out).toString('base64');
+  fs.rmSync(out, { force: true });
+  return 'data:image/webp;base64,' + data;
 }
 
 /**

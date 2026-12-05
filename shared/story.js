@@ -8,7 +8,7 @@
 import { addClip, ensureTrack, pictureRect, wordTime } from './model.js';
 import { importSubtitles } from './subtitles.js';
 import { dimHtml, OCEAN_FRONT_HTML, oceanBackHtml } from './looks.js';
-import { findPlace, fitCamera, mapHtml, resolveLabel } from './maps.js';
+import { ROUTES, findPlace, fitCamera, mapHtml, resolveLabel } from './maps.js';
 import { DRAW_KINDS, GAUGE_KINDS, drawHtml, gaugeSize, makeCtx, panelHtml, tintHtml } from './gfx.js';
 
 const GAUGES = GAUGE_KINDS;
@@ -126,6 +126,11 @@ export function buildStory(p, opts) {
     if (typeof v === 'number') return v;
     // "+2.5": seconds from the scene's start (fish-videos counts frames from the scene's start: frames / 30)
     if (/^\+\d/.test(v)) return r3(s.start + parseFloat(v.slice(1)));
+    const off = String(v).match(/^(.*\S)\s*([+-]\d+(?:\.\d+)?)$/);
+    if (off) {
+      const w = timeOf(s, off[1], null, what, from);
+      return w == null ? fallback : r3(w + parseFloat(off[2]));
+    }
     const t = wordTime(words, v, from);
     if (t == null || t > s.end + 0.5) {
       warnings.push(`"${v}" (${what}) is not said in scene ${s.i + 1}; placed at ${r3(fallback)}s.`);
@@ -272,12 +277,15 @@ export function buildStory(p, opts) {
       const l = typeof l0 === 'string' ? { text: l0 } : l0;
       const r = resolveLabel(l);
       if (r.error) return warnings.push(`Map in scene ${s.i + 1}: ${r.error}`);
-      labels.push({ text: r.text, lonlat: r.lonlat, kind: r.kind, t: local(l.at, 0.6 + labels.length * 0.5, `place "${r.text}"`), until: until(l.until, `place "${r.text}"`) });
+      labels.push({ text: r.text, lonlat: r.lonlat, kind: r.kind, t: local(l.at, 0.6 + labels.length * 0.5, `place "${r.text}"`), until: until(l.until, `place "${r.text}"`), rotate: l.rotate, size: l.size });
     });
     let route = null;
-    if (spec.route?.points?.length) {
+    const named = typeof spec.route === 'string' ? spec.route : typeof spec.route?.points === 'string' ? spec.route.points : null;
+    const rspec = typeof spec.route === 'string' ? { points: spec.route } : spec.route;
+    if (named && !ROUTES[named.toLowerCase()]) warnings.push(`Map in scene ${s.i + 1}: no route called "${named}"; routes: ${Object.keys(ROUTES).join(', ')}, or a list of places.`);
+    if (named ? ROUTES[named.toLowerCase()] : rspec?.points?.length) {
       const points = [];
-      for (const pt of spec.route.points) {
+      for (const pt of named ? ROUTES[named.toLowerCase()] : rspec.points) {
         if (Array.isArray(pt)) points.push(pt);
         else {
           const f = findPlace(pt);
@@ -286,13 +294,22 @@ export function buildStory(p, opts) {
         }
       }
       if (points.length > 1) {
-        const t0 = local(spec.route.at, 0.8, 'route');
-        const t1 = until(spec.route.until, 'route');
-        route = { points, t0, t1: t1 != null && t1 > t0 ? t1 : r3(t0 + Math.min(3, Math.max(1.2, (s.end - s.start) * 0.5))), color: spec.route.color ? colors[spec.route.color] || spec.route.color : colors.accent };
+        const t0 = local(rspec.at, 0.8, 'route');
+        const t1 = until(rspec.until, 'route');
+        route = { points, t0, t1: t1 != null && t1 > t0 ? t1 : r3(t0 + Math.min(3, Math.max(1.2, (s.end - s.start) * 0.5))), color: rspec.color ? colors[rspec.color] || rspec.color : colors.accent, from: Math.max(0, Math.min(0.95, +rspec.from || 0)), fish: rspec.fishSrc || null };
       }
     }
+    // The Suez Canal lit up: from 0.4 s before its time to 0.67 s after (fish-videos: 12 frames before the word, 20 after).
+    let canal = null;
+    if (spec.canal) {
+      const c = spec.canal === true ? {} : spec.canal;
+      const at = local(c.at, 1, 'canal');
+      const u = until(c.until, 'canal');
+      canal = { t0: r3(Math.max(0, at - (c.until == null ? 0.4 : 0))), t1: u != null && u > at ? u : r3(at + 0.67) };
+    }
+    const bounds = Array.isArray(spec.bounds) && spec.bounds.length === 2 ? spec.bounds : null;
     const pts = [...labels.map((l) => l.lonlat), ...(route?.points || [])];
-    const fit = fitCamera(pts, W / H);
+    const fit = bounds ? { lon: (bounds[0][0] + bounds[1][0]) / 2, lat: (bounds[0][1] + bounds[1][1]) / 2, zoom: 1 } : fitCamera(pts, W / H);
     let camera;
     if (spec.camera?.length) {
       camera = spec.camera.map((k, n) => {
@@ -302,8 +319,8 @@ export function buildStory(p, opts) {
         return { t: n === 0 && k.at == null ? 0 : local(k.at, 0, 'camera'), lon, lat, zoom: k.zoom ?? fit.zoom };
       });
       camera.sort((a, b) => a.t - b.t);
-    } else camera = pts.length ? [{ t: 0, lon: fit.lon, lat: fit.lat, zoom: r3(fit.zoom / 2.2) }, { t: 1.6, ...fit }] : [{ t: 0, ...fit }];
-    const html = mapHtml({ camera, labels, routes: route ? [route] : [], fontCss: opts.mapFontCss || '', colors: colors.accent ? { accent: colors.accent } : {} });
+    } else camera = bounds ? [{ t: 0, ...fit }] : pts.length ? [{ t: 0, lon: fit.lon, lat: fit.lat, zoom: r3(fit.zoom / 2.2) }, { t: 1.6, ...fit }] : [{ t: 0, ...fit }];
+    const html = mapHtml({ camera, labels, routes: route ? [route] : [], canal, bounds, fontCss: opts.mapFontCss || '', colors: colors.accent ? { accent: colors.accent } : {} });
     return { html, labels: labels.length, route: !!route };
   };
 

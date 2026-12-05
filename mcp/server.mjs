@@ -627,11 +627,7 @@ const sceneShape = z.object({
   kind: z.enum(['fish', 'reveal', 'full', 'cta', 'map']).optional().describe('reveal: name; full, cta: end cards; map (or id map…): Mediterranean.'),
   mood: z.enum(['shallow', 'deep', 'warm', 'danger', 'barren']).optional(),
   seabed: z.union([z.string(), z.object({}).catchall(z.any())]).optional().describe(`${SEABEDS.join(', ')}, joined by +, or {kind, y, count, height}.`),
-  map: z.object({
-    labels: z.array(z.union([z.string(), z.object({ text: z.string(), place: z.string().optional(), lon: z.number().optional(), lat: z.number().optional(), kind: z.enum(['sea', 'country', 'pin']).optional(), at: when, until: when })])).optional().describe('Greek place names (seas, countries, islands, cities) or lon/lat.'),
-    route: z.object({ points: z.array(z.union([z.string(), z.array(z.number())])), at: when, until: when, color: z.string().optional() }).optional().describe('A line drawn from place to place.'),
-    camera: z.array(z.object({ at: when, place: z.string().optional(), lon: z.number().optional(), lat: z.number().optional(), zoom: z.number().optional() })).optional().describe('Default: wide, then in. zoom 1 = 60° wide.'),
-  }).optional(),
+  map: z.any().optional().describe('Mediterranean map {labels: [Greek place or {text, lon, lat, kind: sea|country|pin, at, until, rotate, size}], route: places/[lon,lat] or "suez", or {points, at, until, from, fish}, canal: {at}, bounds: [[W,S],[E,N]] (zoom 1 = bounds), camera: [{at, place or lon/lat, zoom}]}.'),
   photo: z.union([z.string(), z.number()]).optional().describe('One photo, default place.'),
   fish: z.array(fishShape).optional().describe('Several, placed; at, until, from {x,y}, moveAt, moveUntil, ease.'),
   headline: z.object({ text: z.string(), at: when, until: when, size: z.number().optional(), x: z.number().optional(), y: z.number().optional() }).optional(),
@@ -768,6 +764,13 @@ async function makeStory(a, tr = null) {
   for (const s of specs) if (!s.fish && Array.isArray(s.fishSpec)) for (const f of s.fishSpec) if (typeof f.photo === 'number' && photoFiles.length && f.photo >= photoFiles.length && s.photo == null) f.photo %= photoFiles.length;
   const scenes = specs.map(({ fishSpec, ...s }) => ({ ...s, fish: (fishSpec || []).map((f) => ({ ...f, assetId: photoRef(f.photo, 0) })).filter((f) => f.assetId) }));
 
+  for (const s of scenes) {
+    const r = s.map?.route;
+    if (!r || typeof r !== 'object' || r.fish == null || r.fish === false) continue;
+    const aid = photoRef(r.fish === true ? 0 : r.fish, 0);
+    const file = files.find((f) => idOf(f) === aid);
+    s.map = { ...s.map, route: { ...r, fishSrc: file ? await media.smallImage(file, 380) : null } };
+  }
   const { p, result } = mutate(id, tr ? 'translate story' : 'make story', (p) => {
     if (!m.timelineWords(p).length) p.words = words;
     // What the story was made from, so it can be made again in another language (translate_story).
