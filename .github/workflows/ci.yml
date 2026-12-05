@@ -3,6 +3,8 @@
 # - push / pull request: type check, UI build and the four test suites on Windows.
 # - "Run workflow" button (Actions tab) or a version tag (v0.2.0): the same checks on Windows and macOS,
 #   then the installers, attached to the run as downloadable artifacts.
+# - a version tag (v0.1.0, matching package.json) also creates a *draft* GitHub release with the installers;
+#   it becomes public only when someone presses "Publish release".
 #
 # Code signing: the builds are unsigned for now. When a certificate is available (for example the free
 # SignPath Foundation one for open-source projects, which signs artifacts produced by this workflow),
@@ -98,3 +100,41 @@ jobs:
             release/*.dmg
           if-no-files-found: error
           retention-days: 14
+
+  release:
+    name: Draft release
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag must match the version in package.json
+        run: |
+          v="v$(node -p "require('./package.json').version")"
+          [ "$v" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME does not match package.json ($v)"; exit 1; }
+      - uses: actions/download-artifact@v4
+        with:
+          path: installers
+          merge-multiple: true
+      - name: Create a draft release with the installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'EOF'
+          Montaz is an open-source video editor that Claude drives through MCP, with ElevenLabs for voiceover, transcription, sound effects and music. Projects stay on your computer.
+
+          **Windows**
+          - `Montaz-Setup-…-x64.exe`: installer (per user, no admin rights needed; uninstall from Settings → Apps).
+          - `Montaz-…-win-x64.zip`: portable; unzip outside Documents/Desktop/OneDrive and run `Montaz.exe`.
+
+          **macOS** (Apple Silicon)
+          - `Montaz-…-mac-arm64.dmg`: drag Montaz to Applications. The first time, right-click → Open.
+
+          These builds are not code-signed yet, so Windows SmartScreen and some antivirus programs may warn. See the [code signing policy](https://github.com/TeraBurn/montaz#code-signing-policy) and the [privacy policy](https://github.com/TeraBurn/montaz/blob/main/PRIVACY.md).
+
+          Getting started and connecting Claude: [README](https://github.com/TeraBurn/montaz#readme).
+          EOF
+          ls -la installers
+          gh release create "$GITHUB_REF_NAME" installers/* --repo "$GITHUB_REPOSITORY" --draft --title "Montaz $GITHUB_REF_NAME" --notes-file notes.md

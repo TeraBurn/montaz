@@ -7,7 +7,9 @@
 - **Windows και macOS** (Electron + React + FFmpeg). Άδεια MIT.
 - **Το Claude κάνει το μοντάζ** μέσω MCP: 26 εργαλεία για κοψίματα, τίτλους, υπότιτλους, γραφικά, αφήγηση, μουσική, εξαγωγή.
 - **ElevenLabs**: αφήγηση με χρονισμό ανά λέξη, μεταγραφή ομιλίας, ηχητικά εφέ και μουσική, με το δικό σου κλειδί.
-- **Όλα τοπικά**: τα έργα είναι απλά αρχεία JSON στον υπολογιστή σου. Τίποτα δεν ανεβαίνει πουθενά, εκτός από τις κλήσεις στο ElevenLabs που ζητάς εσύ.
+- **Όλα τοπικά**: τα έργα είναι απλά αρχεία JSON στον υπολογιστή σου. Τίποτα δεν ανεβαίνει πουθενά, εκτός από τις κλήσεις στο ElevenLabs που ζητάς εσύ ([απόρρητο](PRIVACY.md)).
+
+**Κατέβασμα:** [Releases](https://github.com/TeraBurn/montaz/releases): πρόγραμμα εγκατάστασης και zip για Windows, `.dmg` για Mac με Apple Silicon. Δες και την [πολιτική υπογραφής κώδικα (Code signing policy)](#code-signing-policy).
 
 ## Εγκατάσταση
 
@@ -43,7 +45,7 @@ npm start
 - **Παρακολούθηση συμπεριφοράς**: μπορεί να σταματήσει το `Uninstall Montaz.exe`, γιατί αντιγράφει τον εαυτό του στο Temp πριν σβήσει αρχεία, όπως κάνουν όλα τα προγράμματα απεγκατάστασης NSIS. Αν εμφανιστεί ειδοποίηση, επίλεξε να το επιτρέψεις, ή χρησιμοποίησε το zip.
 - Τίποτα από το Montaz δεν μπήκε σε καραντίνα.
 
-Η πραγματική λύση είναι η ψηφιακή υπογραφή με πιστοποιητικό. Δωρεάν πιστοποιητικό δίνει το [SignPath Foundation](https://signpath.org) σε έργα ανοιχτού κώδικα, αλλά θέλει δημόσιο αποθετήριο (π.χ. στο GitHub). Αν οριστούν οι μεταβλητές `CSC_LINK` / `CSC_KEY_PASSWORD`, το electron-builder υπογράφει αυτόματα. Μέχρι τότε μπορείς να στείλεις το αρχείο στη Trend Micro ως ψευδή συναγερμό, για να το προσθέσει στη λίστα με τα αξιόπιστα.
+Η πραγματική λύση είναι η ψηφιακή υπογραφή με πιστοποιητικό. Δωρεάν πιστοποιητικό δίνει το [SignPath Foundation](https://signpath.org) σε έργα ανοιχτού κώδικα, και η αίτηση του Montaz ετοιμάζεται (δες [Code signing policy](#code-signing-policy)). Αν οριστούν οι μεταβλητές `CSC_LINK` / `CSC_KEY_PASSWORD`, το electron-builder υπογράφει αυτόματα. Μέχρι τότε μπορείς να στείλεις το αρχείο στη Trend Micro ως ψευδή συναγερμό, για να το προσθέσει στη λίστα με τα αξιόπιστα.
 
 ## Σύνδεση με το Claude
 
@@ -126,3 +128,18 @@ npm start
 - **Layout, commands, tests**: see [CLAUDE.md](CLAUDE.md).
 
 Projects are plain JSON in `~/Montaz`. The exporter renders the same React stage as the preview in an offscreen window and verifies every captured frame, so what you see is what you get. Licence: MIT (FFmpeg is a separate program under its own licence).
+
+Downloads: [Releases](https://github.com/TeraBurn/montaz/releases) (Windows installer and portable zip, macOS Apple Silicon `.dmg`).
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
+
+*Status: the application to SignPath Foundation is in progress; releases published so far are unsigned.*
+
+- Committers and reviewers: [TeraBurn](https://github.com/TeraBurn)
+- Approvers: [TeraBurn](https://github.com/TeraBurn)
+
+Only the project's own files (`Montaz.exe` and the installer) are signed. Third-party binaries that ship inside the package keep their upstream signatures or none: the Electron runtime libraries and FFmpeg (`ffmpeg-static`). Release builds are produced only by the [CI workflow](.github/workflows/ci.yml) on GitHub-hosted runners, from a version tag, and every signing request is approved by hand.
+
+Privacy policy: [PRIVACY.md](PRIVACY.md). This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
