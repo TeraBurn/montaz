@@ -124,6 +124,8 @@ export function buildStory(p, opts) {
   const timeOf = (s, v, fallback, what, from = s.start - 0.3) => {
     if (v == null || v === '') return fallback;
     if (typeof v === 'number') return v;
+    // "+2.5": seconds from the scene's start (fish-videos counts frames from the scene's start: frames / 30)
+    if (/^\+\d/.test(v)) return r3(s.start + parseFloat(v.slice(1)));
     const t = wordTime(words, v, from);
     if (t == null || t > s.end + 0.5) {
       warnings.push(`"${v}" (${what}) is not said in scene ${s.i + 1}; placed at ${r3(fallback)}s.`);
@@ -154,16 +156,18 @@ export function buildStory(p, opts) {
 
   // Background: one drawn ocean per run of scenes with the same mood and seabed; the water's front layer over the pictures.
   const oceanScenes = scenes.filter((s) => s.kind === 'fish' || s.kind === 'reveal');
-  const bedOf = (s) => (Array.isArray(s.seabed) ? s.seabed.join('+') : s.seabed || '');
+  const bedOf = (s) => (Array.isArray(s.seabed) ? s.seabed.join('+') : s.seabed && typeof s.seabed === 'object' ? JSON.stringify(s.seabed) : s.seabed || '');
+  const bedName = (s) => (s.seabed && typeof s.seabed === 'object' && !Array.isArray(s.seabed) ? String(s.seabed.kind ?? s.seabed.kinds ?? '') : bedOf(s));
   const waterOf = (s) => `${s.mood || 'shallow'}|${bedOf(s)}`;
   for (let i = 0; i < oceanScenes.length; ) {
     const mood = oceanScenes[i].mood || 'shallow';
-    const bed = bedOf(oceanScenes[i]);
+    const bed = bedName(oceanScenes[i]);
+    const bedSpec = oceanScenes[i].seabed;
     let j = i;
     while (j + 1 < oceanScenes.length && waterOf(oceanScenes[j + 1]) === waterOf(oceanScenes[i]) && oceanScenes[j + 1].i === oceanScenes[j].i + 1) j++;
     const a = span(oceanScenes[i]);
     const b = span(oceanScenes[j]);
-    add({ type: 'graphic', html: oceanBackHtml(mood, bed), start: a.start, duration: r3(b.end - a.start), fadeIn: a.fadeIn, name: `Ocean (${mood}${bed ? ', ' + bed : ''})` }, 'V1');
+    add({ type: 'graphic', html: oceanBackHtml(mood, bedSpec && typeof bedSpec === 'object' && !Array.isArray(bedSpec) ? bedSpec : bed), start: a.start, duration: r3(b.end - a.start), fadeIn: a.fadeIn, name: `Ocean (${mood}${bed ? ', ' + bed : ''})` }, 'V1');
     add({ type: 'graphic', html: OCEAN_FRONT_HTML, start: a.start, duration: r3(b.end - a.start), fadeIn: a.fadeIn, fadeOut: b.fadeOut, name: 'Bubbles' }, 'V4');
     i = j + 1;
   }
@@ -175,20 +179,37 @@ export function buildStory(p, opts) {
   }
 
   // The whole fish stays in the frame, tail included, with room for its swimming, tilt and shadow: a photo that
-  // would reach an edge is made smaller (it keeps its place).
+  // would reach an edge is made smaller (it keeps its place). Measured on the visible fish (the photo's opaque part,
+  // asset.content), not on the photo's transparent box. A width that was asked for is kept unless the fish itself
+  // would be cut by the frame's edge; a moving photo is checked where it stops.
   const EDGE = 60;
-  const fitWidth = (s, f, want, cx, cy, rect) => {
+  const fitWidth = (s, f, want, cx, cy, rect, content) => {
     const swim = f.swim ?? 0.4;
     const aspect = rect.w / rect.h;
+    const asked = f.width != null;
     const ang = ((Math.abs(f.rotate || 0) + 1.6 * swim) * Math.PI) / 180;
     const [c, sn] = [Math.cos(ang), Math.sin(ang)];
-    const m = EDGE + 14 * swim;
-    const roomX = Math.min(cx, refW - cx) - m;
-    const roomY = Math.min(cy, refH - cy) - m - 10 * swim;
+    const m = asked ? 4 : EDGE + 14 * swim;
     const beat = 1 + 0.012 * swim;
-    const max = Math.max(80, Math.min((2 * roomX) / (c + sn / aspect), (2 * roomY) / (sn + c / aspect)) / beat);
+    let max;
+    if (content) {
+      // Visible fish inside the photo box, as fractions; the box is centred on (cx, cy). Tilt widens it a little.
+      const tilt = asked ? 1 : c + sn * (content.h / aspect / Math.max(0.05, content.w));
+      const lim = [];
+      const hx = [0.5 - content.x, content.x + content.w - 0.5].map((v) => v * tilt);
+      const hy = [0.5 - content.y, content.y + content.h - 0.5].map((v) => v / aspect);
+      if (hx[0] > 0) lim.push((cx - m) / hx[0]);
+      if (hx[1] > 0) lim.push((refW - cx - m) / hx[1]);
+      if (hy[0] > 0) lim.push((cy - m) / hy[0]);
+      if (hy[1] > 0) lim.push((refH - cy - m) / hy[1]);
+      max = Math.max(80, Math.min(...lim) / beat);
+    } else {
+      const roomX = Math.min(cx, refW - cx) - m;
+      const roomY = Math.min(cy, refH - cy) - m - 10 * swim;
+      max = Math.max(80, Math.min((2 * roomX) / (c + sn / aspect), (2 * roomY) / (sn + c / aspect)) / beat);
+    }
     if (want <= max) return want;
-    if (f.width != null) warnings.push(`Scene ${s.i + 1}: a photo was made smaller (${Math.round(want)} → ${Math.round(max)} px) so the whole fish stays in the frame.`);
+    if (asked) warnings.push(`Scene ${s.i + 1}: a photo was made smaller (${Math.round(want)} → ${Math.round(max)} px) so the whole fish stays in the frame.`);
     return Math.floor(max);
   };
   const placeFish = (s, f, defaults) => {
@@ -196,13 +217,30 @@ export function buildStory(p, opts) {
     const rect = pictureRect(asset, 'contain', W, H);
     const cx = fx(f.x ?? refW / 2) * refW;
     const cy = fy(f.y ?? defaults.y) * refH;
-    const width = fitWidth(s, f, f.width ?? defaults.width, cx, cy, { w: rect.w * (refW / W), h: rect.h * (refW / W) }) * (W / refW);
-    const sp = span(s);
+    const width = fitWidth(s, f, f.width ?? defaults.width, cx, cy, { w: rect.w * (refW / W), h: rect.h * (refW / W) }, asset?.content) * (W / refW);
+    // Comes and goes on words (at / until), else with its scene
+    const whole = span(s);
+    let sp = whole;
+    if (f.at != null || f.until != null) {
+      const l = life(s, f.at, f.until, 'photo');
+      const start = f.at != null ? l.start : whole.start;
+      // Without "until" it stays to the scene's end and runs into the next one like any photo.
+      const end = f.until != null ? r3(l.start + l.duration) : whole.end;
+      sp = { start, end, fadeIn: f.at != null ? 0.33 : whole.fadeIn, fadeOut: f.until != null ? Math.max(0.33, l.fadeOut || 0) : whole.fadeOut };
+    }
+    // Swims in from (from.x, from.y) to (x, y) between moveAt and moveUntil (default: over the whole scene), easing out
+    let motion;
+    if (f.from && (f.from.x != null || f.from.y != null)) {
+      const t0 = f.moveAt != null ? r3(Math.max(0, timeOf(s, f.moveAt, sp.start, 'photo (moveAt)') - sp.start)) : 0;
+      const t1 = f.moveUntil != null ? r3(Math.max(t0 + 0.1, timeOf(s, f.moveUntil, sp.end, 'photo (moveUntil)') - sp.start)) : r3(sp.end - sp.start);
+      motion = { from: { x: r3(fx(f.from.x ?? f.x ?? refW / 2)), y: r3(fy(f.from.y ?? f.y ?? defaults.y)) }, t0, t1, ease: f.ease || 'out' };
+    }
     return add(
       {
         assetId: f.assetId,
         start: sp.start,
         duration: r3(sp.end - sp.start),
+        ...(motion ? { motion } : {}),
         fit: 'contain',
         x: r3(fx(f.x ?? refW / 2)),
         y: r3(fy(f.y ?? defaults.y)),
@@ -426,7 +464,8 @@ export function buildStory(p, opts) {
     }
     if (s.surface != null && s.surface !== false) {
       const o = typeof s.surface === 'number' ? { y: s.surface } : s.surface === true ? {} : s.surface;
-      add({ type: 'graphic', html: drawHtml({ ...o, kind: 'surface' }, ctx), start: sp.start, duration: r3(sp.end - sp.start), fadeIn: sp.fadeIn, fadeOut: sp.fadeOut, name: 'Surface' }, 'V1');
+      const l = lifeOrSpan(s, o.at, o.until, 'surface');
+      add({ type: 'graphic', html: drawHtml({ ...o, kind: 'surface' }, ctx), ...l, name: 'Surface' }, 'V1');
       made.push('surface');
     }
     const draws = (s.draw || []).filter((g) => {

@@ -88,6 +88,21 @@ export async function probe(file) {
 }
 
 /**
+ * The visible part of a cut-out picture (PNG/WebP with transparency): its opaque box as fractions of the picture,
+ * { x, y, w, h }, or null when the picture has no transparent margin worth knowing about.
+ */
+export async function contentBox(file, width, height) {
+  if (!/\.(png|webp)$/i.test(file) || !width || !height) return null;
+  const { stderr } = await run(['-hide_banner', '-i', file, '-vf', 'format=rgba,alphaextract,cropdetect=limit=24:round=2:reset=0:skip=0', '-frames:v', '1', '-f', 'null', '-']);
+  const all = [...stderr.matchAll(/crop=(\d+):(\d+):(\d+):(\d+)/g)];
+  if (!all.length) return null;
+  const [w, h, x, y] = all[all.length - 1].slice(1).map(Number);
+  if (w <= 0 || h <= 0 || (w >= width - 4 && h >= height - 4)) return null;
+  const r = (v) => Math.round(v * 10000) / 10000;
+  return { x: r(x / width), y: r(y / height), w: r(w / width), h: r(h / height) };
+}
+
+/**
  * Adds files to a project. Files stay where they are (videos are big); only what Chromium can't play
  * (HEVC from phones, ProRes, …) gets an H.264 proxy inside the project.
  */
@@ -98,6 +113,10 @@ export async function importMedia(projectId, paths, { copy = false } = {}) {
     const file = path.resolve(raw);
     const existing = Object.values(p.assets).find((a) => path.resolve(assetPath(projectId, a, { original: true })) === file);
     if (existing) {
+      // Pictures added before Montaz measured the visible part: measure them now.
+      if (existing.type === 'image' && existing.content === undefined) {
+        existing.content = await contentBox(file, existing.width, existing.height).catch(() => null);
+      }
       added.push(existing);
       continue;
     }
@@ -119,6 +138,7 @@ export async function importMedia(projectId, paths, { copy = false } = {}) {
       fps: info.fps,
       hasAudio: info.hasAudio,
     };
+    if (info.type === 'image') asset.content = await contentBox(file, info.width, info.height).catch(() => null);
     const ext = path.extname(file).toLowerCase();
     const needsProxy = (info.type === 'video' && !WEB_VIDEO_CODECS.has(info.videoCodec)) || (info.type === 'audio' && !WEB_AUDIO_EXT.has(ext));
     if (needsProxy) {

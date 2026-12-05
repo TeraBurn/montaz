@@ -620,23 +620,23 @@ const fishShape = z.object({
   photo: z.union([z.string(), z.number()]).optional().describe('Photo name, index or path.'),
   x: z.number().optional(), y: z.number().optional(), width: z.number().optional().describe('px of a 1080 (or 1920) wide frame.'),
   flip: z.boolean().optional(), swim: z.number().optional(), rotate: z.number().optional(), opacity: z.number().optional(),
-});
+}).catchall(z.any());
 const sceneShape = z.object({
   id: z.string().optional().describe('A fish-videos scene id (hook, marks, reveal, full, cta…).'),
   start: z.number().optional(), at: z.string().optional().describe('Or start on a spoken word.'),
-  kind: z.enum(['fish', 'reveal', 'full', 'cta', 'map']).optional().describe('reveal: the name; full: full-video card; cta: app card; map: Mediterranean map (ids starting "map" too).'),
+  kind: z.enum(['fish', 'reveal', 'full', 'cta', 'map']).optional().describe('reveal: name; full, cta: end cards; map (or id map…): Mediterranean.'),
   mood: z.enum(['shallow', 'deep', 'warm', 'danger', 'barren']).optional(),
-  seabed: z.string().optional().describe(`Seabed under the water: ${SEABEDS.join(', ')}, or several joined by +.`),
+  seabed: z.union([z.string(), z.object({}).catchall(z.any())]).optional().describe(`${SEABEDS.join(', ')}, joined by +, or {kind, y, count, height}.`),
   map: z.object({
-    labels: z.array(z.union([z.string(), z.object({ text: z.string(), place: z.string().optional(), lon: z.number().optional(), lat: z.number().optional(), kind: z.enum(['sea', 'country', 'pin']).optional(), at: when, until: when })])).optional().describe('Place names (Greek: seas, countries, islands, cities, straits) or lon/lat.'),
+    labels: z.array(z.union([z.string(), z.object({ text: z.string(), place: z.string().optional(), lon: z.number().optional(), lat: z.number().optional(), kind: z.enum(['sea', 'country', 'pin']).optional(), at: when, until: when })])).optional().describe('Greek place names (seas, countries, islands, cities) or lon/lat.'),
     route: z.object({ points: z.array(z.union([z.string(), z.array(z.number())])), at: when, until: when, color: z.string().optional() }).optional().describe('A line drawn from place to place.'),
-    camera: z.array(z.object({ at: when, place: z.string().optional(), lon: z.number().optional(), lat: z.number().optional(), zoom: z.number().optional() })).optional().describe('Default: wide, then moves in on the places. zoom 1 = 60° of longitude.'),
+    camera: z.array(z.object({ at: when, place: z.string().optional(), lon: z.number().optional(), lat: z.number().optional(), zoom: z.number().optional() })).optional().describe('Default: wide, then in. zoom 1 = 60° wide.'),
   }).optional(),
   photo: z.union([z.string(), z.number()]).optional().describe('One photo, default place.'),
-  fish: z.array(fishShape).optional().describe('Several, or placed.'),
+  fish: z.array(fishShape).optional().describe('Several, placed; at, until, from {x,y}, moveAt, moveUntil, ease.'),
   headline: z.object({ text: z.string(), at: when, until: when, size: z.number().optional(), x: z.number().optional(), y: z.number().optional() }).optional(),
-  chips: z.array(z.object({ text: z.string(), at: when, until: when, color: z.string().optional().describe('card (dark), accent, danger, blue, pink or CSS.'), x: z.number().optional(), y: z.number().optional(), row: z.number().optional(), size: z.number().optional(), anchor: z.enum(['center', 'left', 'right']).optional() })).optional().describe('Labels. at/until: spoken word or seconds.'),
-  rings: z.array(z.object({ x: z.number(), y: z.number(), r: z.number().optional(), rx: z.number().optional(), ry: z.number().optional(), at: when, until: when, on: z.number().optional().describe('Photo index in the scene.'), dashed: z.boolean().optional(), color: z.string().optional(), rotate: z.number().optional() })).optional().describe('x, y, r in px of the photo scaled to 1200 wide.'),
+  chips: z.array(z.object({ text: z.string(), at: when, until: when, color: z.string().optional().describe('card, accent, danger, blue, pink, CSS.'), x: z.number().optional(), y: z.number().optional(), row: z.number().optional(), size: z.number().optional(), anchor: z.enum(['center', 'left', 'right']).optional() })).optional().describe('Labels. at/until: spoken word or seconds.'),
+  rings: z.array(z.object({ x: z.number(), y: z.number(), r: z.number().optional(), rx: z.number().optional(), ry: z.number().optional(), at: when, until: when, on: z.number().optional().describe('Photo index.'), dashed: z.boolean().optional(), color: z.string().optional(), rotate: z.number().optional() })).optional().describe('px on the photo at 1200 wide.'),
   tint: z.any().optional().describe('Darker water {color, opacity, at}.'),
   surface: z.any().optional().describe('Surface at y px.'),
   panels: z.array(z.any()).optional().describe('Cards {x, y, w, h, at, big, small, gauge}.'),
@@ -646,7 +646,7 @@ const sceneShape = z.object({
   title: z.string().optional(), channel: z.string().optional(), pill: z.string().optional(), url: z.string().optional(),
 });
 
-tool('make_story', 'A whole narrated video from scenes as data: drawn ocean (moods), photos that swim, labels and rings on spoken words, the name reveal, "full video" and app cards, subtitles. From a fish-videos story (voice, word times, subtitles) or a narration + SRT. Scenes left out get defaults; every part stays an editable clip.', {
+tool('make_story', 'A narrated video from scenes as data: drawn ocean, swimming photos, labels and rings on spoken words, name reveal, end cards, subtitles. From a fish-videos story or a narration + SRT. Scenes left out get defaults; every part is an editable clip.', {
   project: z.string().optional().describe('Existing project (timeline replaced), or give name/format.'),
   name: z.string().optional(),
   format: z.enum(['9:16', '16:9', '1:1', '4:5']).optional(),
@@ -657,7 +657,22 @@ tool('make_story', 'A whole narrated video from scenes as data: drawn ocean (moo
   photos: z.array(z.string()).optional().describe('Without fishVideos: photo files.'),
   burnSubtitles: z.boolean().optional().describe('Default: yes for vertical, no for landscape.'),
   scenes: z.array(sceneShape).optional(),
-}, async (a) => text(await makeStory(a)));
+  patch: z.boolean().optional().describe('Redo only the scenes given (by id), keep the rest.'),
+}, async (a) => text(await makeStory(a.patch ? patchStory(a) : a)));
+
+/** make_story with patch: the story stored in the project, with the scenes given put in place of theirs (same id). */
+function patchStory(a) {
+  const p = store.loadProject(store.resolveProjectId(a.project));
+  if (!p.story) throw new Error(`"${p.name}" was not made with make_story: nothing to patch.`);
+  const old = p.story.scenes || [];
+  const given = a.scenes || [];
+  // A scene given by id changes only the parts it names (chips: [] takes them away); new ids are added.
+  const byId = new Map(given.filter((s) => s.id).map((s) => [s.id, s]));
+  const drop = (s) => Object.fromEntries(Object.entries(s).filter(([, v]) => v !== null));
+  const scenes = [...old.map((s) => (s.id && byId.has(s.id) ? drop({ ...s, ...byId.get(s.id) }) : s)), ...given.filter((s) => !s.id || !old.some((o) => o.id === s.id)).map(drop)];
+  const own = Object.fromEntries(Object.entries(a).filter(([k, v]) => v !== undefined && !['patch', 'scenes', 'look'].includes(k)));
+  return { ...p.story, ...own, look: a.look !== 'ocean' ? a.look : p.story.look || a.look, project: p.id, scenes };
+}
 
 /**
  * Builds a story (make_story). `tr` is a translation: { projectId, timing: { cues, words, audio, duration, base },
@@ -675,6 +690,8 @@ async function makeStory(a, tr = null) {
   const photoFiles = st ? [...st.photos] : (a.photos || []).map((f) => resolvePath(f));
   const extraPhoto = (ref) => {
     if (typeof ref !== 'string' || !/[\\/]|\.\w{3,4}$/.test(ref)) return null;
+    // A bare file name ("Atherina.webp") is one of the story's own photos when it has one by that name.
+    if (!/[\\/]/.test(ref) && photoFiles.some((x) => path.basename(x).toLowerCase() === ref.toLowerCase())) return null;
     const f = resolvePath(ref);
     if (!fs.existsSync(f)) throw new Error(`No photo "${ref}".`);
     if (!photoFiles.includes(f)) photoFiles.push(f);
@@ -720,7 +737,7 @@ async function makeStory(a, tr = null) {
     if (typeof ref === 'number') return idOf(photoFiles[ref]);
     const ext = extraPhoto(ref);
     if (ext) return idOf(ext);
-    const want = ref.toLowerCase();
+    const want = ref.toLowerCase().replace(/\.\w{3,4}$/, '');
     const f = photoFiles.find((x) => path.basename(x, path.extname(x)).toLowerCase() === want) || photoFiles.find((x) => path.basename(x).toLowerCase().startsWith(want));
     if (!f) throw new Error(`No photo called "${ref}". Photos: ${photoFiles.map((x) => path.basename(x, path.extname(x))).join(', ')}.`);
     return idOf(f);
@@ -730,14 +747,13 @@ async function makeStory(a, tr = null) {
   if (base.length) {
     const asked = new Map((a.scenes || []).filter((s) => s.id).map((s) => [s.id, s]));
     for (const sid of asked.keys()) if (!base.some((b) => b.id === sid)) throw new Error(`No scene "${sid}" in this story. Scenes: ${base.map((b) => b.id).join(', ')}.`);
-    let n = 0;
     specs = base.map((b) => {
       const s = asked.get(b.id) || {};
       const kind = s.kind || (s.map ? 'map' : kindOf(b.id));
       const d = { id: b.id, start: b.start, end: b.end, lineAt: b.lineAt, kind, mood: s.mood };
       if (kind === 'reveal') Object.assign(d, { name: tr?.name || st?.name || '', latin: st?.latin || '', alt: stories.otherName(b.text) });
       if (kind === 'full' && st) d.thumbnail = idOf(st.thumbnail);
-      return { ...d, ...s, start: b.start, end: b.end, kind, fishSpec: s.fish || (kind === 'fish' || kind === 'reveal' ? [{ photo: s.photo ?? (kind === 'reveal' ? 0 : n++) }] : []) };
+      return { ...d, ...s, start: b.start, end: b.end, kind, fishSpec: s.fish || (kind === 'fish' || kind === 'reveal' ? [{ photo: s.photo ?? 0 }] : []) };
     });
   } else {
     const list = (a.scenes || [{ start: 0 }]).map((s, i) => {

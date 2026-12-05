@@ -151,6 +151,7 @@ for (const d of [path.join(fv, 'video', 'src', 'fish', 'rainbow-wrasse'), path.j
 const lineTexts = ['Ο γύλος αλλάζει φύλο.', 'Έχει μια μαύρη κηλίδα και μια πορτοκαλί λωρίδα.', 'Τον λένε γύλο, ή αλλιώς ιουλίδα.', 'Μάθε κι άλλα.'];
 for (let i = 0; i < 4; i++) await run(['-y', '-f', 'lavfi', '-i', `sine=frequency=${300 + i * 60}:duration=1.6`, path.join(fpub, 'fish', 'rainbow-wrasse', 'short', `s0${i + 1}-l01.wav`)]);
 await run(['-y', '-f', 'lavfi', '-i', 'color=c=orange:size=200x120,format=rgba,pad=1200:800:500:340:color=black@0', '-frames:v', '1', path.join(fpub, 'fish', 'rainbow-wrasse', 'photos', 'gilos.png')]);
+await run(['-y', '-f', 'lavfi', '-i', 'color=c=pink:size=200x120,format=rgba,pad=1200:800:500:340:color=black@0', '-frames:v', '1', path.join(fpub, 'fish', 'rainbow-wrasse', 'photos', 'Garida.png')]);
 await run(['-y', '-f', 'lavfi', '-i', 'color=c=teal:size=256x256', '-frames:v', '1', path.join(fpub, 'brand', 'app_icon_source.png')]);
 await run(['-y', '-f', 'lavfi', '-i', 'color=c=navy:size=540x960', '-frames:v', '1', path.join(fpub, 'brand', 'fish_bg.webp')]);
 await run(['-y', '-f', 'lavfi', '-i', 'anoisesrc=d=3:a=0.02', '-c:a', 'libmp3lame', path.join(fpub, 'audio', 'underwater-ambience.mp3')]);
@@ -178,6 +179,18 @@ const story = await call('make_story', {
   ],
 });
 if (!/Built "Ιστορία γύλου".*1080x1920, 9s/.test(story.txt) || !/marks 2–5s fish: 1 photo, 2 labels, 1 ring/.test(story.txt) || !/reveal .*name/.test(story.txt) || /Notes:/.test(story.txt)) throw new Error('make_story result unexpected');
+{
+  // Patch one scene: a photo by file name that swims in, kept at the width asked (its visible part is small), and a seabed placed lower.
+  const pt = await call('make_story', { project: 'Ιστορία γύλου', patch: true, scenes: [{ id: 'hook', seabed: { kind: 'sand', y: 1240 }, fish: [{ photo: 'gilos.png', x: 540, y: 900, width: 1000, from: { x: 900, y: 900 }, moveAt: '+0.2', moveUntil: '+1', until: '+1.8' }] }] });
+  if (!/marks 2–5s fish: 1 photo, 2 labels, 1 ring/.test(pt.txt) || /Notes:/.test(pt.txt)) throw new Error('patch should keep the other scenes and the width asked: ' + pt.txt);
+  const pj = JSON.parse(fs.readFileSync(path.join(env.MONTAZ_WORKSPACE, 'projects', pt.txt.match(/\(id: ([^)]+)\)/)[1], 'project.json'), 'utf8'));
+  const gil = Object.values(pj.assets).find((a) => a.name === 'gilos.png');
+  if (!gil?.content || Math.abs(gil.content.w - 1 / 6) > 0.01) throw new Error('the visible part of a cut-out photo was not measured: ' + JSON.stringify(gil?.content));
+  const pics = pj.tracks.flatMap((t) => t.clips).filter((c) => c.type === 'image' && pj.assets[c.assetId]?.name.match(/gilos|Garida/));
+  const hook = pics.find((c) => c.start < 0.5);
+  if (!hook || hook.assetId !== gil.id || !hook.motion?.from || hook.motion.t1 == null) throw new Error('the hook photo should swim in');
+  if (pics.some((c) => pj.assets[c.assetId].name === 'Garida.png')) throw new Error('a scene with no photo given showed the prey, not the fish');
+}
 const sp = await call('get_project', { project: 'Ιστορία γύλου' });
 for (const want of ['Αλλάζει φύλο!', 'μαύρη κηλίδα', 'ή αλλιώς ιουλίδα', 'Coris julis', 'Τα Ψάρια', 'example.org', '| ring', 'Ocean (warm, posidonia+rocks)']) if (!sp.txt.includes(want)) throw new Error(`story lacks "${want}"`);
 const lay = await call('check_layout', { project: 'Ιστορία γύλου' });

@@ -324,13 +324,34 @@ export function duplicateClips(p, ids) {
 const ease = (k) => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
 const lerp = (a, b, k) => a + (b - a) * k;
 
-/** Position/scale of a clip at a local time, with its optional motion (Ken Burns) applied. */
+/** A CSS-style cubic Bézier easing (fish-videos' easeOut is 0.16, 1, 0.3, 1). */
+function bezier(x1, y1, x2, y2) {
+  const at = (a, b, t) => 3 * a * t * (1 - t) ** 2 + 3 * b * t * t * (1 - t) + t ** 3;
+  return (x) => {
+    let lo = 0;
+    let hi = 1;
+    for (let i = 0; i < 30; i++) {
+      const mid = (lo + hi) / 2;
+      if (at(x1, x2, mid) < x) lo = mid;
+      else hi = mid;
+    }
+    return at(y1, y2, (lo + hi) / 2);
+  };
+}
+const EASES = { out: bezier(0.16, 1, 0.3, 1), inOut: bezier(0.65, 0, 0.35, 1) };
+
+/**
+ * Position/scale of a clip at a local time, with its optional motion applied: over the whole clip (Ken Burns), or
+ * from t0 to t1 seconds into it. ease: linear, out, inOut, or the default gentle in-out.
+ */
 export function transformAt(clip, local) {
   const base = { x: clip.x ?? 0.5, y: clip.y ?? 0.5, scale: clip.scale ?? 1 };
   const m = clip.motion;
   if (!m) return base;
-  const k0 = Math.min(1, Math.max(0, clip.duration > 0 ? local / clip.duration : 0));
-  const k = m.ease === 'linear' ? k0 : ease(k0);
+  const t0 = m.t0 ?? 0;
+  const t1 = m.t1 ?? clip.duration;
+  const k0 = Math.min(1, Math.max(0, t1 > t0 ? (local - t0) / (t1 - t0) : local >= t0 ? 1 : 0));
+  const k = m.ease === 'linear' ? k0 : EASES[m.ease] ? EASES[m.ease](k0) : ease(k0);
   const from = { ...base, ...(m.from || {}) };
   const to = { ...base, ...(m.to || {}) };
   return { x: lerp(from.x, to.x, k), y: lerp(from.y, to.y, k), scale: lerp(from.scale, to.scale, k) };
@@ -408,6 +429,12 @@ export function wordTime(words, query, from = 0) {
   for (let i = 0; i < words.length; i++) {
     if (words[i].t < from - 0.05) continue;
     if (q.every((x, k) => words[i + k] && words[i + k].w.startsWith(x))) return words[i].t;
+  }
+  // «Γι' αυτό» may be one word in the transcript ("γιαυτο"), or the other way round.
+  if (q.length > 1) return wordTime(words, q.join(''), from);
+  for (let i = 0; i < words.length - 1; i++) {
+    if (words[i].t < from - 0.05) continue;
+    if ((words[i].w + words[i + 1].w).startsWith(q[0]) && q[0].startsWith(words[i].w) && q[0].length > words[i].w.length) return words[i].t;
   }
   return null;
 }

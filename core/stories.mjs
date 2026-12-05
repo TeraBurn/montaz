@@ -68,13 +68,13 @@ export function readFishStory(root, fish, video = 'short') {
   const cues = (tl.cues || []).map((c) => ({ start: r3(c.from / fps), end: r3(c.to / fps), text: c.text }));
 
   const photoDir = [path.join(pub, 'fish', fish, 'photos'), path.join(base, 'fish', fish, 'photos')].find((d) => fs.existsSync(d));
-  const photos = photoDir ? fs.readdirSync(photoDir).filter((f) => /\.(png|webp|jpe?g)$/i.test(f)).sort().map((f) => path.join(photoDir, f)) : [];
   let data = {};
   try {
     data = JSON.parse(fs.readFileSync(path.join(base, 'fish', fish, 'data.json'), 'utf8'));
   } catch {
     /* names are optional */
   }
+  const photos = photoDir ? mainFirst(fs.readdirSync(photoDir).filter((f) => /\.(png|webp|jpe?g)$/i.test(f) && !/\.part\./i.test(f)).sort(), data.name?.el).map((f) => path.join(photoDir, f)) : [];
   // The script says which ElevenLabs voice read it (a second-language version uses the same voice).
   const voice = script.voice || null;
   const pick = (f) => (exists(f) ? f : null);
@@ -101,6 +101,32 @@ export function readFishStory(root, fish, video = 'short') {
 }
 
 /** "Τον λένε κακαρέλο, ή αλλιώς χαρατζίδα." → "ή αλλιώς χαρατζίδα" */
+/** Greek letters to the Latin spelling fish-videos uses for photo names (Δράκαινα → drakaina, Βλάχος → vlachos). */
+const LATIN = { α: 'a', β: 'v', γ: 'g', δ: 'd', ε: 'e', ζ: 'z', η: 'i', θ: 'th', ι: 'i', κ: 'k', λ: 'l', μ: 'm', ν: 'n', ξ: 'x', ο: 'o', π: 'p', ρ: 'r', σ: 's', ς: 's', τ: 't', υ: 'i', φ: 'f', χ: 'x', ψ: 'ps', ω: 'o' };
+const latin = (s) => [...String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()].map((c) => LATIN[c] ?? c).join('').replace(/[^a-z]/g, '');
+const plain = (f) => path.basename(f, path.extname(f)).toLowerCase().replace(/ch/g, 'x').replace(/y/g, 'i').replace(/-\d+$/, '').replace(/[^a-z]/g, '');
+
+/**
+ * The fish's own photo first, so a scene with no photo given shows the fish itself and never its prey or a
+ * lookalike: the photo whose name is the Greek name in Latin letters (Αθερίνα → Atherina.webp), the plain one
+ * before its variants (-1, -2).
+ */
+export function mainFirst(files, greekName) {
+  const names = String(greekName || '').split(/[\/,(]/).map((n) => latin(n.trim().split(/\s+/)[0])).filter((n) => n.length >= 3);
+  const score = (f) => {
+    const p = plain(f);
+    let best = 0;
+    for (const n of names) {
+      let k = 0;
+      while (k < Math.min(p.length, n.length) && p[k] === n[k]) k++;
+      if (k >= Math.min(5, n.length, p.length)) best = Math.max(best, k * 10 - (/-\d+\./.test(f) ? 1 : 0));
+    }
+    return best;
+  };
+  const ranked = files.map((f, i) => ({ f, i, s: score(f) })).sort((a, b) => b.s - a.s || a.i - b.i);
+  return ranked[0]?.s > 0 ? [ranked[0].f, ...files.filter((f) => f !== ranked[0].f)] : files;
+}
+
 export function otherName(text) {
   const m = /(ή αλλιώς|ή αλλιως|or)\s+([^.,;!?|]+)/i.exec(text || '');
   return m ? `${m[1]} ${m[2].trim()}` : '';

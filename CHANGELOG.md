@@ -1,5 +1,15 @@
 # Changelog
 
+## Not released yet
+
+**Fish videos come out as in fish-videos** (from rebuilding the sand smelt's Short)
+- Photos keep the size asked for: Montaz measures the visible part of a cut-out photo (its transparent margin does not count), so a fish is made smaller only when its body would really leave the frame.
+- A scene with no photo given shows the fish's own photo (the one named after it, e.g. Atherina.webp), not its prey. Photos can be named with or without the extension.
+- Photos in a scene can appear and leave on a word or a time (`at`, `until`) and swim in from another place (`from`, `moveAt`, `moveUntil`, `ease`), with fish-videos' easing curves. The water surface can come and go too.
+- The seabed takes a place and a size: `{kind: "sand", y: 1240}`, `{kind: "algae", count: 34, height: 380}`.
+- Times relative to the scene: `"+2.5"`. Words with an apostrophe («Γι' αυτό») are found as spoken.
+- `make_story` with `patch: true` changes only the scenes given and keeps the rest. `alt: ""` on the reveal leaves out the «ή αλλιώς» chip.
+
 ## 0.4.0
 
 **Ask Claude**

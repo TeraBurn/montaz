@@ -20,23 +20,30 @@ const OCEAN_LIB = `var W=innerWidth,H=innerHeight,u=Math.min(W,H)/1080,o=documen
 // The seabed under a scene: sand along the bottom, then rocks and/or a meadow (Posidonia ribbons or bushy algae)
 // whose blades sway. Drawn in the back layer, so the fish swim in front of it.
 export const SEABEDS = ['sand', 'rocks', 'posidonia', 'algae'];
-const SEABED_JS = (kinds) => {
+const SEABED_JS = (kinds, o = {}) => {
   const k = (n) => (kinds.includes(n) ? 1 : 0);
-  return `(function(){var sb=svg(),BY=H*(W>H?0.8:0.86),sp=s;s=23;
+  const num = (v) => (Number.isFinite(+v) && v !== '' && v != null ? +v : null);
+  const y = num(o.y);
+  const count = num(o.count);
+  const height = num(o.height);
+  return `(function(){var sb=svg(),BY=${y != null ? `${y}*H/(W>H?1080:1920)` : 'H*(W>H?0.8:0.86)'},sp=s;s=23;
 var df=el(sb,'defs',{}),sg=el(df,'linearGradient',{id:'sand',x1:0,y1:0,x2:0,y2:1});el(sg,'stop',{offset:0,'stop-color':'#d9c79c'});el(sg,'stop',{offset:1,'stop-color':'#6d6248'});
 var rg=el(df,'linearGradient',{id:'rock',x1:0,y1:0,x2:.3,y2:1});el(rg,'stop',{offset:0,'stop-color':'#5d6a6e'});el(rg,'stop',{offset:1,'stop-color':'#1d2427'});
 var meadow=${k('posidonia') || k('algae') ? 1 : 0},algae=${k('algae')},rocks=${k('rocks')};
-var blades=[],i,n=meadow?Math.round((W>H?110:70)):0,bl=el(sb,'g',{opacity:.92});
+var blades=[],i,n=meadow?${count != null ? Math.round(count) : 'Math.round((W>H?110:70))'}:0,bl=el(sb,'g',{opacity:.92});
 if(rocks){[[0,.3],[.72,1]].forEach(function(r,j){var x0=r[0]*W,x1=r[1]*W,c=4;for(var q=0;q<c;q++){var cx=x0+(q+.5)/c*(x1-x0)+(rnd()-.5)*60*u,rr=(130+rnd()*120)*u,d='M'+(cx-rr*1.3)+' '+(BY+40*u);for(var m=0;m<9;m++){var a=Math.PI+m/8*Math.PI,r2=rr*(.8+rnd()*.35);d+=' L'+(cx+Math.cos(a)*r2*1.2)+' '+(BY+Math.sin(a)*r2*.85)}d+=' L'+(cx+rr*1.3)+' '+(BY+40*u)+' Z';el(sb,'path',{d:d,fill:'url(#rock)',stroke:'#2a3134','stroke-width':3*u,'stroke-linejoin':'round',opacity:.85+rnd()*.15})}})}
-for(i=0;i<n;i++){var sh=rnd();blades.push({x:rnd()*W,h:(algae?200:300)*u*(.5+rnd()*.6),w:(algae?16+rnd()*14:9+rnd()*6)*u,lean:(rnd()-.5)*.5,ph:rnd()*6.283,y:BY+rnd()*30*u,e:el(bl,'path',{fill:algae?'hsl('+(55+sh*40)+','+(40+sh*20)+'%,'+(24+sh*14)+'%)':'hsl('+(110+sh*30)+','+(45+sh*15)+'%,'+(22+sh*14)+'%)'})})}
+for(i=0;i<n;i++){var sh=rnd();blades.push({x:rnd()*W,h:${height != null ? height / 1.1 : '(algae?200:300)'}*u*(.5+rnd()*.6),w:(algae?16+rnd()*14:9+rnd()*6)*u,lean:(rnd()-.5)*.5,ph:rnd()*6.283,y:BY+rnd()*30*u,e:el(bl,'path',{fill:algae?'hsl('+(55+sh*40)+','+(40+sh*20)+'%,'+(24+sh*14)+'%)':'hsl('+(110+sh*30)+','+(45+sh*15)+'%,'+(22+sh*14)+'%)'})})}
 var d='M0 '+BY;for(var x=0;x<=W;x+=Math.max(1,W/8))d+=' Q'+(x+W/16)+' '+(BY+(rnd()-.5)*50*u)+' '+(x+W/8)+' '+BY;el(sb,'path',{d:d+' L'+W+' '+H+' L0 '+H+' Z',fill:'url(#sand)'});
 var ox=[];if(meadow&&!algae)for(i=0;i<10;i++){var bb=blades[Math.floor(rnd()*blades.length)];if(bb)ox.push({b:bb,r:(1.5+rnd()*2.5)*u,sp:(1.2+rnd())*u,off:rnd()*400,e:el(sb,'circle',{fill:'rgba(255,255,255,.18)',stroke:'rgba(255,255,255,.7)','stroke-width':.8*u})})}
 s=sp;var prev=window.onFrame;window.onFrame=function(t){if(prev)prev(t);var f=t*30;ox.forEach(function(q,k){var top=q.b.y-q.b.h,d=(q.off+f*q.sp)%(top+60*u),y=top-d;q.e.setAttribute('cx',(q.b.x+Math.sin(q.b.lean)*q.b.h+Math.sin(f/10+k)*4*u).toFixed(1));q.e.setAttribute('cy',y.toFixed(1));q.e.setAttribute('r',q.r);q.e.setAttribute('opacity',Math.max(0,Math.min(1,y/(H*.2))).toFixed(2))});blades.forEach(function(b){var sw=Math.sin(f/22+b.ph)*.18+b.lean,tx=b.x+Math.sin(sw)*b.h,ty=b.y-Math.cos(sw)*b.h,mx=b.x+Math.sin(sw*.5)*b.h*.5,my=b.y-b.h*.55;b.e.setAttribute('d','M'+(b.x-b.w/2)+' '+b.y+' Q'+(mx-b.w/2)+' '+my+' '+tx+' '+ty+' Q'+(mx+b.w/2)+' '+my+' '+(b.x+b.w/2)+' '+b.y+' Z')})};})();`;
 };
 export const oceanBackHtml = (mood = 'shallow', seabed = []) => {
   const c = OCEAN_MOODS[mood] || OCEAN_MOODS.shallow;
-  const kinds = (Array.isArray(seabed) ? seabed : String(seabed || '').split(/[+, ]+/)).filter((x) => SEABEDS.includes(x));
-  return `<style>html,body{margin:0;height:100%;overflow:hidden}</style><div id="o" style="position:absolute;inset:0;background:linear-gradient(180deg,${c[0]} 0%,${c[1]} 45%,${c[2]} 100%)"></div><script>${OCEAN_LIB}var rs=svg(1),g=el(el(rs,'defs',{}),'linearGradient',{id:'ray',x1:0,y1:0,x2:0,y2:1});el(g,'stop',{offset:0,'stop-color':'#fff','stop-opacity':.35});el(g,'stop',{offset:1,'stop-color':'#fff','stop-opacity':0});var rays=[],dots=[],i;for(i=0;i<7;i++)rays.push({x:rnd()*W,w:(60+rnd()*160)*u,sp:.004+rnd()*.006,ph:rnd()*6.283,e:el(rs,'polygon',{fill:'url(#ray)'})});var ps=svg();for(i=0;i<70;i++)dots.push({x:rnd()*W,y:rnd()*H,vx:(rnd()-.5)*.3*u,vy:(-.05-rnd()*.25)*u,e:el(ps,'circle',{r:(1+rnd()*2.5)*u,fill:'#fff',opacity:.25})});window.onFrame=function(t){var f=t*30;rays.forEach(function(r){var w=Math.sin(f*r.sp+r.ph),x=r.x+w*60*u;r.e.setAttribute('points',x+',0 '+(x+r.w)+',0 '+(x+r.w*.4+260*u+w*80*u)+','+H+' '+(x-120*u+w*80*u)+','+H);r.e.setAttribute('opacity',.35+.25*Math.sin(f*r.sp*2+r.ph))});dots.forEach(function(d){d.e.setAttribute('cx',((d.x+d.vx*f)%W+W)%W);d.e.setAttribute('cy',((d.y+d.vy*f)%H+H)%H)})};${kinds.length ? SEABED_JS(kinds) : ''}window.onFrame(0);</script>`;
+  // seabed: "posidonia+rocks", a list, or { kind: "sand+algae", y (px of the frame), count (blades), height (px) }
+  const opt = seabed && typeof seabed === 'object' && !Array.isArray(seabed) ? seabed : {};
+  const list = opt.kind ?? opt.kinds ?? seabed;
+  const kinds = (Array.isArray(list) ? list : String(list || '').split(/[+, ]+/)).filter((x) => SEABEDS.includes(x));
+  return `<style>html,body{margin:0;height:100%;overflow:hidden}</style><div id="o" style="position:absolute;inset:0;background:linear-gradient(180deg,${c[0]} 0%,${c[1]} 45%,${c[2]} 100%)"></div><script>${OCEAN_LIB}var rs=svg(1),g=el(el(rs,'defs',{}),'linearGradient',{id:'ray',x1:0,y1:0,x2:0,y2:1});el(g,'stop',{offset:0,'stop-color':'#fff','stop-opacity':.35});el(g,'stop',{offset:1,'stop-color':'#fff','stop-opacity':0});var rays=[],dots=[],i;for(i=0;i<7;i++)rays.push({x:rnd()*W,w:(60+rnd()*160)*u,sp:.004+rnd()*.006,ph:rnd()*6.283,e:el(rs,'polygon',{fill:'url(#ray)'})});var ps=svg();for(i=0;i<70;i++)dots.push({x:rnd()*W,y:rnd()*H,vx:(rnd()-.5)*.3*u,vy:(-.05-rnd()*.25)*u,e:el(ps,'circle',{r:(1+rnd()*2.5)*u,fill:'#fff',opacity:.25})});window.onFrame=function(t){var f=t*30;rays.forEach(function(r){var w=Math.sin(f*r.sp+r.ph),x=r.x+w*60*u;r.e.setAttribute('points',x+',0 '+(x+r.w)+',0 '+(x+r.w*.4+260*u+w*80*u)+','+H+' '+(x-120*u+w*80*u)+','+H);r.e.setAttribute('opacity',.35+.25*Math.sin(f*r.sp*2+r.ph))});dots.forEach(function(d){d.e.setAttribute('cx',((d.x+d.vx*f)%W+W)%W);d.e.setAttribute('cy',((d.y+d.vy*f)%H+H)%H)})};${kinds.length ? SEABED_JS(kinds, opt) : ''}window.onFrame(0);</script>`;
 };
 // The front layer: bubbles over the pictures. Each one has a bright rim and a glint, wobbles as it rises (big ones
 // rise faster) and fades out near the surface; a few thin trails of tiny bubbles rise too. Then the darker edges.
