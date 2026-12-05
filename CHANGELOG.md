@@ -8,6 +8,9 @@
 - `find_material` lists the narration, subtitles and pictures in a folder; `read_subtitles` reads an SRT with its times.
 - Files and folders whose accented names were saved on a Mac (Unicode NFD, common on OneDrive) now open when typed normally, in every tool that takes a path.
 
+**The same video in another language**
+- `translate_story` (MCP, via `more`): Claude translates a story made with `make_story` scene by scene; ElevenLabs reads every sentence again with the same voice (`eleven_v3`, with the language code), and a new project, e.g. "Κακαρέλος – Short (EN)", gets the same scenes, photos, rings, seabed, cards and map laid out on the new voice's words, with the texts on screen and the subtitles in the new language. `dryRun` first counts the ElevenLabs characters, so nothing is spent before you agree. The original stays as it was.
+
 **Who is connected**
 - The top bar shows when Claude is connected: a green dot and "Claude connected", with the last thing it did in the tooltip. The Connect window lists the connected AI apps (several Claude sessions too) and ElevenLabs: whether the key works, the plan and how many characters are left this month. Each running MCP server keeps a small file in `~/.montaz/clients`; nothing leaves the computer except the account check, which goes to ElevenLabs only.
 - "Made by Teraburn", the version and a link to the source on the home screen and in Settings.

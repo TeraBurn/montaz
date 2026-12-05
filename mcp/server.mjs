@@ -25,6 +25,8 @@ import * as stories from '../core/stories.mjs';
 import { mapFontCss } from '../core/fontdata.mjs';
 import { DRAW_KINDS, needsFonts } from '../shared/gfx.js';
 import { checkVoice } from '../core/voicecheck.mjs';
+import { layoutVoice, spoken } from '../core/translate.mjs';
+import { readConfig } from '../core/config.mjs';
 import * as presence from '../core/presence.mjs';
 import { SEABEDS } from '../shared/looks.js';
 
@@ -654,13 +656,19 @@ tool('make_story', 'A whole narrated video from scenes as data: drawn ocean (moo
   photos: z.array(z.string()).optional().describe('Without fishVideos: photo files.'),
   burnSubtitles: z.boolean().optional().describe('Default: yes for vertical, no for landscape.'),
   scenes: z.array(sceneShape).optional(),
-}, async (a) => {
+}, async (a) => text(await makeStory(a)));
+
+/**
+ * Builds a story (make_story). `tr` is a translation: { projectId, timing: { cues, words, audio, duration, base },
+ * name?, brand?, language } — the new voice is already in the project, so the original's voice files are not brought in.
+ */
+async function makeStory(a, tr = null) {
   const look = looks.getLook(a.look);
   if (!look.story) throw new Error(`Look "${a.look}" has no story layout; use "ocean" or a look based on it.`);
   let st = null;
   if (a.fishVideos) st = stories.readFishStory(a.fishVideos.root, a.fishVideos.fish, a.fishVideos.video);
-  else if (!a.narration && !a.subtitles) throw new Error('Give fishVideos, or narration and subtitles.');
-  const id = a.project ? store.resolveProjectId(a.project) : store.createProject(a.name || (st ? `${st.name || st.fish} – ${st.video === 'short' ? 'Short' : 'YouTube'}` : 'Story'), a.format || (st && st.video === 'youtube' ? '16:9' : '9:16')).id;
+  else if (!tr && !a.narration && !a.subtitles) throw new Error('Give fishVideos, or narration and subtitles.');
+  const id = tr ? tr.projectId : a.project ? store.resolveProjectId(a.project) : store.createProject(a.name || (st ? `${st.name || st.fish} – ${st.video === 'short' ? 'Short' : 'YouTube'}` : 'Story'), a.format || (st && st.video === 'youtube' ? '16:9' : '9:16')).id;
 
   // Files to bring in
   const photoFiles = st ? [...st.photos] : (a.photos || []).map((f) => resolvePath(f));
@@ -676,8 +684,8 @@ tool('make_story', 'A whole narrated video from scenes as data: drawn ocean (moo
   const icon = lookFile(look.brand?.icon) || st?.icon || null;
   const backdrop = lookFile(look.backdrop) || st?.backdrop || null;
   const ambience = lookFile(look.ambience?.file) || st?.ambience || null;
-  const narration = st ? null : a.narration ? resolvePath(a.narration) : null;
-  const files = [...new Set([...(st ? st.lines.map((l) => l.file) : []), narration, ...photoFiles, icon, backdrop, ambience, st?.thumbnail].filter(Boolean))];
+  const narration = st || tr ? null : a.narration ? resolvePath(a.narration) : null;
+  const files = [...new Set([...(st && !tr ? st.lines.map((l) => l.file) : []), narration, ...photoFiles, icon, backdrop, ambience, st?.thumbnail].filter(Boolean))];
   for (const f of files) if (!fs.existsSync(f)) throw new Error(`Missing file: ${f}`);
   const imported = await media.importMedia(id, files);
   const assetOf = new Map(files.map((f, i) => [f, imported[i]]));
@@ -689,7 +697,8 @@ tool('make_story', 'A whole narrated video from scenes as data: drawn ocean (moo
   let audio;
   let duration;
   let base;
-  if (st) {
+  if (tr) ({ cues, words, audio, duration, base } = tr.timing);
+  else if (st) {
     cues = st.cues;
     words = st.words;
     audio = st.lines.map((l) => ({ assetId: idOf(l.file), start: l.start, name: l.text.slice(0, 40) }));
@@ -725,8 +734,8 @@ tool('make_story', 'A whole narrated video from scenes as data: drawn ocean (moo
       const s = asked.get(b.id) || {};
       const kind = s.kind || (s.map ? 'map' : kindOf(b.id));
       const d = { id: b.id, start: b.start, end: b.end, lineAt: b.lineAt, kind, mood: s.mood };
-      if (kind === 'reveal') Object.assign(d, { name: st.name, latin: st.latin, alt: stories.otherName(b.text) });
-      if (kind === 'full') d.thumbnail = idOf(st.thumbnail);
+      if (kind === 'reveal') Object.assign(d, { name: tr?.name || st?.name || '', latin: st?.latin || '', alt: stories.otherName(b.text) });
+      if (kind === 'full' && st) d.thumbnail = idOf(st.thumbnail);
       return { ...d, ...s, start: b.start, end: b.end, kind, fishSpec: s.fish || (kind === 'fish' || kind === 'reveal' ? [{ photo: s.photo ?? (kind === 'reveal' ? 0 : n++) }] : []) };
     });
   } else {
@@ -742,19 +751,113 @@ tool('make_story', 'A whole narrated video from scenes as data: drawn ocean (moo
   for (const s of specs) if (!s.fish && Array.isArray(s.fishSpec)) for (const f of s.fishSpec) if (typeof f.photo === 'number' && photoFiles.length && f.photo >= photoFiles.length && s.photo == null) f.photo %= photoFiles.length;
   const scenes = specs.map(({ fishSpec, ...s }) => ({ ...s, fish: (fishSpec || []).map((f) => ({ ...f, assetId: photoRef(f.photo, 0) })).filter((f) => f.assetId) }));
 
-  const { p, result } = mutate(id, 'make story', (p) => {
+  const { p, result } = mutate(id, tr ? 'translate story' : 'make story', (p) => {
     if (!m.timelineWords(p).length) p.words = words;
+    // What the story was made from, so it can be made again in another language (translate_story).
+    p.story = { look: a.look, fishVideos: a.fishVideos, narration: a.narration, subtitles: a.subtitles, photos: a.photos, burnSubtitles: a.burnSubtitles, format: a.format, scenes: a.scenes || [], ...(tr ? { language: tr.language, brand: tr.brand || '', from: tr.from } : {}) };
     return buildStory(p, {
       look, duration, words, cues, subtitles: a.burnSubtitles, audio, assets: p.assets, scenes,
       ambience: ambience ? { assetId: idOf(ambience), duration: assetOf.get(ambience)?.duration || 0 } : null,
-      brand: { text: look.brand?.text || '', icon: idOf(icon) },
+      brand: { text: tr?.brand || look.brand?.text || '', icon: idOf(icon) },
       backdrop: idOf(backdrop),
       mapFontCss: scenes.some((s) => s.kind === 'map' || (s.draw || []).some((g) => needsFonts(g.kind)) || (s.panels || []).some((pn) => needsFonts(pn.gauge?.kind))) ? mapFontCss() : '',
     });
   });
   const lines = result.scenes.map((s) => `- ${s.id ? s.id + ' ' : ''}${r2(s.start)}–${r2(s.end)}s ${s.kind}${s.made?.length ? ': ' + s.made.join(', ') : ''}`);
-  return text(`Built "${p.name}" (id: ${p.id}): ${p.width}x${p.height}, ${r2(result.duration)}s, ${result.clips} clips, look "${a.look}"${p.loudness ? `, sound to ${p.loudness} LUFS` : ''}.\n${lines.join('\n')}${result.warnings.length ? `\nNotes:\n- ${result.warnings.join('\n- ')}` : ''}\n\nNext: check_layout (no pictures needed), more → check_voice for a new voice, then render_frames with sheet:true at a few moments, then export_video.`);
+  return `Built "${p.name}" (id: ${p.id}): ${p.width}x${p.height}, ${r2(result.duration)}s, ${result.clips} clips, look "${a.look}"${p.loudness ? `, sound to ${p.loudness} LUFS` : ''}.\n${lines.join('\n')}${result.warnings.length ? `\nNotes:\n- ${result.warnings.join('\n- ')}` : ''}\n\nNext: check_layout (no pictures needed), more → check_voice for a new voice, then render_frames with sheet:true at a few moments, then export_video.`;
+}
+
+// ---------- the same story in another language ----------
+
+/** A translated scene over the original: lists item by item (the translation's length), objects key by key. */
+function overlay(orig, tr) {
+  if (Array.isArray(tr)) return tr.map((x, i) => overlay(Array.isArray(orig) ? orig[i] : undefined, x));
+  if (tr && typeof tr === 'object' && orig && typeof orig === 'object' && !Array.isArray(orig)) {
+    const out = { ...orig };
+    for (const [k, v] of Object.entries(tr)) out[k] = overlay(orig[k], v);
+    return out;
+  }
+  return tr === undefined ? orig : tr;
+}
+
+tool('translate_story', 'The same video in another language: every sentence is read again in the new language with the same voice (ElevenLabs), and the same scenes (photos, rings, seabed, cards, map) are built in a new project on the new voice\'s words, with the texts on screen and the subtitles translated. For a video made with make_story. Run it with dryRun first: it says how many ElevenLabs characters the voice will use.', {
+  project: projectArg,
+  language: z.string().describe('The new language as an ISO code: en, de, fr, it, es…'),
+  // Only what changes is given (a ring's new word without its place, a label's text…), so the scene's fields are not checked here.
+  scenes: z.array(z.object({ id: z.string().optional(), lines: z.array(z.string()).optional().describe('The scene\'s sentences in the new language, in order. "|" marks where a subtitle breaks.'), altAt: when }).catchall(z.any())).describe('Every scene of the original, in order (same ids), with its sentences and, in make_story\'s fields, its texts on screen translated: headline, chips (text and an "at" word of the NEW sentences), rings\' and glows\' "at" words, name / alt / latin, the cards\' title / channel / pill / url, panels big / small, map labels as {text, place: the Greek place name}. A list replaces the original\'s item by item (give every item you keep, at least its text or word); what you leave out stays as it was.'),
+  name: z.string().optional().describe('Default: the original\'s name with the language, e.g. "Κακαρέλος – Short (EN)".'),
+  brand: z.string().optional().describe('The brand text in the corner, translated (e.g. "Fish of the Mediterranean").'),
+  voice: z.string().optional().describe('ElevenLabs voice id. Default: the voice that read the original (from the fish-videos script), else the default voice.'),
+  model: z.string().optional().describe('ElevenLabs model. Default: eleven_v3 (reads many languages and takes the language code).'),
+  dryRun: z.boolean().default(false).describe('Only check the scenes and count the characters; nothing is generated.'),
+}, async (a) => {
+  const srcId = store.resolveProjectId(a.project);
+  const src = store.loadProject(srcId);
+  const spec = src.story;
+  if (!spec) throw new Error(`"${src.name}" was not made with make_story by this version of Montaz. Run make_story for it once more, then translate it.`);
+  const lang = a.language.trim().toLowerCase();
+  const LANG = lang.toUpperCase();
+  const st = spec.fishVideos ? stories.readFishStory(spec.fishVideos.root, spec.fishVideos.fish, spec.fishVideos.video) : null;
+  const kindOf = (sid) => (/^(reveal|name)/.test(sid) ? 'reveal' : /^map/.test(sid) ? 'map' : sid === 'full' ? 'full' : /^(cta|app|outro)$/.test(sid) ? 'cta' : 'fish');
+
+  // The original's scenes, in order, with how long they wait before their first sentence and after their last.
+  const asked = new Map((spec.scenes || []).filter((s) => s.id).map((s) => [s.id, s]));
+  const orig = st
+    ? st.scenes.map((b) => {
+        const ls = st.lines.filter((l) => l.scene === b.id);
+        const last = ls[ls.length - 1];
+        const kind = asked.get(b.id)?.kind || kindOf(b.id);
+        return { id: b.id, spoken: ls.length, lead: b.lineAt - b.start, tail: last ? b.end - (last.start + last.duration) : undefined, length: kind === 'full' || kind === 'cta' || !ls.length ? b.end - b.start : undefined, spec: asked.get(b.id) || {} };
+      })
+    : (spec.scenes?.length ? spec.scenes : [{}]).map((s, i) => ({ id: s.id || `scene${i + 1}`, spoken: 1, spec: { ...s, id: s.id || `scene${i + 1}` } }));
+  const given = a.scenes.map((s, i) => ({ ...s, id: s.id || orig[i]?.id }));
+  const byId = new Map(given.map((s) => [s.id, s]));
+  const unknown = given.filter((s) => !orig.some((o) => o.id === s.id)).map((s) => s.id);
+  if (unknown.length) throw new Error(`No scene ${unknown.map((x) => `"${x}"`).join(', ')} in "${src.name}". Its scenes: ${orig.map((o) => o.id).join(', ')}.`);
+  const missing = orig.filter((o) => o.spoken && !byId.get(o.id)?.lines?.length).map((o) => o.id);
+  if (missing.length) throw new Error(`These scenes are spoken in the original but have no sentences: ${missing.join(', ')}. Give each its "lines" in the new language.`);
+  const chars = given.reduce((n, s) => n + (s.lines || []).reduce((k, l) => k + spoken(l).length, 0), 0);
+  const voiceId = a.voice || st?.voice?.id || readConfig().defaultVoiceId;
+  const voiceName = a.voice ? a.voice : st?.voice?.id ? `${st.voice.name || st.voice.id} (as in the original)` : voiceId ? 'the default voice' : '';
+  const model = a.model || 'eleven_v3';
+  const nLines = given.reduce((n, s) => n + (s.lines || []).length, 0);
+  if (a.dryRun) return text(`Ready to translate "${src.name}" into ${LANG}: ${orig.length} scenes, ${nLines} sentences, ${chars} characters for ElevenLabs (about ${Math.round(chars / 15)} s of voice), voice ${voiceName || 'NOT SET (give voice)'}, model ${model}. Nothing was generated. Run again without dryRun to make it.`);
+  if (!voiceId) throw new Error('No voice: give voice (an ElevenLabs voice id; more → list_voices).');
+
+  // A new project, then the voice sentence by sentence.
+  const name = a.name || (st ? `${st.name || st.fish} – ${st.video === 'short' ? 'Short' : 'YouTube'} (${LANG})` : `${src.name} (${LANG})`);
+  const pid = store.createProject(name, m.formatOf(src)).id;
+  const layoutIn = [];
+  for (const o of orig) {
+    const g = byId.get(o.id) || {};
+    const lines = [];
+    for (const [i, line] of (g.lines || []).entries()) {
+      let asset;
+      try {
+        asset = await eleven.generateVoiceover(pid, { text: spoken(line), voiceId, modelId: model, languageCode: lang, name: `${lang}-${o.id}-${i + 1}` });
+      } catch (e) {
+        throw new Error(`The voice stopped at scene "${o.id}", sentence ${i + 1}: ${e.message}\nThe project "${name}" keeps the sentences made so far.`);
+      }
+      lines.push({ text: line, duration: asset.duration || 0, words: asset.transcript?.words || [], assetId: asset.id });
+    }
+    layoutIn.push({ id: o.id, lines, lead: o.lead, tail: o.tail, length: o.length });
+  }
+  const lay = layoutVoice(layoutIn);
+  const audio = lay.audio.map((x) => ({ assetId: layoutIn[x.scene].lines[x.line].assetId, start: x.start, name: spoken(layoutIn[x.scene].lines[x.line].text).slice(0, 40) }));
+  const base = lay.scenes.map((s, i) => ({ ...s, text: layoutIn[i].lines.map((l) => spoken(l.text)).join(' ') }));
+  const scenes = orig.map((o) => {
+    const { lines, ...g } = byId.get(o.id) || {};
+    // The other name appears on its own first word ("or julida" on "or"), not on the Greek «αλλιώς».
+    if (g.alt && g.altAt == null) g.altAt = g.alt.split(/\s+/)[0];
+    return overlay(o.spec, { ...g, id: o.id });
+  });
+  const report = await makeStory(
+    { ...spec, project: undefined, name: undefined, narration: undefined, subtitles: undefined, scenes },
+    { projectId: pid, language: lang, brand: a.brand, name: st ? st.names?.[lang] || '' : '', from: src.id, timing: { cues: lay.cues, words: lay.words, audio, duration: lay.duration, base } },
+  );
+  return text(`${LANG} voice: ${nLines} sentences, ${chars} characters, ${r2(lay.duration)} s (the original: ${r2(m.projectDuration(src))} s).\n${report}`);
 });
+
 
 tool('check_voice', 'Listen to the voice (track A1) the way a narrated video is checked before it goes out: statements whose pitch goes up at the end (sound like questions), pauses where the text has no punctuation (sound like cuts), commas and full stops read straight through, clicks or breaths after the voice stops, sentences louder or quieter than the rest, pace. Uses transcripts or the subtitles for the text. Answers in a few lines.', {
   project: projectArg,
@@ -929,9 +1032,9 @@ tool('restore_version', 'Go back to a saved version (undo). The current state is
 if (extra.size) {
   // By topic, names only: the first call with a name gives its description and parameters.
   const TOPICS = [
-    ['Speech', 'check_voice (pitch at sentence ends, pauses against punctuation, clicks, levels), transcribe, get_transcript, fix_transcript, rewrite_transcript, cut_ranges, remove_silences, set_captions (burned-in captions)'],
+    ['Speech', 'check_voice (pitch at sentence ends, pauses, clicks, levels), transcribe, get_transcript, fix_transcript, rewrite_transcript, cut_ranges, remove_silences, set_captions (burned-in captions)'],
     ['Subtitle files', 'read_subtitles, import_subtitles, export_subtitles, find_material (narration, SRT, photos in a folder)'],
-    ['Whole videos', 'make_narrated_video (narration + SRT + pictures), list_looks, save_look'],
+    ['Whole videos', 'make_narrated_video (narration + SRT + pictures), translate_story (another language), list_looks, save_look'],
     ['ElevenLabs', 'list_voices, generate_voiceover, generate_sound (effects, music)'],
     ['Clips and tracks', 'split_clip, duplicate_clips, update_track'],
     ['Projects', 'duplicate_project, save_project_file, open_project_file (.montaz), list_versions, restore_version (undo)'],
@@ -940,7 +1043,7 @@ if (extra.size) {
   const rest = [...extra.keys()].filter((n) => !named.has(n));
   const list = [...TOPICS.map(([k, l]) => `${k}: ${l}`), ...(rest.length ? [`Other: ${rest.join(', ')}`] : [])].join('\n');
   server.registerTool('more', {
-    description: `More Montaz tools, run through this one. Call with only "tool" to read its parameters, then with "tool" and "args" ({} when it takes none).\n${list}`,
+    description: `More Montaz tools, run through this one: "tool" alone shows its parameters, then "tool" and "args" ({} for none).\n${list}`,
     inputSchema: { tool: z.enum([...extra.keys()]), args: z.record(z.string(), z.any()).optional() },
   }, async ({ tool: name, args }) => {
     const t = extra.get(name);

@@ -1,6 +1,7 @@
 // Talks to the MCP server the way Claude does (stdio), in a throwaway workspace.
 // Run: npm run build && node test/mcp.mjs
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +15,26 @@ process.env.MONTAZ_HOME = env.MONTAZ_HOME;
 const { run } = await import('../core/media.mjs');
 const clip = path.join(tmp, 'sea.mp4');
 await run(['-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30:duration=5', '-f', 'lavfi', '-i', 'sine=frequency=330:duration=2', '-af', 'apad=whole_dur=5', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-t', '5', clip]);
+
+// A local stand-in for ElevenLabs' voice (no key, no credits): an mp3 as long as the text, with letter times.
+const tts = [];
+const fake = http.createServer((req, res) => {
+  let raw = '';
+  req.on('data', (d) => (raw += d));
+  req.on('end', async () => {
+    const m = /^\/v1\/text-to-speech\/([^/]+)\/with-timestamps/.exec(req.url);
+    if (!m) return res.writeHead(404).end('{}');
+    const body = JSON.parse(raw);
+    tts.push({ voice: m[1], ...body });
+    const chars = [...body.text];
+    const mp3 = path.join(tmp, `tts-${tts.length}.mp3`);
+    await run(['-y', '-f', 'lavfi', '-i', `sine=frequency=500:duration=${(chars.length * 0.05 + 0.1).toFixed(2)}`, '-c:a', 'libmp3lame', mp3]);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ audio_base64: fs.readFileSync(mp3).toString('base64'), alignment: { characters: chars, character_start_times_seconds: chars.map((_, i) => i * 0.05), character_end_times_seconds: chars.map((_, i) => (i + 1) * 0.05) } }));
+  });
+});
+await new Promise((r) => fake.listen(0, '127.0.0.1', r));
+Object.assign(env, { MONTAZ_ELEVENLABS_URL: `http://127.0.0.1:${fake.address().port}`, ELEVENLABS_API_KEY: 'test-key' });
 
 const client = new Client({ name: 'montaz-test', version: '1' });
 // MONTAZ_TEST_APP=<path to an installed or unpacked Montaz.exe / Montaz.app/Contents/MacOS/Montaz> runs the
@@ -134,6 +155,7 @@ await run(['-y', '-f', 'lavfi', '-i', 'color=c=teal:size=256x256', '-frames:v', 
 await run(['-y', '-f', 'lavfi', '-i', 'color=c=navy:size=540x960', '-frames:v', '1', path.join(fpub, 'brand', 'fish_bg.webp')]);
 await run(['-y', '-f', 'lavfi', '-i', 'anoisesrc=d=3:a=0.02', '-c:a', 'libmp3lame', path.join(fpub, 'audio', 'underwater-ambience.mp3')]);
 fs.writeFileSync(path.join(fv, 'fish', 'rainbow-wrasse', 'data.json'), JSON.stringify({ name: { el: 'Γύλος', en: 'Rainbow wrasse' }, scientific_name: 'Coris julis' }));
+fs.writeFileSync(path.join(fv, 'fish', 'rainbow-wrasse', 'script-short.json'), JSON.stringify({ voice: { name: 'Sofia', id: 'v-sofia' }, scenes: [] }));
 const W = (w, f) => ({ w, f });
 const tl = {
   fish: 'rainbow-wrasse', video: 'short', fps: 30, durationInFrames: 270,
@@ -212,5 +234,30 @@ if (!/Export finished: .*Παράδοση[\\/]Απλή ιστορία \(draft\) 
 const voice = await call('check_voice', { project: 'Ιστορία γύλου' });
 if (!/^Voice: [\d.]+s in \d+ sentences?, \d+ words/.test(voice.txt)) throw new Error(`check_voice result unexpected:\n${voice.txt}`);
 
+// The same story in English: read again sentence by sentence with the original's voice, the same scenes on the new words.
+const enScenes = [
+  { id: 'hook', lines: ['The rainbow wrasse | changes sex.'], headline: { text: 'It changes sex!' } },
+  { id: 'marks', lines: ['It has a black spot and an orange stripe.'], chips: [{ text: 'black spot', at: 'spot', until: 'orange' }, { text: 'orange stripe', at: 'orange' }], rings: [{ at: 'black' }] },
+  { id: 'reveal', lines: ['They call it the rainbow wrasse, or julida.'], alt: 'or julida' },
+  { id: 'cta', lines: ['Learn more.'], title: 'The Fish', pill: 'Free' },
+];
+const dry = await call('translate_story', { project: 'Ιστορία γύλου', language: 'en', scenes: enScenes, dryRun: true });
+if (!/4 scenes, 4 sentences, 126 characters/.test(dry.txt) || !/Sofia \(as in the original\)/.test(dry.txt) || tts.length) throw new Error(`translate_story dry run unexpected:\n${dry.txt}`);
+const short = await call('translate_story', { project: 'Ιστορία γύλου', language: 'en', scenes: enScenes.slice(1), __expectError: true });
+if (!/spoken in the original but have no sentences: hook/.test(short.txt)) throw new Error('a scene without sentences should be named');
+const en = await call('translate_story', { project: 'Ιστορία γύλου', language: 'en', scenes: enScenes });
+if (!/Built "Γύλος – Short \(EN\)"/.test(en.txt) || !/marks [\d.]+–[\d.]+s fish: 1 photo, 2 labels, 1 ring/.test(en.txt) || /Notes:/.test(en.txt)) throw new Error(`translate_story result unexpected:\n${en.txt}`);
+if (tts.length !== 4 || tts.some((b) => b.voice !== 'v-sofia' || b.language_code !== 'en' || b.model_id !== 'eleven_v3') || tts[0].text !== 'The rainbow wrasse changes sex.') throw new Error(`voice requests unexpected: ${JSON.stringify(tts)}`);
+const enp = await call('get_project', { project: 'Γύλος – Short (EN)' });
+for (const want of ['It changes sex!', 'black spot', 'orange stripe', 'Rainbow wrasse', 'or julida', 'Coris julis', 'The Fish', 'Ocean (warm, posidonia+rocks)', '| ring']) if (!enp.txt.includes(want)) throw new Error(`English story lacks "${want}"`);
+if (/Αλλάζει φύλο|μαύρη κηλίδα|ιουλίδα/.test(enp.txt)) throw new Error('Greek texts were left in the English story');
+const enSub = await call('export_subtitles', { project: 'Γύλος – Short (EN)', format: 'srt', preview: true });
+// Burned in: split where the sentence has "|"; the .srt for YouTube: whole sentences from the voice's words.
+if (!enp.txt.includes('text="The rainbow wrasse"') || !enp.txt.includes('text="changes sex."')) throw new Error('burned-in English subtitles should break at "|"');
+if (!/\nThe rainbow wrasse changes sex\.\n/.test(enSub.txt.replace(/\r/g, '')) || /μαύρη|Ο γύλος/.test(enSub.txt)) throw new Error(`English subtitles unexpected:\n${enSub.txt}`);
+const enSheet = await call('render_frames', { project: 'Γύλος – Short (EN)', times: [1, 4], sheet: true });
+fs.writeFileSync(path.join(process.env.MONTAZ_TEST_OUT || tmp, 'mcp-english.jpg'), Buffer.from(enSheet.imgs[0].data, 'base64'));
+
 await client.close();
+fake.close();
 console.log('\nMCP test finished.');

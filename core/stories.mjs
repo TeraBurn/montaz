@@ -43,7 +43,7 @@ export function readFishStory(root, fish, video = 'short') {
     scenes.push({ id: s.id, start: r3(start), end: r3((s.from + s.durationInFrames) / fps), lineAt: r3(start + (s.lines[0]?.from || 0) / fps), text: s.lines.map((l) => l.text).join(' ') });
     for (const l of s.lines) {
       const t0 = (s.from + l.from) / fps;
-      lines.push({ file: inside(l.src), start: r3(t0), duration: r3(l.durationInFrames / fps), text: l.text });
+      lines.push({ file: inside(l.src), start: r3(t0), duration: r3(l.durationInFrames / fps), text: l.text, scene: s.id });
       if (l.words?.length) for (const w of l.words) words.push({ w: normWord(w.w), t: r3(t0 + w.f / fps) });
       else {
         const len = Math.max(1, l.text.length);
@@ -67,6 +67,13 @@ export function readFishStory(root, fish, video = 'short') {
   } catch {
     /* names are optional */
   }
+  // The script says which ElevenLabs voice read it (a second-language version uses the same voice).
+  let voice = null;
+  try {
+    voice = JSON.parse(fs.readFileSync(path.join(base, 'fish', fish, `script-${video}.json`), 'utf8')).voice || null;
+  } catch {
+    /* optional */
+  }
   const pick = (f) => (exists(f) ? f : null);
   return {
     fish,
@@ -84,6 +91,8 @@ export function readFishStory(root, fish, video = 'short') {
     ambience: pick(path.join(pub, 'audio', 'underwater-ambience.mp3')),
     name: data.name?.el || data.name?.en || '',
     latin: data.scientific_name || '',
+    names: data.name && typeof data.name === 'object' ? data.name : {},
+    voice: voice?.id ? { id: String(voice.id), name: voice.name || '' } : null,
   };
 }
 

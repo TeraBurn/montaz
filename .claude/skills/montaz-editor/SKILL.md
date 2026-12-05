@@ -48,6 +48,12 @@ For their fish Shorts and videos: drawn ocean (moods `shallow`, `deep`, `warm`, 
 Small changes afterwards: `update_clips` with `preset` to restyle a text with the project's own styles (`label`, `label-yellow`, `label-red`, `label-blue`, `label-pink`, `label-white`, `headline`, `name`, `latin`; get_project lists them), `word` to retime on a spoken word. The end cards are groups (`group=full`, `group=cta` in get_project): move all their clips by the same amount.
 The person can then change everything in the app: drag fish, rings and texts (corner handle to resize), restyle with one click, change a card's texts in one place, timing on the timeline.
 
+### The same video in another language (`translate_story`, via `more`)
+For a video made with make_story. You translate; ElevenLabs reads every sentence again with the original's voice (from the fish-videos script, else the default voice); a new project ("Κακαρέλος – Short (EN)") gets the same scenes laid out on the new voice's words. The original is not touched.
+1. Translate scene by scene, same ids, all of them in order: `lines` (the sentences; `|` where a subtitle should break), and the texts on screen: `headline`, `chips` (each with its text and an `at` / `until` word of the NEW sentences), `alt`, the cards' `title` / `channel` / `pill` / `url`, map `labels` as `{text, place: "Κρήτη"}`. Rings keep their place; give them an `at` word in the new language. A list replaces the original's item by item, so give every item you keep. `brand` translates the corner text; the fish's name in the new language comes from the fish-videos data.
+2. `translate_story` with `dryRun: true` first: it checks the scenes and counts the ElevenLabs characters. Tell the person the count (and the voice) and wait for their yes before the real run: it spends credits.
+3. Run it without dryRun. It reports the new length against the original and any Notes (a word it could not find). Then `check_voice`, `check_layout`, `render_frames` as for any story.
+
 ### Clean up a talking recording
 1. `transcribe`, then `get_transcript`.
 2. Plain pauses: `remove_silences` (defaults are gentle; `minSilence` 0.6, `keep` 0.15).
