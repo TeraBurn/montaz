@@ -1,5 +1,6 @@
 // Who is connected: Claude (or another AI app, through the MCP server) and ElevenLabs. The top bar shows a green
-// dot while Claude is connected; the Connect window says what it did last and how many ElevenLabs characters are left.
+// dot while Claude is connected and the Connect window says what it did last; Settings, under the ElevenLabs key,
+// says whether the key works and how many characters are left (Montaz calls ElevenLabs itself, with that key).
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { setState, useStore } from './store';
 import { Icon, useT } from './ui';
@@ -62,18 +63,12 @@ export function ClaudeButton({ compact = false }: { compact?: boolean }) {
   );
 }
 
-/** At the top of the Connect window: what is connected now. */
+/** At the top of the Connect window: is Claude connected now. */
 export function StatusPanel() {
   const t = useT();
   const s = useStatus();
   const lang = useStore((x) => x.lang);
   const el = lang === 'el';
-  const [acc, setAcc] = useState<Account | null>(null);
-  const hasKey = !!s?.elevenLabs.hasKey;
-  useEffect(() => {
-    if (hasKey) get('/api/elevenlabs/account').then(setAcc).catch(() => setAcc(null));
-  }, [hasKey]);
-  const num = (n: number) => n.toLocaleString(el ? 'el-GR' : 'en-US');
   return (
     <div className="connstatus">
       <div className={'cs-row ' + (s?.claude.length ? 'ok' : '')}>
@@ -89,14 +84,27 @@ export function StatusPanel() {
           <span className="dim">{t('Not connected yet: follow the steps below.')}</span>
         )}
       </div>
+    </div>
+  );
+}
+
+/** In Settings, under the key: does the key work, and how many characters are left this month. */
+export function ElevenLabsStatus({ hasKey }: { hasKey: boolean }) {
+  const t = useT();
+  const lang = useStore((x) => x.lang);
+  const [acc, setAcc] = useState<Account | null>(null);
+  useEffect(() => {
+    setAcc(null);
+    if (hasKey) get('/api/elevenlabs/account').then(setAcc).catch(() => setAcc(null));
+  }, [hasKey]);
+  const num = (n: number) => n.toLocaleString(lang === 'el' ? 'el-GR' : 'en-US');
+  return (
+    <div className="connstatus">
       <div className={'cs-row ' + (acc?.ok ? 'ok' : '')}>
         <i className={acc?.ok ? 'live' : hasKey && acc && !acc.ok ? 'bad' : 'off'} />
         <b>ElevenLabs</b>
         {!hasKey ? (
-          <span className="dim">
-            {t('No key yet (voice, music, sounds, transcription).')}{' '}
-            <button className="link" onClick={() => setState({ dialog: 'settings' })}>{t('Settings')}</button>
-          </span>
+          <span className="dim">{t('No key yet (voice, music, sounds, transcription).')}</span>
         ) : !acc ? (
           <span className="dim">{t('Checking…')}</span>
         ) : acc.ok ? (

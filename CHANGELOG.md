@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 **A whole video in one step**
 - `make_narrated_video` (MCP): a narration, its SRT and a few pictures become a finished Short or YouTube video — background, a picture per scene with a slow zoom, subtitles, keyword labels, a hook title, the subject's name and a closing card. Every part is an ordinary clip you can change afterwards.
@@ -12,7 +12,7 @@
 - `translate_story` (MCP, via `more`): Claude translates a story made with `make_story` scene by scene; ElevenLabs reads every sentence again with the same voice (`eleven_v3`, with the language code), and a new project, e.g. "Κακαρέλος – Short (EN)", gets the same scenes, photos, rings, seabed, cards and map laid out on the new voice's words, with the texts on screen and the subtitles in the new language. `dryRun` first counts the ElevenLabs characters, so nothing is spent before you agree. The original stays as it was.
 
 **Who is connected**
-- The top bar shows when Claude is connected: a green dot and "Claude connected", with the last thing it did in the tooltip. The Connect window lists the connected AI apps (several Claude sessions too) and ElevenLabs: whether the key works, the plan and how many characters are left this month. Each running MCP server keeps a small file in `~/.montaz/clients`; nothing leaves the computer except the account check, which goes to ElevenLabs only.
+- The top bar shows when Claude is connected: a green dot and "Claude connected", with the last thing it did in the tooltip. The Connect window lists the connected AI apps (several Claude sessions too). Settings shows, under the ElevenLabs key, whether the key works, the plan and how many characters are left this month. Each running MCP server keeps a small file in `~/.montaz/clients`; nothing leaves the computer except the account check, which goes to ElevenLabs only.
 - "Made by Teraburn", the version and a link to the source on the home screen and in Settings.
 
 **Editing by hand**

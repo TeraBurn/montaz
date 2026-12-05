@@ -7,7 +7,7 @@ import { SHORTCUTS } from './Editor';
 import { UpdatePill, UpdateQuestion, UpdatesSection } from './Updates';
 import { startUpdatePolling } from './update-state';
 import { Field, Icon, Modal, fmt, useT } from './ui';
-import { ClaudeButton, MadeBy, StatusPanel } from './Status';
+import { ClaudeButton, ElevenLabsStatus, MadeBy, StatusPanel } from './Status';
 import { exportSettings, FORMATS } from '../shared/model.js';
 
 function Home() {
@@ -124,7 +124,7 @@ function Settings({ close }: { close: () => void }) {
       <Field label={t('ElevenLabs API key')} wide>
         <input type="password" autoComplete="off" value={key} placeholder={config.hasElevenLabsKey ? t('Paste a new key to replace it') : t('Paste your key')} onChange={(e) => setKey(e.target.value)} />
       </Field>
-      {config.hasElevenLabsKey && <p className="hint ok">✓ {t('A key is saved on this computer.')}</p>}
+      <ElevenLabsStatus hasKey={config.hasElevenLabsKey} />
       <p className="hint">{t('The key stays on this computer (in your user folder). It is only sent to ElevenLabs.')}</p>
       <Field label={t('Language')}><select value={lang} onChange={(e) => setState({ lang: e.target.value as 'en' | 'el' })}><option value="el">Ελληνικά</option><option value="en">English</option></select></Field>
       <Field label={t('Projects folder')} wide><input type="text" readOnly value={config.workspace} /></Field>
