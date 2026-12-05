@@ -1,0 +1,505 @@
+// Montaz project model — pure, isomorphic (runs in Node, in the MCP server and in the browser UI).
+// A project is plain JSON. Every edit, by a person or by an AI, is one of the functions below.
+
+export const FORMATS = {
+  '9:16': [1080, 1920],
+  '16:9': [1920, 1080],
+  '1:1': [1080, 1080],
+  '4:5': [1080, 1350],
+};
+
+export const CAPTION_PRESETS = {
+  bold: { fontFamily: 'Manrope Variable', fontWeight: 800, fontSize: 68, color: '#ffffff', highlight: '#ffd60a', stroke: '#000000', strokeWidth: 10, background: '', uppercase: false, mode: 'highlight' },
+  clean: { fontFamily: 'Inter Variable', fontWeight: 600, fontSize: 52, color: '#ffffff', highlight: '', stroke: '', strokeWidth: 0, background: 'rgba(0,0,0,0.62)', uppercase: false, mode: 'plain' },
+  karaoke: { fontFamily: 'Roboto Condensed Variable', fontWeight: 800, fontSize: 84, color: '#ffffff', highlight: '#2dd4bf', stroke: '#000000', strokeWidth: 12, background: '', uppercase: true, mode: 'highlight' },
+  word: { fontFamily: 'Manrope Variable', fontWeight: 800, fontSize: 104, color: '#ffffff', highlight: '', stroke: '#000000', strokeWidth: 12, background: '', uppercase: true, mode: 'word' },
+  documentary: { fontFamily: 'Noto Serif Variable', fontWeight: 500, fontSize: 50, color: '#fdf6e3', highlight: '', stroke: '', strokeWidth: 0, background: '', shadow: true, uppercase: false, mode: 'plain' },
+};
+
+export const TEXT_PRESETS = {
+  title: { fontFamily: 'Manrope Variable', fontWeight: 800, fontSize: 110, color: '#ffffff', stroke: '#000000', strokeWidth: 0, shadow: true, align: 'center' },
+  subtitle: { fontFamily: 'Inter Variable', fontWeight: 500, fontSize: 56, color: '#ffffff', shadow: true, align: 'center' },
+  label: { fontFamily: 'Inter Variable', fontWeight: 700, fontSize: 44, color: '#0b1220', background: '#ffffff', padding: 22, radius: 16, align: 'center' },
+  lowerThird: { fontFamily: 'Manrope Variable', fontWeight: 700, fontSize: 50, color: '#ffffff', background: 'rgba(8,47,73,0.88)', padding: 26, radius: 14, align: 'left' },
+  serif: { fontFamily: 'Noto Serif Variable', fontWeight: 600, fontSize: 96, color: '#fdf6e3', shadow: true, align: 'center' },
+};
+
+export const FONTS = ['Inter Variable', 'Manrope Variable', 'Roboto Condensed Variable', 'Noto Serif Variable'];
+
+export function uid(prefix = 'c') {
+  return prefix + Math.random().toString(36).slice(2, 8);
+}
+
+const r3 = (n) => Math.round(n * 1000) / 1000;
+
+export function newProject(name, format = '9:16', fps = 30) {
+  const [width, height] = FORMATS[format] || FORMATS['9:16'];
+  return {
+    schema: 1,
+    id: '',
+    name,
+    width,
+    height,
+    fps,
+    background: '#000000',
+    rev: 0,
+    assets: {},
+    // Display order: first track is the top layer.
+    tracks: [
+      { id: 'V2', kind: 'visual', name: 'Overlays', clips: [] },
+      { id: 'V1', kind: 'visual', name: 'Video', clips: [] },
+      { id: 'A1', kind: 'audio', name: 'Voice', clips: [] },
+      { id: 'A2', kind: 'audio', name: 'Music', clips: [] },
+    ],
+    captions: { enabled: false, preset: 'bold', y: 0.76, maxWords: 4, maxChars: 24, ...CAPTION_PRESETS.bold },
+  };
+}
+
+export function formatOf(p) {
+  for (const [k, [w, h]] of Object.entries(FORMATS)) if (w === p.width && h === p.height) return k;
+  return `${p.width}x${p.height}`;
+}
+
+export function setFormat(p, format) {
+  const f = FORMATS[format];
+  if (!f) throw new Error(`Unknown format "${format}". Use one of: ${Object.keys(FORMATS).join(', ')}`);
+  [p.width, p.height] = f;
+  return p;
+}
+
+/** One layout unit = 1/1080 of the shorter side, so text keeps its look across formats. */
+export function unit(p) {
+  return Math.min(p.width, p.height) / 1080;
+}
+
+export const clipEnd = (c) => c.start + c.duration;
+export const kindOfClip = (c) => (c.type === 'audio' ? 'audio' : 'visual');
+export const isMedia = (c) => c.type === 'video' || c.type === 'audio';
+
+export function projectDuration(p) {
+  let d = 0;
+  for (const t of p.tracks) for (const c of t.clips) d = Math.max(d, clipEnd(c));
+  return r3(d);
+}
+
+export function allClips(p) {
+  const out = [];
+  for (const t of p.tracks) for (const c of t.clips) out.push({ track: t, clip: c });
+  return out;
+}
+
+export function findClip(p, id) {
+  for (const track of p.tracks) {
+    const index = track.clips.findIndex((c) => c.id === id);
+    if (index >= 0) return { track, clip: track.clips[index], index };
+  }
+  return null;
+}
+
+export function getTrack(p, id) {
+  return p.tracks.find((t) => t.id === id) || null;
+}
+
+export function trackEnd(track) {
+  return track.clips.reduce((m, c) => Math.max(m, clipEnd(c)), 0);
+}
+
+/** Finds a track, or creates it. Visual tracks are added on top, audio tracks at the bottom. */
+export function ensureTrack(p, id, kind) {
+  let t = id ? getTrack(p, id) : null;
+  if (t) {
+    if (kind && t.kind !== kind) throw new Error(`Track ${id} holds ${t.kind} clips, not ${kind}.`);
+    return t;
+  }
+  if (!id) {
+    const prefix = kind === 'audio' ? 'A' : 'V';
+    let n = 1;
+    while (getTrack(p, prefix + n)) n++;
+    id = prefix + n;
+  }
+  t = { id, kind, name: id, clips: [] };
+  if (kind === 'audio') p.tracks.push(t);
+  else p.tracks.unshift(t);
+  return t;
+}
+
+export function defaultTrackFor(p, clip) {
+  if (clip.type === 'audio') return 'A1';
+  if (clip.type === 'video' || clip.type === 'image') return 'V1';
+  return 'V2';
+}
+
+function sortTrack(track) {
+  track.clips.sort((a, b) => a.start - b.start);
+}
+
+export function normalizeClip(p, clip) {
+  const c = { ...clip };
+  c.id = c.id || uid(c.type ? c.type[0] : 'c');
+  c.start = r3(Math.max(0, Number(c.start) || 0));
+  const asset = c.assetId ? p.assets[c.assetId] : null;
+  if (c.assetId && !asset) throw new Error(`Unknown asset "${c.assetId}".`);
+  if (asset && !c.type) c.type = asset.type;
+  if (!c.type) throw new Error('Clip needs a type.');
+  if (isMedia(c)) {
+    c.in = r3(Math.max(0, Number(c.in) || 0));
+    c.speed = Number(c.speed) > 0 ? Number(c.speed) : 1;
+    c.volume = c.volume == null ? 1 : Number(c.volume);
+    const available = asset && asset.duration ? Math.max(0, asset.duration - c.in) / c.speed : null;
+    if (c.duration == null) c.duration = available ?? 5;
+    if (available != null) c.duration = Math.min(c.duration, available);
+  } else if (c.duration == null) {
+    c.duration = c.type === 'image' ? 4 : 3;
+  }
+  c.duration = r3(Math.max(0.04, Number(c.duration)));
+  if (c.type !== 'audio') {
+    c.x = c.x == null ? 0.5 : Number(c.x);
+    c.y = c.y == null ? 0.5 : Number(c.y);
+    c.scale = c.scale == null ? 1 : Number(c.scale);
+    c.rotation = Number(c.rotation) || 0;
+    c.opacity = c.opacity == null ? 1 : Number(c.opacity);
+    if (c.type === 'video' || c.type === 'image') c.fit = c.fit || 'cover';
+  }
+  if (c.type === 'text') {
+    c.text = c.text ?? 'Text';
+    c.style = { ...TEXT_PRESETS[c.preset || 'title'], ...(c.style || {}) };
+    c.anim = c.anim || 'fade';
+  }
+  if (!c.name) c.name = asset ? asset.name : c.type === 'text' ? String(c.text).slice(0, 30) : c.type;
+  return c;
+}
+
+export function addClip(p, clip, trackId) {
+  const c = normalizeClip(p, clip);
+  const track = ensureTrack(p, trackId || defaultTrackFor(p, c), kindOfClip(c));
+  if (clip.start === 'end' || clip.start == null) c.start = r3(trackEnd(track));
+  track.clips.push(c);
+  sortTrack(track);
+  return c;
+}
+
+const CLIP_FIELDS = ['start', 'duration', 'in', 'speed', 'volume', 'muted', 'x', 'y', 'scale', 'rotation', 'opacity', 'fit', 'fadeIn', 'fadeOut', 'motion', 'text', 'anim', 'html', 'name', 'radius', 'crop'];
+
+export function updateClip(p, id, patch) {
+  const found = findClip(p, id);
+  if (!found) throw new Error(`No clip with id "${id}".`);
+  const { clip } = found;
+  let { track } = found;
+  for (const k of CLIP_FIELDS) if (k in patch && patch[k] !== undefined) clip[k] = patch[k];
+  if (patch.style) clip.style = { ...(clip.style || {}), ...patch.style };
+  if (patch.preset && clip.type === 'text') clip.style = { ...TEXT_PRESETS[patch.preset], ...(patch.style || {}) };
+  if (patch.motion === null) delete clip.motion;
+  clip.start = r3(Math.max(0, clip.start));
+  clip.duration = r3(Math.max(0.04, clip.duration));
+  if (isMedia(clip)) {
+    const asset = p.assets[clip.assetId];
+    clip.in = r3(Math.max(0, clip.in || 0));
+    clip.speed = clip.speed > 0 ? clip.speed : 1;
+    if (asset && asset.duration) clip.duration = r3(Math.min(clip.duration, Math.max(0.04, (asset.duration - clip.in) / clip.speed)));
+  }
+  if (patch.track && patch.track !== track.id) {
+    const dest = ensureTrack(p, patch.track, kindOfClip(clip));
+    track.clips.splice(track.clips.indexOf(clip), 1);
+    dest.clips.push(clip);
+    track = dest;
+  }
+  sortTrack(track);
+  return clip;
+}
+
+export function removeClips(p, ids, { ripple = false } = {}) {
+  const removed = [];
+  for (const id of ids) {
+    const f = findClip(p, id);
+    if (!f) continue;
+    f.track.clips.splice(f.index, 1);
+    removed.push(f.clip);
+    if (ripple) for (const c of f.track.clips) if (c.start >= f.clip.start) c.start = r3(Math.max(0, c.start - f.clip.duration));
+  }
+  return removed;
+}
+
+const ease = (k) => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
+const lerp = (a, b, k) => a + (b - a) * k;
+
+/** Position/scale of a clip at a local time, with its optional motion (Ken Burns) applied. */
+export function transformAt(clip, local) {
+  const base = { x: clip.x ?? 0.5, y: clip.y ?? 0.5, scale: clip.scale ?? 1 };
+  const m = clip.motion;
+  if (!m) return base;
+  const k0 = Math.min(1, Math.max(0, clip.duration > 0 ? local / clip.duration : 0));
+  const k = m.ease === 'linear' ? k0 : ease(k0);
+  const from = { ...base, ...(m.from || {}) };
+  const to = { ...base, ...(m.to || {}) };
+  return { x: lerp(from.x, to.x, k), y: lerp(from.y, to.y, k), scale: lerp(from.scale, to.scale, k) };
+}
+
+export function splitClip(p, id, at) {
+  const f = findClip(p, id);
+  if (!f) throw new Error(`No clip with id "${id}".`);
+  const c = f.clip;
+  if (at <= c.start + 0.02 || at >= clipEnd(c) - 0.02) throw new Error(`Split time ${at}s is outside clip ${id} (${c.start}s to ${r3(clipEnd(c))}s).`);
+  const local = at - c.start;
+  const right = JSON.parse(JSON.stringify(c));
+  right.id = uid(c.type[0]);
+  right.start = r3(at);
+  right.duration = r3(c.duration - local);
+  if (isMedia(c)) right.in = r3((c.in || 0) + local * (c.speed || 1));
+  if (c.motion) {
+    const mid = transformAt(c, local);
+    const from = { x: c.x, y: c.y, scale: c.scale, ...(c.motion.from || {}) };
+    const to = { x: c.x, y: c.y, scale: c.scale, ...(c.motion.to || {}) };
+    c.motion = { ...c.motion, from, to: mid, ease: 'linear' };
+    right.motion = { ...c.motion, from: mid, to, ease: 'linear' };
+  }
+  c.duration = r3(local);
+  delete right.fadeIn;
+  delete c.fadeOut;
+  f.track.clips.push(right);
+  sortTrack(f.track);
+  return [c, right];
+}
+
+export function mergeRanges(ranges) {
+  const rs = ranges
+    .map((r) => ({ start: Math.max(0, Number(r.start)), end: Number(r.end) }))
+    .filter((r) => r.end > r.start)
+    .sort((a, b) => a.start - b.start);
+  const out = [];
+  for (const r of rs) {
+    const last = out[out.length - 1];
+    if (last && r.start <= last.end + 1e-6) last.end = Math.max(last.end, r.end);
+    else out.push({ ...r });
+  }
+  return out;
+}
+
+/**
+ * Removes time ranges from the timeline. With ripple (default) everything after a cut moves left, on every track,
+ * so picture, sound, text and captions stay in sync. This is what "remove silences and mistakes" is built on.
+ */
+export function cutRanges(p, ranges, { ripple = true, trackIds = null } = {}) {
+  const rs = mergeRanges(ranges);
+  if (!rs.length) return { removed: 0, ranges: [] };
+  const shift = (t) => {
+    if (!ripple) return t;
+    let cut = 0;
+    for (const r of rs) {
+      if (r.end <= t + 1e-6) cut += r.end - r.start;
+      else if (r.start < t) cut += t - r.start;
+    }
+    return t - cut;
+  };
+  for (const track of p.tracks) {
+    if (trackIds && !trackIds.includes(track.id)) continue;
+    const next = [];
+    for (const c of track.clips) {
+      let kept = [{ a: c.start, b: clipEnd(c) }];
+      for (const r of rs) {
+        const k2 = [];
+        for (const k of kept) {
+          if (r.end <= k.a || r.start >= k.b) k2.push(k);
+          else {
+            if (r.start > k.a) k2.push({ a: k.a, b: r.start });
+            if (r.end < k.b) k2.push({ a: r.end, b: k.b });
+          }
+        }
+        kept = k2;
+      }
+      kept = kept.filter((k) => k.b - k.a > 0.02);
+      if (!kept.length) continue;
+      if (kept.length === 1 && kept[0].a === c.start && kept[0].b === clipEnd(c)) {
+        c.start = r3(shift(c.start));
+        next.push(c);
+        continue;
+      }
+      if (isMedia(c)) {
+        kept.forEach((k, i) => {
+          const piece = i === 0 ? c : { ...JSON.parse(JSON.stringify(c)), id: uid(c.type[0]) };
+          const offset = k.a - c.start;
+          if (i > 0) piece.in = r3((c.in || 0) + offset * (c.speed || 1));
+          else if (offset > 0) piece.in = r3((c.in || 0) + offset * (c.speed || 1));
+          piece._a = k.a;
+          piece._d = k.b - k.a;
+          if (i > 0) delete piece.fadeIn;
+          if (i < kept.length - 1) delete piece.fadeOut;
+          next.push(piece);
+        });
+      } else {
+        // Text, images and graphics are shortened, not chopped into pieces.
+        c._a = kept[0].a;
+        c._d = kept.reduce((s, k) => s + (k.b - k.a), 0);
+        next.push(c);
+      }
+    }
+    for (const c of next) {
+      if (c._a != null) {
+        c.start = r3(shift(c._a));
+        c.duration = r3(c._d);
+        delete c._a;
+        delete c._d;
+      }
+    }
+    track.clips = next;
+    sortTrack(track);
+  }
+  return { removed: r3(rs.reduce((s, r) => s + (r.end - r.start), 0)), ranges: rs };
+}
+
+// ---------- transcript and captions ----------
+
+/** Greek capitals drop the tonos (ΨΑΡΙΑ, not ΨΆΡΙΑ). Dialytika are kept. */
+export function upper(s) {
+  return s.normalize('NFD').replace(/́/g, '').normalize('NFC').toUpperCase();
+}
+
+/** Words of every audible clip that has a transcript, mapped from source time to timeline time. */
+export function timelineWords(p) {
+  const words = [];
+  for (const track of p.tracks) {
+    if (track.muted) continue;
+    for (const c of track.clips) {
+      if (!isMedia(c) || c.muted || c.volume === 0 || c.captions === false) continue;
+      const asset = p.assets[c.assetId];
+      const tr = asset && asset.transcript;
+      if (!tr || !tr.words) continue;
+      const speed = c.speed || 1;
+      const a = c.in || 0;
+      const b = a + c.duration * speed;
+      tr.words.forEach((w, i) => {
+        const mid = (w.start + w.end) / 2;
+        if (mid < a || mid > b) return;
+        words.push({
+          text: w.text,
+          start: r3(c.start + (Math.max(w.start, a) - a) / speed),
+          end: r3(c.start + (Math.min(w.end, b) - a) / speed),
+          clipId: c.id,
+          assetId: asset.id,
+          index: i,
+        });
+      });
+    }
+  }
+  words.sort((x, y) => x.start - y.start);
+  return words;
+}
+
+export function captionLines(p, words = timelineWords(p)) {
+  const cfg = p.captions || {};
+  const maxWords = cfg.mode === 'word' ? 1 : cfg.maxWords || 4;
+  const maxChars = cfg.maxChars || 24;
+  const lines = [];
+  let cur = null;
+  for (const w of words) {
+    const len = cur ? cur.text.length + 1 + w.text.length : w.text.length;
+    const gap = cur ? w.start - cur.end : 0;
+    const sentenceEnd = cur && /[.!?;…»]$/.test(cur.words[cur.words.length - 1].text);
+    if (!cur || cur.words.length >= maxWords || len > maxChars || gap > 0.7 || sentenceEnd || w.clipId !== cur.clipId) {
+      cur = { start: w.start, end: w.end, text: w.text, words: [w], clipId: w.clipId };
+      lines.push(cur);
+    } else {
+      cur.words.push(w);
+      cur.text += ' ' + w.text;
+      cur.end = w.end;
+    }
+  }
+  // Hold each line until the next one starts (up to 0.4s) so captions don't flicker.
+  lines.forEach((l, i) => {
+    const next = lines[i + 1];
+    l.hold = next ? Math.min(next.start, l.end + 0.4) : l.end + 0.4;
+  });
+  return lines;
+}
+
+/** Turns ElevenLabs character alignment into word timings. */
+export function wordsFromAlignment(alignment) {
+  const chars = alignment.characters || [];
+  const s = alignment.character_start_times_seconds || [];
+  const e = alignment.character_end_times_seconds || [];
+  const words = [];
+  let cur = null;
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    if (/\s/.test(ch)) {
+      if (cur) words.push(cur), (cur = null);
+      continue;
+    }
+    if (!cur) cur = { text: '', start: s[i], end: e[i] };
+    cur.text += ch;
+    cur.end = e[i];
+  }
+  if (cur) words.push(cur);
+  return words.map((w) => ({ text: w.text, start: r3(w.start), end: r3(w.end) }));
+}
+
+// ---------- description for people and for the AI ----------
+
+export function fmtTime(t) {
+  const m = Math.floor(t / 60);
+  const s = t - m * 60;
+  return `${m}:${s.toFixed(2).padStart(5, '0')}`;
+}
+
+export function describeProject(p) {
+  const L = [];
+  L.push(`Project "${p.name}" (id: ${p.id}) — ${p.width}x${p.height} (${formatOf(p)}), ${p.fps} fps, duration ${projectDuration(p)}s, background ${p.background}, rev ${p.rev}`);
+  L.push('');
+  L.push('TRACKS (top layer first). Times in seconds.');
+  for (const t of p.tracks) {
+    L.push(`[${t.id}] ${t.kind} "${t.name}"${t.muted ? ' (muted)' : ''}${t.hidden ? ' (hidden)' : ''} — ${t.clips.length} clip(s)`);
+    let prevEnd = 0;
+    for (const c of t.clips) {
+      const bits = [`${c.id}`, c.type, `${c.start}→${r3(clipEnd(c))}`];
+      if (c.start < prevEnd - 0.001) bits.push('OVERLAPS-PREVIOUS');
+      prevEnd = clipEnd(c);
+      if (c.assetId) bits.push(`asset=${c.assetId}`);
+      if (isMedia(c)) bits.push(`in=${c.in || 0}`);
+      if (isMedia(c) && c.speed !== 1) bits.push(`speed=${c.speed}`);
+      if (isMedia(c) && (c.volume !== 1 || c.muted)) bits.push(c.muted ? 'muted' : `vol=${c.volume}`);
+      if (c.type === 'text') bits.push(`text=${JSON.stringify(c.text)}`);
+      if (c.type !== 'audio' && (c.x !== 0.5 || c.y !== 0.5 || c.scale !== 1)) bits.push(`pos=(${c.x},${c.y}) scale=${c.scale}`);
+      if (c.motion) bits.push('motion');
+      if (c.fadeIn) bits.push(`fadeIn=${c.fadeIn}`);
+      if (c.fadeOut) bits.push(`fadeOut=${c.fadeOut}`);
+      if (c.name && c.type !== 'text') bits.push(`"${c.name}"`);
+      L.push('  - ' + bits.join(' | '));
+    }
+  }
+  L.push('');
+  const assets = Object.values(p.assets);
+  L.push(`ASSETS (${assets.length})`);
+  for (const a of assets) {
+    const bits = [a.id, a.type, `"${a.name}"`];
+    if (a.duration) bits.push(`${r3(a.duration)}s`);
+    if (a.width) bits.push(`${a.width}x${a.height}`);
+    if (a.type === 'video') bits.push(a.hasAudio ? 'has audio' : 'no audio');
+    if (a.transcript) bits.push(`transcript (${a.transcript.words.length} words, ${a.transcript.language || '?'})`);
+    if (a.missing) bits.push('FILE MISSING');
+    L.push('  - ' + bits.join(' | '));
+  }
+  L.push('');
+  const cap = p.captions || {};
+  L.push(`CAPTIONS: ${cap.enabled ? 'on' : 'off'} — preset ${cap.preset}, mode ${cap.mode}, y=${cap.y}, fontSize=${cap.fontSize}, maxWords=${cap.maxWords}`);
+  return L.join('\n');
+}
+
+export function describeTranscript(p) {
+  const words = timelineWords(p);
+  if (!words.length) return 'No transcript on the timeline yet. Run transcribe (or generate a voiceover) first.';
+  const lines = [];
+  let cur = null;
+  for (const w of words) {
+    const gap = cur ? w.start - cur.end : 0;
+    if (!cur || gap > 0.6 || cur.words.length >= 14 || /[.!?;]$/.test(cur.words[cur.words.length - 1].text)) {
+      if (cur && gap > 0.6) lines.push(`        … ${gap.toFixed(2)}s pause (${cur.end.toFixed(2)}→${w.start.toFixed(2)})`);
+      cur = { start: w.start, end: w.end, words: [w] };
+      lines.push(cur);
+    } else {
+      cur.words.push(w);
+      cur.end = w.end;
+    }
+  }
+  return lines
+    .map((l) => (typeof l === 'string' ? l : `[${l.start.toFixed(2)}→${l.end.toFixed(2)}] ${l.words.map((w) => w.text).join(' ')}`))
+    .join('\n');
+}

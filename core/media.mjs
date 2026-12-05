@@ -1,0 +1,237 @@
+// Everything that touches media files goes through FFmpeg: probing, proxies, thumbnails, waveforms,
+// silence detection and the contact sheets that let an AI look at footage.
+import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { cacheDir } from './config.mjs';
+import { assetPath, loadProject, mediaFile, projectDir, saveProject } from './project.mjs';
+import { uid } from '../shared/model.js';
+
+const require = createRequire(import.meta.url);
+
+let cachedFfmpeg = null;
+export function ffmpegPath() {
+  if (cachedFfmpeg) return cachedFfmpeg;
+  if (process.env.MONTAZ_FFMPEG) return (cachedFfmpeg = process.env.MONTAZ_FFMPEG);
+  try {
+    const p = require('ffmpeg-static');
+    if (p && fs.existsSync(p)) return (cachedFfmpeg = p);
+  } catch {
+    /* fall through to PATH */
+  }
+  return (cachedFfmpeg = 'ffmpeg');
+}
+
+export function run(args, { input = null, binary = false, onStderr = null } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(ffmpegPath(), args, { windowsHide: true });
+    const out = [];
+    let err = '';
+    child.stdout.on('data', (d) => out.push(d));
+    child.stderr.on('data', (d) => {
+      const s = d.toString();
+      if (err.length < 400000) err += s;
+      if (onStderr) onStderr(s);
+    });
+    child.on('error', (e) => reject(new Error(`FFmpeg could not be started (${e.message}).`)));
+    child.on('close', (code) => {
+      const stdout = Buffer.concat(out);
+      resolve({ code, stdout: binary ? stdout : stdout.toString(), stderr: err });
+    });
+    if (input) child.stdin.end(input);
+  });
+}
+
+const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.avif', '.gif', '.svg']);
+const AUDIO_EXT = new Set(['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.oga', '.flac', '.opus', '.wma', '.aiff']);
+const WEB_VIDEO_CODECS = new Set(['h264', 'vp8', 'vp9', 'av1']);
+const WEB_AUDIO_EXT = new Set(['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.oga', '.flac', '.opus']);
+
+export function typeOfFile(file) {
+  const ext = path.extname(file).toLowerCase();
+  if (IMAGE_EXT.has(ext)) return 'image';
+  if (AUDIO_EXT.has(ext)) return 'audio';
+  return 'video';
+}
+
+/** Reads duration, size, frame rate and streams from FFmpeg's own description of the file. */
+export async function probe(file) {
+  if (!fs.existsSync(file)) throw new Error(`File not found: ${file}`);
+  const type = typeOfFile(file);
+  const info = { type, duration: 0, width: 0, height: 0, fps: 0, hasAudio: false, hasVideo: false, videoCodec: '', audioCodec: '' };
+  if (path.extname(file).toLowerCase() === '.svg') return info;
+  const { stderr } = await run(['-hide_banner', '-i', file]);
+  const dur = stderr.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
+  if (dur) info.duration = +dur[1] * 3600 + +dur[2] * 60 + +dur[3];
+  const v = stderr.match(/Stream #\d+:\d+[^\n]*?Video:\s*(\w+)[^\n]*?[ ,](\d{2,5})x(\d{2,5})[^\n]*/);
+  if (v) {
+    info.hasVideo = true;
+    info.videoCodec = v[1];
+    info.width = +v[2];
+    info.height = +v[3];
+    const fps = v[0].match(/([\d.]+)\s*fps/);
+    if (fps) info.fps = +fps[1];
+    const rot = stderr.match(/rotation of (-?[\d.]+) degrees/);
+    if (rot && Math.abs(Math.round(+rot[1])) % 180 === 90) [info.width, info.height] = [info.height, info.width];
+  }
+  const a = stderr.match(/Stream #\d+:\d+[^\n]*?Audio:\s*(\w+)/);
+  if (a) {
+    info.hasAudio = true;
+    info.audioCodec = a[1];
+  }
+  if (type === 'image') info.duration = 0;
+  if (type !== 'image' && !info.hasVideo && !info.hasAudio) throw new Error(`"${path.basename(file)}" does not look like a video, audio or image file.`);
+  if (type === 'video' && !info.hasVideo) info.type = 'audio';
+  return info;
+}
+
+/**
+ * Adds files to a project. Files stay where they are (videos are big); only what Chromium can't play
+ * (HEVC from phones, ProRes, …) gets an H.264 proxy inside the project.
+ */
+export async function importMedia(projectId, paths, { copy = false } = {}) {
+  const p = loadProject(projectId);
+  const added = [];
+  for (const raw of paths) {
+    const file = path.resolve(raw);
+    const existing = Object.values(p.assets).find((a) => path.resolve(assetPath(projectId, a, { original: true })) === file);
+    if (existing) {
+      added.push(existing);
+      continue;
+    }
+    const info = await probe(file);
+    let stored = file;
+    if (copy) {
+      stored = mediaFile(projectId, path.basename(file));
+      fs.copyFileSync(file, stored);
+    }
+    const inside = path.relative(projectDir(projectId), stored);
+    const asset = {
+      id: uid('a'),
+      type: info.type,
+      name: path.basename(file),
+      path: inside.startsWith('..') || path.isAbsolute(inside) ? stored : inside.split(path.sep).join('/'),
+      duration: info.duration,
+      width: info.width,
+      height: info.height,
+      fps: info.fps,
+      hasAudio: info.hasAudio,
+    };
+    const ext = path.extname(file).toLowerCase();
+    const needsProxy = (info.type === 'video' && !WEB_VIDEO_CODECS.has(info.videoCodec)) || (info.type === 'audio' && !WEB_AUDIO_EXT.has(ext));
+    if (needsProxy) {
+      const out = mediaFile(projectId, path.basename(file, ext) + (info.type === 'video' ? '.proxy.mp4' : '.proxy.m4a'));
+      const args = info.type === 'video'
+        ? ['-y', '-i', file, '-c:v', 'libx264', '-preset', 'fast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', out]
+        : ['-y', '-i', file, '-c:a', 'aac', '-b:a', '192k', out];
+      const r = await run(args);
+      if (r.code !== 0) throw new Error(`Could not convert "${asset.name}" for playback: ${r.stderr.slice(-300)}`);
+      asset.proxy = path.relative(projectDir(projectId), out).split(path.sep).join('/');
+    }
+    p.assets[asset.id] = asset;
+    added.push(asset);
+  }
+  saveProject(p);
+  return added;
+}
+
+/** Registers a file that already sits in the project's media folder (voiceover, music, upload). */
+export async function registerMedia(projectId, file, extra = {}) {
+  const p = loadProject(projectId);
+  const info = await probe(file);
+  const asset = {
+    id: uid('a'),
+    type: info.type,
+    name: path.basename(file),
+    path: path.relative(projectDir(projectId), file).split(path.sep).join('/'),
+    duration: info.duration,
+    width: info.width,
+    height: info.height,
+    fps: info.fps,
+    hasAudio: info.hasAudio,
+    ...extra,
+  };
+  p.assets[asset.id] = asset;
+  saveProject(p);
+  return asset;
+}
+
+const keyOf = (file, extra = '') => {
+  const st = fs.statSync(file);
+  return crypto.createHash('sha1').update(`${file}|${st.size}|${st.mtimeMs}|${extra}`).digest('hex');
+};
+
+export async function thumbnail(file, type, t = 0) {
+  if (type === 'image') return file;
+  const out = path.join(cacheDir('thumbs'), keyOf(file, 't' + t) + '.jpg');
+  if (fs.existsSync(out)) return out;
+  if (type === 'audio') return null;
+  await run(['-y', '-ss', String(t), '-i', file, '-frames:v', '1', '-vf', 'scale=320:-2', '-q:v', '5', out]);
+  return fs.existsSync(out) ? out : null;
+}
+
+/** Loudness peaks (0..1), 50 per second, for drawing waveforms on the timeline. */
+export async function waveform(file) {
+  const out = path.join(cacheDir('waves'), keyOf(file) + '.json');
+  if (fs.existsSync(out)) return JSON.parse(fs.readFileSync(out, 'utf8'));
+  const rate = 4000;
+  const per = 80;
+  const { stdout } = await run(['-v', 'error', '-i', file, '-vn', '-ac', '1', '-ar', String(rate), '-f', 's16le', 'pipe:1'], { binary: true });
+  const n = Math.floor(stdout.length / 2 / per);
+  const peaks = new Array(n);
+  for (let i = 0; i < n; i++) {
+    let max = 0;
+    for (let j = 0; j < per; j++) {
+      const v = Math.abs(stdout.readInt16LE((i * per + j) * 2));
+      if (v > max) max = v;
+    }
+    peaks[i] = Math.round((max / 32768) * 100) / 100;
+  }
+  const data = { perSecond: rate / per, peaks };
+  fs.writeFileSync(out, JSON.stringify(data));
+  return data;
+}
+
+/** Silent stretches of a file, in source seconds. */
+export async function detectSilences(file, { thresholdDb = -35, minSilence = 0.5 } = {}) {
+  const { stderr } = await run(['-hide_banner', '-i', file, '-vn', '-af', `silencedetect=noise=${thresholdDb}dB:d=${minSilence}`, '-f', 'null', '-']);
+  const ranges = [];
+  let start = null;
+  for (const line of stderr.split(/\r?\n/)) {
+    const s = line.match(/silence_start:\s*(-?[\d.]+)/);
+    const e = line.match(/silence_end:\s*(-?[\d.]+)/);
+    if (s) start = Math.max(0, +s[1]);
+    if (e && start != null) {
+      ranges.push({ start, end: +e[1] });
+      start = null;
+    }
+  }
+  if (start != null) ranges.push({ start, end: Infinity });
+  return ranges;
+}
+
+/** A grid of evenly spaced frames from a video (or the image itself), as JPEG bytes, with the time of each frame. */
+export async function contactSheet(file, type, duration, { frames = 6, from = 0, to = null, width = 320 } = {}) {
+  if (type === 'image') {
+    const { stdout, stderr, code } = await run(['-v', 'error', '-i', file, '-frames:v', '1', '-vf', 'scale=768:-2:force_original_aspect_ratio=decrease', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-q:v', '5', 'pipe:1'], { binary: true });
+    if (code !== 0) throw new Error(stderr.slice(-300));
+    return { jpeg: stdout, times: [0], columns: 1 };
+  }
+  const end = to ?? duration;
+  const span = Math.max(0.1, end - from);
+  const n = Math.max(1, Math.min(16, frames));
+  const times = Array.from({ length: n }, (_, i) => Math.round((from + (span * (i + 0.5)) / n) * 100) / 100);
+  const cols = n <= 3 ? n : n <= 8 ? Math.ceil(n / 2) : 4;
+  const rows = Math.ceil(n / cols);
+  const args = ['-v', 'error'];
+  for (const t of times) args.push('-ss', String(t), '-i', file);
+  const scaled = times.map((_, i) => `[${i}:v]scale=${width}:-2,setsar=1[s${i}]`).join(';');
+  const layout = times.map((_, i) => `${(i % cols) === 0 ? '0' : Array.from({ length: i % cols }, (_, k) => `w${k}`).join('+')}_${Math.floor(i / cols) === 0 ? '0' : Array.from({ length: Math.floor(i / cols) }, (_, k) => `h${k * cols}`).join('+')}`).join('|');
+  const filter = n === 1 ? `[0:v]scale=${width * 2}:-2[out]` : `${scaled};${times.map((_, i) => `[s${i}]`).join('')}xstack=inputs=${n}:layout=${layout}:fill=black[out]`;
+  args.push('-filter_complex', filter, '-map', '[out]', '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-q:v', '5', 'pipe:1');
+  const { stdout, stderr, code } = await run(args, { binary: true });
+  if (code !== 0 || !stdout.length) throw new Error(`Could not read frames: ${stderr.slice(-300)}`);
+  return { jpeg: stdout, times, columns: cols, rows };
+}

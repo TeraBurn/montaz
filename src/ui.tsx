@@ -1,0 +1,263 @@
+// Small shared pieces of the interface: translations, icons and form controls.
+import { useEffect, useState, type ReactNode } from 'react';
+import { useStore } from './store';
+
+const el: Record<string, string> = {
+  'New project': 'Νέο project',
+  Projects: 'Projects',
+  'No projects yet. Create your first one, or ask Claude to create it.': 'Δεν υπάρχουν projects ακόμα. Φτιάξε το πρώτο σου ή ζήτα από το Claude να το φτιάξει.',
+  Open: 'Άνοιγμα',
+  Duplicate: 'Αντίγραφο',
+  Delete: 'Διαγραφή',
+  Settings: 'Ρυθμίσεις',
+  'Connect Claude': 'Σύνδεση με Claude',
+  Name: 'Όνομα',
+  Format: 'Διαστάσεις',
+  Create: 'Δημιουργία',
+  Cancel: 'Άκυρο',
+  Close: 'Κλείσιμο',
+  Save: 'Αποθήκευση',
+  Export: 'Εξαγωγή',
+  Media: 'Υλικό',
+  Text: 'Κείμενο',
+  Captions: 'Υπότιτλοι',
+  Voice: 'Φωνή',
+  History: 'Ιστορικό',
+  Import: 'Εισαγωγή',
+  'Import media': 'Εισαγωγή υλικού',
+  'Drop videos, images or audio here, or use Import.': 'Ρίξε εδώ βίντεο, εικόνες ή ήχο, ή πάτα Εισαγωγή.',
+  'Add to timeline': 'Προσθήκη στο timeline',
+  Transcribe: 'Απομαγνητοφώνηση',
+  Transcribed: 'Απομαγνητοφωνήθηκε',
+  'Add text': 'Προσθήκη κειμένου',
+  Title: 'Τίτλος',
+  Subtitle: 'Υπότιτλος',
+  Label: 'Ετικέτα',
+  'Lower third': 'Κάτω λεζάντα',
+  Serif: 'Serif',
+  'Motion graphic (HTML)': 'Motion graphic (HTML)',
+  'Show captions': 'Εμφάνιση υποτίτλων',
+  Style: 'Στυλ',
+  Mode: 'Τρόπος',
+  'Highlight the spoken word': 'Τονισμός της λέξης που ακούγεται',
+  'Plain lines': 'Απλές γραμμές',
+  'One word at a time': 'Μία λέξη τη φορά',
+  Position: 'Θέση',
+  Size: 'Μέγεθος',
+  'Words per line': 'Λέξεις ανά γραμμή',
+  Capitals: 'Κεφαλαία',
+  Colour: 'Χρώμα',
+  Highlight: 'Τονισμός',
+  'Captions come from the transcript of the clips on the timeline. Transcribe your clips, or generate a voiceover (it comes with timings).': 'Οι υπότιτλοι βγαίνουν από την απομαγνητοφώνηση των clips στο timeline. Απομαγνητοφώνησε τα clips ή φτιάξε voiceover (έχει ήδη χρονισμό).',
+  'Transcribe everything on the timeline': 'Απομαγνητοφώνηση όλων στο timeline',
+  words: 'λέξεις',
+  'Add your ElevenLabs API key in Settings to generate voiceovers, transcripts, music and sound effects.': 'Βάλε το ElevenLabs API key στις Ρυθμίσεις για voiceover, απομαγνητοφώνηση, μουσική και ηχητικά εφέ.',
+  'Open settings': 'Άνοιγμα ρυθμίσεων',
+  'Voice-over': 'Εκφώνηση',
+  Model: 'Μοντέλο',
+  'Write what the voice should say…': 'Γράψε τι θα πει η φωνή…',
+  'Generate voiceover': 'Δημιουργία εκφώνησης',
+  'Generating…': 'Δημιουργία…',
+  'Sound effect or music': 'Ηχητικό εφέ ή μουσική',
+  'Sound effect': 'Ηχητικό εφέ',
+  Music: 'Μουσική',
+  'Describe the sound…': 'Περίγραψε τον ήχο…',
+  Generate: 'Δημιουργία',
+  Seconds: 'Δευτερόλεπτα',
+  'Loading voices…': 'Φόρτωση φωνών…',
+  'Every change is kept. Pick a version to go back to it.': 'Κάθε αλλαγή κρατιέται. Διάλεξε μια έκδοση για να γυρίσεις πίσω.',
+  Restore: 'Επαναφορά',
+  'No versions yet.': 'Δεν υπάρχουν εκδόσεις ακόμα.',
+  Project: 'Project',
+  Background: 'Φόντο',
+  'Frame rate': 'Καρέ/δευτ.',
+  Clip: 'Clip',
+  Start: 'Αρχή',
+  Duration: 'Διάρκεια',
+  'Source start': 'Αρχή στο αρχείο',
+  Speed: 'Ταχύτητα',
+  Volume: 'Ένταση',
+  Mute: 'Σίγαση',
+  'Fade in': 'Fade in',
+  'Fade out': 'Fade out',
+  Scale: 'Κλίμακα',
+  Rotation: 'Περιστροφή',
+  Opacity: 'Διαφάνεια',
+  Fit: 'Προσαρμογή',
+  'Fill (crop)': 'Γέμισμα (κόβει)',
+  'Whole picture': 'Ολόκληρη εικόνα',
+  Motion: 'Κίνηση',
+  None: 'Καμία',
+  'Zoom in': 'Zoom in',
+  'Zoom out': 'Zoom out',
+  'Pan right': 'Πανοραμικό δεξιά',
+  'Pan left': 'Πανοραμικό αριστερά',
+  Font: 'Γραμματοσειρά',
+  Weight: 'Βάρος',
+  Outline: 'Περίγραμμα',
+  Box: 'Πλαίσιο',
+  Align: 'Στοίχιση',
+  Animation: 'Εφέ εισόδου',
+  Shadow: 'Σκιά',
+  Corners: 'Γωνίες',
+  'Select a clip to edit it.': 'Διάλεξε ένα clip για να το επεξεργαστείς.',
+  Split: 'Κόψιμο',
+  'Split at playhead (S)': 'Κόψιμο στην κεφαλή (S)',
+  'Delete (Del) — Shift+Del closes the gap': 'Διαγραφή (Del) — Shift+Del κλείνει το κενό',
+  Undo: 'Αναίρεση',
+  Redo: 'Επανάληψη',
+  'Fit timeline': 'Όλο το timeline',
+  Saved: 'Αποθηκεύτηκε',
+  'Saving…': 'Αποθήκευση…',
+  'Export video': 'Εξαγωγή βίντεο',
+  Quality: 'Ποιότητα',
+  'Draft (half size, fast)': 'Πρόχειρο (μισό μέγεθος, γρήγορο)',
+  Standard: 'Κανονική',
+  High: 'Υψηλή',
+  'Start export': 'Έναρξη εξαγωγής',
+  'Rendering…': 'Απόδοση…',
+  'Your video is ready.': 'Το βίντεό σου είναι έτοιμο.',
+  'Show in folder': 'Άνοιγμα φακέλου',
+  'Play video': 'Αναπαραγωγή',
+  left: 'απομένουν',
+  'The timeline is empty.': 'Το timeline είναι άδειο.',
+  'ElevenLabs API key': 'ElevenLabs API key',
+  'A key is saved on this computer.': 'Υπάρχει αποθηκευμένο key σε αυτόν τον υπολογιστή.',
+  'Paste a new key to replace it': 'Επικόλλησε νέο key για αντικατάσταση',
+  'Paste your key': 'Επικόλλησε το key σου',
+  'The key stays on this computer (in your user folder). It is only sent to ElevenLabs.': 'Το key μένει σε αυτόν τον υπολογιστή (στον φάκελο χρήστη σου). Στέλνεται μόνο στο ElevenLabs.',
+  Language: 'Γλώσσα',
+  'Projects folder': 'Φάκελος projects',
+  'Move to trash?': 'Μεταφορά στον κάδο;',
+  'The project folder is moved to the workspace trash, not erased.': 'Ο φάκελος του project μεταφέρεται στον κάδο του workspace, δεν σβήνεται.',
+  'Updated by Claude': 'Ενημερώθηκε από το Claude',
+  'Drag clips here': 'Σύρε clips εδώ',
+  Copy: 'Αντιγραφή',
+  Copied: 'Αντιγράφηκε',
+  'Back to projects': 'Πίσω στα projects',
+  Default: 'Προεπιλογή',
+  'Set as default voice': 'Ορισμός ως προεπιλεγμένη φωνή',
+  'AI-first video editor': 'Video editor με το AI στο τιμόνι',
+};
+
+export function useT() {
+  const lang = useStore((s) => s.lang);
+  return (k: string) => (lang === 'el' ? el[k] ?? k : k);
+}
+
+const ICONS: Record<string, string> = {
+  play: 'M7 4.5v15l12-7.5z',
+  pause: 'M7 5h4v14H7zM13 5h4v14h-4z',
+  split: 'M12 3v18M6 8l-3 4 3 4M18 8l3 4-3 4',
+  trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
+  undo: 'M9 7L4 12l5 5M4 12h10a6 6 0 0 1 0 12',
+  redo: 'M15 7l5 5-5 5M20 12H10a6 6 0 0 0 0 12',
+  plus: 'M12 5v14M5 12h14',
+  back: 'M14 6l-6 6 6 6',
+  gear: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM4 12h2M18 12h2M12 4v2M12 18v2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M6.3 17.7l1.4-1.4M16.3 7.7l1.4-1.4',
+  download: 'M12 4v11M7 11l5 5 5-5M5 20h14',
+  media: 'M4 5h16v14H4zM4 15l5-5 4 4 3-3 4 4',
+  text: 'M5 6h14M12 6v13M9 19h6',
+  captions: 'M3 6h18v12H3zM7 14h4M13 14h4M7 10h2M11 10h6',
+  voice: 'M12 4v10M8 8v6a4 4 0 0 0 8 0V8M5 14a7 7 0 0 0 14 0M12 21v-2',
+  history: 'M4 12a8 8 0 1 0 2.5-5.8M4 5v4h4M12 8v4l3 2',
+  eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+  eyeOff: 'M3 3l18 18M10.6 5.2A9.8 9.8 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 4M6.2 6.6A17 17 0 0 0 2 12s4 7 10 7c1.6 0 3-.4 4.3-1',
+  sound: 'M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6',
+  soundOff: 'M4 9v6h4l5 4V5L8 9zM16 9l5 6M21 9l-5 6',
+  fit: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+  plug: 'M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v3',
+  mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4',
+  folder: 'M3 6h6l2 2h10v11H3z',
+  copy: 'M8 8h11v12H8zM5 16V4h11',
+  start: 'M6 5v14M19 5l-9 7 9 7z',
+};
+
+export function Icon({ name, size = 16 }: { name: string; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d={ICONS[name] || ''} fill={name === 'play' || name === 'pause' ? 'currentColor' : 'none'} />
+    </svg>
+  );
+}
+
+export function Field({ label, children, wide }: { label: string; children: ReactNode; wide?: boolean }) {
+  return (
+    <label className={'field' + (wide ? ' wide' : '')}>
+      <span>{label}</span>
+      {children}
+    </label>
+  );
+}
+
+/** A number box that lets you type freely and commits on blur / Enter. */
+export function Num({ value, onChange, step = 0.1, min, max, digits = 2 }: { value: number; onChange: (v: number) => void; step?: number; min?: number; max?: number; digits?: number }) {
+  const shown = Number.isFinite(value) ? String(Math.round(value * 10 ** digits) / 10 ** digits) : '';
+  const [draft, setDraft] = useState(shown);
+  useEffect(() => setDraft(shown), [shown]);
+  const commit = (s: string) => {
+    let v = parseFloat(s.replace(',', '.'));
+    if (!Number.isFinite(v)) return setDraft(shown);
+    if (min != null) v = Math.max(min, v);
+    if (max != null) v = Math.min(max, v);
+    if (v !== value) onChange(v);
+    else setDraft(shown);
+  };
+  return (
+    <input
+      type="number"
+      value={draft}
+      step={step}
+      min={min}
+      max={max}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        // Arrow-key and spinner changes arrive as whole steps: apply them at once.
+        if ((e.nativeEvent as InputEvent).inputType !== 'insertText' && (e.nativeEvent as InputEvent).inputType !== 'deleteContentBackward') commit(e.target.value);
+      }}
+      onBlur={(e) => commit(e.target.value)}
+      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+    />
+  );
+}
+
+export function Slider({ value, onChange, min = 0, max = 1, step = 0.01 }: { value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number }) {
+  return (
+    <span className="slider">
+      <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(parseFloat(e.target.value))} />
+      <em>{Math.round(value * 100) / 100}</em>
+    </span>
+  );
+}
+
+export function Color({ value, onChange, allowNone }: { value: string; onChange: (v: string) => void; allowNone?: boolean }) {
+  const hex = /^#[0-9a-f]{6}$/i.test(value) ? value : '#000000';
+  return (
+    <span className="color">
+      <input type="color" value={hex} onChange={(e) => onChange(e.target.value)} />
+      <input type="text" value={value} placeholder={allowNone ? '—' : ''} onChange={(e) => onChange(e.target.value)} />
+    </span>
+  );
+}
+
+export function Modal({ title, onClose, children, width = 460 }: { title: string; onClose: () => void; children: ReactNode; width?: number }) {
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, [onClose]);
+  return (
+    <div className="scrim" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal" style={{ width }} role="dialog" aria-label={title}>
+        <h2>{title}</h2>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export const fmt = (t: number) => {
+  const m = Math.floor(t / 60);
+  const s = t - m * 60;
+  return `${m}:${s.toFixed(1).padStart(4, '0')}`;
+};

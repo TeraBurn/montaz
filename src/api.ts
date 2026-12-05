@@ -1,0 +1,66 @@
+import type { Asset, Clip, Config, Project, ProjectInfo } from './types';
+
+const qs = new URLSearchParams(location.search);
+export const token = qs.get('token') || '';
+export const isRender = qs.get('render') === '1';
+export const renderProjectId = qs.get('project') || '';
+
+export const desktop: { desktop: boolean; pathForFile(f: File): string } | undefined = (window as any).montazNative;
+
+export class ApiError extends Error {
+  status: number;
+  data: any;
+  constructor(status: number, message: string, data: any) {
+    super(message);
+    this.status = status;
+    this.data = data;
+  }
+}
+
+async function req<T = any>(method: string, path: string, body?: any, raw = false): Promise<T> {
+  const headers: Record<string, string> = { 'x-montaz-token': token };
+  let payload: BodyInit | undefined;
+  if (raw) payload = body;
+  else if (body !== undefined) {
+    headers['content-type'] = 'application/json';
+    payload = JSON.stringify(body);
+  }
+  const res = await fetch(path, { method, headers, body: payload });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, data.error || `Request failed (${res.status})`, data);
+  return data as T;
+}
+
+const P = (id: string) => `/api/projects/${encodeURIComponent(id)}`;
+
+export const api = {
+  state: () => req<{ config: Config; projects: ProjectInfo[]; native: string[] }>('GET', '/api/state'),
+  setConfig: (patch: Record<string, any>) => req<{ config: Config }>('POST', '/api/config', patch),
+  createProject: (name: string, format: string) => req<{ project: Project }>('POST', '/api/projects', { name, format }),
+  loadProject: (id: string) => req<{ project: Project }>('GET', P(id)),
+  saveProject: (project: Project, baseRev: number, label = '') => req<{ rev: number }>('PUT', P(project.id), { project, baseRev, label }),
+  deleteProject: (id: string) => req('DELETE', P(id)),
+  duplicateProject: (id: string, name: string) => req<{ project: Project }>('POST', P(id) + '/duplicate', { name }),
+  importPaths: (id: string, paths: string[]) => req<{ assets: Asset[]; project: Project }>('POST', P(id) + '/import', { paths }),
+  upload: (id: string, file: File) => req<{ assets: Asset[]; project: Project }>('PUT', `${P(id)}/upload?name=${encodeURIComponent(file.name)}`, file, true),
+  versions: (id: string) => req<{ versions: { id: string; time: string; source: string; label: string }[] }>('GET', P(id) + '/versions'),
+  restore: (id: string, versionId: string) => req<{ project: Project }>('POST', P(id) + '/restore', { versionId }),
+  transcribe: (id: string, assetId: string, languageCode?: string) => req<{ project: Project }>('POST', P(id) + '/transcribe', { assetId, languageCode }),
+  tts: (id: string, body: Record<string, any>) => req<{ asset: Asset; clip: Clip; project: Project }>('POST', P(id) + '/tts', body),
+  sound: (id: string, body: Record<string, any>) => req<{ asset: Asset; project: Project }>('POST', P(id) + '/sound', body),
+  voices: () => req<{ voices: { id: string; name: string; category: string; language: string; description: string; previewUrl: string }[] }>('GET', '/api/voices'),
+  exportVideo: (id: string, body: Record<string, any>) => req<{ jobId: string; output: string }>('POST', P(id) + '/export', body),
+  job: (jobId: string) => req<any>('GET', `/api/jobs/${jobId}`),
+  cancelJob: (jobId: string) => req('POST', `/api/jobs/${jobId}/cancel`),
+  native: <T = any>(name: string, args: Record<string, any> = {}) => req<{ result: T }>('POST', `/api/native/${name}`, args).then((r) => r.result),
+};
+
+export const mediaUrl = (projectId: string, assetId: string) => `/media/${encodeURIComponent(projectId)}/${assetId}?token=${token}`;
+export const thumbUrl = (projectId: string, assetId: string) => `/thumb/${encodeURIComponent(projectId)}/${assetId}?token=${token}`;
+export const waveUrl = (projectId: string, assetId: string) => `/wave/${encodeURIComponent(projectId)}/${assetId}?token=${token}`;
+
+export function listen(onEvent: (name: string, data: any) => void) {
+  const es = new EventSource(`/api/events?token=${token}`);
+  es.addEventListener('project', (e) => onEvent('project', JSON.parse((e as MessageEvent).data)));
+  return () => es.close();
+}

@@ -1,0 +1,109 @@
+{
+  "name": "montaz",
+  "version": "0.1.0",
+  "description": "Montaz — open-source, AI-first video editor. Claude edits your videos through MCP; ElevenLabs gives them a voice.",
+  "license": "MIT",
+  "type": "module",
+  "main": "electron/main.mjs",
+  "scripts": {
+    "build": "vite build",
+    "start": "vite build && electron .",
+    "app": "electron .",
+    "dev:web": "vite",
+    "server": "node server/index.mjs",
+    "mcp": "node mcp/server.mjs",
+    "test": "node test/smoke.mjs",
+    "dist": "vite build && node scripts/dist.mjs",
+    "dist:win": "vite build && node scripts/dist.mjs --win",
+    "dist:mac": "vite build && node scripts/dist.mjs --mac",
+    "demo": "node scripts/demo.mjs",
+    "icon": "node scripts/make-icon.mjs"
+  },
+  "build": {
+    "appId": "app.montaz.editor",
+    "productName": "Montaz",
+    "asar": false,
+    "files": [
+      "dist/**",
+      "core/**",
+      "shared/**",
+      "server/**",
+      "electron/**",
+      "mcp/**",
+      "package.json"
+    ],
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "category": "public.app-category.video",
+      "icon": "build/icon.png"
+    },
+    "linux": {
+      "target": "AppImage",
+      "icon": "build/icon.png",
+      "category": "AudioVideo"
+    },
+    "artifactName": "Montaz-${version}-${os}-${arch}.${ext}",
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Montaz",
+      "uninstallDisplayName": "Montaz",
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "Montaz-Setup-${version}-${arch}.${ext}"
+    },
+    "copyright": "Copyright © 2026 Montaz contributors"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "ffmpeg-static": "^5.3.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@fontsource-variable/inter": "^5.3.0",
+    "@fontsource-variable/manrope": "^5.3.0",
+    "@fontsource-variable/noto-serif": "^5.3.0",
+    "@fontsource-variable/roboto-condensed": "^5.3.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  },
+  "author": "Montaz contributors"
+}
