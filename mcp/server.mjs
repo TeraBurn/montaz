@@ -13,6 +13,8 @@ import * as media from '../core/media.mjs';
 import * as eleven from '../core/elevenlabs.mjs';
 import * as jobs from '../core/render-client.mjs';
 import * as m from '../shared/model.js';
+import * as subs from '../shared/subtitles.js';
+import * as bundle from '../core/bundle.mjs';
 
 const INSTRUCTIONS = `Montaz is a video editor you operate through these tools. A project is a timeline of tracks and clips.
 
@@ -31,7 +33,10 @@ How to work
 5. To remove silences or mistakes: get_transcript, decide the time ranges, cut_ranges (ripple keeps everything in sync). remove_silences does the plain silence case.
 6. Motion graphics are HTML: add a clip of type "graphic" with an "html" string. It is shown in a transparent frame of the canvas size. Use vw/vh units, CSS animations (they are scrubbed by the timeline, so use animation-fill-mode: both) or define window.onFrame = (t, duration) => {...}. No timers, no requestAnimationFrame loops.
 7. Every change you make is saved as a version marked "AI"; restore_version undoes it. Tell the user what you changed.
-8. export_video renders the final MP4. It takes a while; poll export_status.`;
+8. export_video renders the final MP4. It takes a while; poll export_status. subtitles: true also writes an .srt next to it.
+9. Subtitle files: export_subtitles (SRT, WebVTT, text); import_subtitles puts an SRT on a "Subtitles" track as editable text clips. Fix wrong words with fix_transcript, whole phrases with rewrite_transcript.
+10. Files: save_project_file writes a .montaz copy (to back up or send); open_project_file opens one as a new project.
+11. The person may be editing by hand in the Montaz window at the same time. Before a big change, get_project again so you work on their latest version.`;
 
 const server = new McpServer({ name: 'montaz', version: '0.1.0' }, { instructions: INSTRUCTIONS });
 
@@ -368,8 +373,11 @@ tool('fix_transcript', 'Correct words the transcription got wrong (names, terms)
 tool('set_captions', 'Switch captions on or off and style them. Captions come from the transcripts of the clips on the timeline.', {
   project: projectArg,
   enabled: z.boolean().optional(),
-  preset: z.enum(Object.keys(m.CAPTION_PRESETS)).optional().describe('bold: yellow word highlight; clean: box subtitles; karaoke: big condensed capitals; word: one word at a time; documentary: quiet serif.'),
-  mode: z.enum(['highlight', 'plain', 'word']).optional(),
+  preset: z.enum(Object.keys(m.CAPTION_PRESETS)).optional().describe(Object.entries(m.CAPTION_PRESET_NOTES).map(([k, v]) => `${k}: ${v}`).join('; ') + '.'),
+  mode: z.enum(['highlight', 'plain', 'word', 'reveal']).optional().describe('highlight: whole line, spoken word lit; reveal: words appear as spoken; plain; word: one word at a time.'),
+  highlightStyle: z.enum(['color', 'box']).optional().describe('color: the spoken word changes colour; box: it sits on a box of the highlight colour.'),
+  wordPop: z.boolean().optional().describe('The spoken word grows briefly.'),
+  shadow: z.boolean().optional(),
   y: z.number().optional().describe('Vertical position 0–1 (0.76 = lower third).'),
   fontSize: z.number().optional(),
   fontFamily: z.enum(m.FONTS).optional(),
@@ -384,11 +392,86 @@ tool('set_captions', 'Switch captions on or off and style them. Captions come fr
   maxChars: z.number().optional(),
 }, async ({ project, preset, ...rest }) => {
   const { p } = mutate(project, 'captions', (p) => {
-    if (preset) p.captions = { ...p.captions, ...m.CAPTION_PRESETS[preset], preset };
+    if (preset) p.captions = { ...p.captions, highlightStyle: 'color', wordPop: false, shadow: false, background: '', ...m.CAPTION_PRESETS[preset], preset };
     for (const [k, v] of Object.entries(rest)) if (v !== undefined) p.captions[k] = v;
   });
   const words = m.timelineWords(p).length;
   return text(`Captions are ${p.captions.enabled ? 'on' : 'off'} (preset ${p.captions.preset}, ${p.captions.mode}). ${words ? `${words} words on the timeline.` : 'There is no transcript on the timeline yet, so nothing will show: run transcribe or generate_voiceover.'}`);
+});
+
+tool('rewrite_transcript', 'Replace what the transcript says between two timeline times with new text (fixes a whole phrase, not just single words). The new words share the old timing; captions and subtitles follow.', {
+  project: projectArg,
+  start: z.number().describe('Timeline seconds (from get_transcript).'),
+  end: z.number(),
+  text: z.string().describe('The corrected words. Empty removes them from the captions (the audio stays).'),
+}, async ({ project, start, end, text: newText }) => {
+  const { result: n } = mutate(project, 'rewrite transcript', (p) => m.rewriteWords(p, m.timelineWords(p).filter((w) => (w.start + w.end) / 2 >= start && (w.start + w.end) / 2 <= end), newText));
+  return text(`Replaced the words between ${start}s and ${end}s with ${n} word(s).`);
+});
+
+// ---------- subtitle files ----------
+
+tool('export_subtitles', 'Write the subtitles as an SRT or WebVTT file, or the transcript as plain text. They come from the transcripts on the timeline (they follow every cut), or from the Subtitles track when there is no transcript.', {
+  project: projectArg,
+  format: z.enum(['srt', 'vtt', 'txt']).default('srt'),
+  output: z.string().optional().describe('Absolute path to write. Default: next to the exports, named after the project. Omit with preview: true to just read them.'),
+  maxChars: z.number().optional().describe('Characters per subtitle line (default 42).'),
+  lines: z.number().optional().describe('Lines per subtitle (default 2).'),
+  times: z.boolean().optional().describe('txt only: put [m:ss] before each paragraph.'),
+  preview: z.boolean().optional().describe('Return the text instead of writing a file.'),
+}, async ({ project, format, output, maxChars, lines, times, preview }) => {
+  const id = store.resolveProjectId(project);
+  const body = subs.formatSubtitles(store.loadProject(id), format, { maxChars, lines, times });
+  if (!body.replace(/WEBVTT/, '').trim()) return text('There are no subtitles yet: transcribe the clips (or generate a voiceover), or import an SRT.');
+  if (preview) return text(body.length > 12000 ? body.slice(0, 12000) + '\n…' : body);
+  const out = output || path.join(workspaceDir(), 'exports', `${id}.${format}`);
+  if (!path.isAbsolute(out) || !new RegExp(`\\.${format}$`, 'i').test(out)) throw new Error(`output must be an absolute path ending in .${format}`);
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.writeFileSync(out, body);
+  return text(`Wrote ${out}`);
+}, { readOnlyHint: false });
+
+tool('import_subtitles', 'Put an SRT or WebVTT file on the timeline as editable text clips on a "Subtitles" track (S1, above everything). Use it for subtitles made elsewhere or translations. The person can then edit each line by hand.', {
+  project: projectArg,
+  path: z.string().optional().describe('Absolute path of the .srt or .vtt file.'),
+  text: z.string().optional().describe('Or the SRT/VTT content itself (e.g. a translation you wrote).'),
+  offset: z.number().optional().describe('Shift every subtitle by this many seconds.'),
+  replace: z.boolean().default(true).describe('Clear the Subtitles track first.'),
+  track: z.string().default('S1'),
+}, async ({ project, path: file, text: body, offset, replace, track }) => {
+  if (!file && !body) throw new Error('Give either path or text.');
+  if (file && !/\.(srt|vtt)$/i.test(file)) throw new Error('The file should be .srt or .vtt.');
+  const cues = subs.parseSubtitles(file ? fs.readFileSync(file, 'utf8') : body);
+  const { result } = mutate(project, 'import subtitles', (p) => subs.importSubtitles(p, cues, { offset: offset || 0, replace, track }));
+  return text(`Added ${result.count} subtitles on track ${result.track} (${r2(cues[0].start)}s to ${r2(cues[cues.length - 1].end)}s). If captions from a transcript are also on, both will show: switch one off with set_captions.`);
+});
+
+// ---------- project files ----------
+
+tool('save_project_file', 'Save a copy of a project as one .montaz file (a ZIP with the timeline, the media and the history), to back it up or move it to another computer. The project itself does not change.', {
+  project: projectArg,
+  output: z.string().describe('Absolute path of the .montaz file to write.'),
+  includeMedia: z.boolean().default(true).describe('false: a small file that only works on this computer (media stay where they are).'),
+}, async ({ project, output, includeMedia }) => {
+  if (!path.isAbsolute(output)) throw new Error('output must be an absolute path.');
+  const r = await bundle.saveBundle(store.resolveProjectId(project), output, { includeMedia });
+  return text(`Saved ${r.file} (${(r.bytes / 1048576).toFixed(1)} MB, ${r.mediaFiles} media file(s)).`);
+});
+
+tool('open_project_file', 'Open a .montaz file, a project folder or a project.json from anywhere. It is copied into the workspace as a new project (the file itself is not changed).', {
+  path: z.string().describe('Absolute path.'),
+}, async ({ path: file }) => {
+  const p = await bundle.openAny(file);
+  const missing = Object.values(p.assets).filter((a) => a.missing).length;
+  return text(`Opened as project "${p.name}" (id ${p.id}).${missing ? ` ${missing} media file(s) are missing; import them again or open the version saved with media.` : ''}\n\n${m.describeProject(p)}`);
+});
+
+tool('duplicate_clips', 'Copy clips; each copy goes right after its original on the same track.', {
+  project: projectArg,
+  ids: z.array(z.string()).min(1),
+}, async ({ project, ids }) => {
+  const { result } = mutate(project, 'duplicate', (p) => m.duplicateClips(p, ids));
+  return text(`Copied: ${result.map(clipLine).join('; ')}`);
 });
 
 // ---------- ElevenLabs ----------
@@ -463,11 +546,20 @@ tool('export_video', 'Render the project to an MP4 file. Returns when finished, 
   project: projectArg,
   output: z.string().optional().describe('Absolute path of the .mp4 to write. Default: the workspace\'s exports folder.'),
   quality: z.enum(['draft', 'standard', 'high']).default('standard').describe('draft: half size and fast, for a quick look.'),
-}, async ({ project, output, quality }) => {
+  subtitles: z.boolean().default(false).describe('Also write an .srt with the same name next to the video (for YouTube and players).'),
+}, async ({ project, output, quality, subtitles }) => {
   const id = store.resolveProjectId(project);
   const p = store.loadProject(id);
   const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
   const out = output || path.join(workspaceDir(), 'exports', `${id}-${stamp}${quality === 'draft' ? '-draft' : ''}.mp4`);
+  if (!/\.mp4$/i.test(out) || !path.isAbsolute(out)) throw new Error('output must be an absolute path ending in .mp4');
+  if (subtitles) {
+    const srt = subs.formatSubtitles(p, 'srt');
+    if (srt.trim()) {
+      fs.mkdirSync(path.dirname(out), { recursive: true });
+      fs.writeFileSync(out.replace(/\.mp4$/i, '.srt'), srt);
+    }
+  }
   const q = { draft: { crf: 26, preset: 'veryfast', scale: 0.5 }, standard: { crf: 19, preset: 'medium' }, high: { crf: 16, preset: 'slow' } }[quality];
   const { id: jobId, done } = jobs.startJob({ type: 'video', projectId: id, output: out, fps: p.fps, ...q });
   exportJobs.set(jobId, done);

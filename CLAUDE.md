@@ -10,8 +10,8 @@ Open-source, AI-first video editor (Electron + React + FFmpeg). Claude edits pro
 
 ## Layout
 
-- `shared/model.js` — the project model and every timeline operation (pure functions; used by the UI, the server and the MCP server alike). New editing features start here.
-- `core/` — Node side: `project.mjs` (storage, versions), `media.mjs` (FFmpeg: probe, proxies, thumbnails, silences, contact sheets), `elevenlabs.mjs`, `render-client.mjs` (starts headless render jobs), `config.mjs`.
+- `shared/model.js` — the project model and every timeline operation (pure functions; used by the UI, the server and the MCP server alike). New editing features start here. `shared/subtitles.js` — SRT/WebVTT/text out, SRT/VTT in.
+- `core/` — Node side: `project.mjs` (storage, versions, id checks), `bundle.mjs` (`.montaz` files: a ZIP with project, media, versions; open/save), `media.mjs` (FFmpeg: probe, proxies, thumbnails, silences, contact sheets), `elevenlabs.mjs`, `render-client.mjs` (starts headless render jobs), `config.mjs`.
 - `server/index.mjs` — local HTTP server (127.0.0.1 + token): serves the UI, media and a JSON API.
 - `electron/` — `main.mjs` (window, or headless with `--montaz-render=job.json`), `render.mjs` (frame-exact exporter).
 - `mcp/server.mjs` — MCP tools.
@@ -21,12 +21,13 @@ Open-source, AI-first video editor (Electron + React + FFmpeg). Claude edits pro
 
 - `npm start` — build the UI and open the app. `npm run app` skips the build.
 - `npm run build` — build the UI to `dist/` (needed after any change in `src/` or `shared/`; the exporter and the MCP `render_frames` / `export_video` tools use the built UI).
-- `npm test` — engine smoke test. `node test/accuracy.mjs` — frame-accuracy test of the exporter. `node test/mcp.mjs` — MCP tools over stdio. Run all three after touching `electron/render.mjs`, `src/Stage.tsx` or `shared/model.js`. `node test/elevenlabs.mjs` — the ElevenLabs module against a local stand-in (no key, no credits); run it after touching `core/elevenlabs.mjs`.
+- `npm test` — engine smoke test. `node test/accuracy.mjs` — frame-accuracy test of the exporter. `node test/mcp.mjs` — MCP tools over stdio. Run all three after touching `electron/render.mjs`, `src/Stage.tsx` or `shared/model.js`. `node test/files.mjs` — subtitles, `.montaz` files (including hostile ones) and the local server's token/path checks; run it after touching `shared/subtitles.js`, `core/bundle.mjs`, `core/project.mjs` or `server/index.mjs`. `node test/elevenlabs.mjs` — the ElevenLabs module against a local stand-in (no key, no credits); run it after touching `core/elevenlabs.mjs`.
 - `npm run server` — the server alone on port 5177 (UI in a browser at `http://localhost:5177/?token=…`).
 - `npm run dist:win` / `npm run dist:mac` — installers (plus a portable zip on Windows) copied into `release/`; `scripts/dist.mjs` builds in a temp folder because antivirus folder guards block the unsigned installer from writing into Documents/OneDrive (the Mac one must be built on a Mac; icon from `build/icon.png`, redrawn by `npm run icon`). `MONTAZ_TEST_APP=<Montaz.exe> node test/mcp.mjs` runs the MCP test against a packaged build. React and the fonts are devDependencies on purpose: Vite bundles them, so they need not ship.
 
 ## Things that are easy to get wrong
 
 - The exporter captures an offscreen Chromium window. A captured picture is accepted only when the counter strip under the stage shows the frame number that was asked for, and the strip is updated *after* everything is drawn (`RenderApp.tsx`). Video frames are copied to a canvas and checked by their media timestamp (`drawExact` in `Stage.tsx`). Keep both checks; `test/accuracy.mjs` fails without them.
-- Motion graphics run in a sandboxed iframe and are scrubbed by time; they must not use timers.
+- Motion graphics run in a sandboxed iframe (`sandbox="allow-scripts"`, no same-origin) with a CSP that blocks requests, and are scrubbed by time; they must not use timers. Keep the CSP: a `.montaz` file from someone else must not be able to reach the API.
+- The local server accepts the token in the query string only for GET/HEAD (media for `<video>`, the event stream); anything that changes state needs the `x-montaz-token` header.
 - User data lives outside the repo: projects in `~/Montaz`, settings and the ElevenLabs key in `~/.montaz/config.json`. Never print or commit the key.

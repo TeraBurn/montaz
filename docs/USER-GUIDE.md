@@ -1,0 +1,143 @@
+# Montaz user guide
+
+Greek version: [Οδηγός χρήσης](el/ODIGOS.md)
+
+1. [The screen](#the-screen)
+2. [Projects: where they are, saving, opening](#projects-where-they-are-saving-opening)
+3. [Editing basics](#editing-basics)
+4. [Keyboard shortcuts](#keyboard-shortcuts)
+5. [Text and motion graphics](#text-and-motion-graphics)
+6. [Captions](#captions)
+7. [Subtitle files: SRT, WebVTT, text](#subtitle-files-srt-webvtt-text)
+8. [Voice, sound effects and music](#voice-sound-effects-and-music)
+9. [Working together with Claude](#working-together-with-claude)
+10. [Export](#export)
+11. [Troubleshooting](#troubleshooting)
+
+## The screen
+
+```
+┌ File  Project name  ✓ Saved ─────────────────────── Connect Claude  ⚙  Export ┐
+│ Media  │                                   │ Inspector                         │
+│ Text   │           Preview                 │ (the selected clip, or the        │
+│ Captions│                                  │  project when nothing is          │
+│ Voice  │                                   │  selected)                        │
+│ History│  ⏮ ▶ 0:12.40 / 0:31.00            │                                   │
+├────────┴───────────────────────────────────┴───────────────────────────────────┤
+│ Timeline: S1 Subtitles · V2 Overlays · V1 Video · A1 Voice · A2 Music          │
+└────────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Left**: panels for media, text, captions, voice/sound and history.
+- **Centre**: the preview. Click a picture, text or graphic to select it; drag it to move it (it snaps to the centre; hold Alt to stop snapping).
+- **Right**: the inspector. With a clip selected: timing, volume, position, scale, rotation, fades, style. With nothing selected: the project's name, format, frame rate and background.
+- **Bottom**: the timeline. The top track is the top layer. `V` tracks hold pictures, text and graphics; `A` tracks hold sound; `S1` holds imported subtitles.
+
+## Projects: where they are, saving, opening
+
+**Autosave.** Every change is saved within half a second; the header shows *✓ Saved*. There is no "unsaved work" to lose.
+
+**Where.** Each project is a folder in your projects folder, by default `~/Montaz/projects` (on Windows `C:\Users\<you>\Montaz\projects`). Inside: `project.json` (the timeline), `media/` (imported or generated files) and `versions/` (history). Change the location in **Settings → Projects folder → Change…**. The home screen shows the folder and a **Show** button.
+
+**Ctrl+S / File → Save** saves at once and keeps a named version in **History**, so you can come back to exactly this point.
+
+**File → Save a copy as…** writes one `.montaz` file: the timeline, all media (also videos that were imported by reference from elsewhere) and the history. Use it to back up, to send a project to someone, or to move it to another computer. **Save a small copy (without media)** keeps the file tiny; it only works on the same computer, where the media still are.
+
+**Opening.** **File → Open project file…** (or **Open file…** on the home screen, or double-click a `.montaz` file in Explorer/Finder) opens it as a **new** project. The file itself is never changed, so opening it twice gives two projects. **Open project folder…** does the same for a project folder copied from another computer.
+
+**History** lists every version, yours and Claude's (*AI*). **Restore** goes back; the state you leave is kept as a version too, so a restore can be undone.
+
+**Deleting** a project on the home screen moves its folder to `~/Montaz/trash`; nothing is erased.
+
+## Editing basics
+
+- **Import**: Media → *Import media*, or drag files onto the media panel. Videos are used where they are, not copied; phone HEVC/ProRes files get a smooth playback copy automatically.
+- **Add to the timeline**: double-click a media item, click *Add to timeline*, or drag it onto a track.
+- **Move**: drag a clip. It snaps to other clips' edges, the playhead and 0.
+- **Trim**: drag a clip's left or right edge.
+- **Split**: put the playhead where you want the cut and press **S** or **Ctrl+B**.
+- **Delete**: **Delete** removes the selection and leaves a gap; **Shift+Delete** removes it and closes the gap (ripple).
+- **Duplicate**: **Ctrl+D** puts a copy right after the original.
+- **Select several**: Shift-click clips, or **Ctrl+A** for all.
+- **Undo / redo**: **Ctrl+Z / Ctrl+Shift+Z**, or go back further in History.
+- **Speed, volume, fades**: in the inspector.
+- **Ken Burns motion** on pictures: inspector → Motion (zoom in/out, pan).
+- **Format**: with nothing selected, change the format (9:16, 16:9, 1:1, 4:5); text sizes adapt.
+
+## Keyboard shortcuts
+
+Press **?** in the editor to see them. On a Mac use Cmd instead of Ctrl.
+
+| Keys | Action |
+|---|---|
+| Space or K | Play / pause |
+| L | Play |
+| ← / → | One frame back / forward (Shift: one second) |
+| Home / End | Start / end |
+| S or Ctrl+B | Split at the playhead |
+| Delete / Shift+Delete | Delete / delete and close the gap |
+| Ctrl+D | Duplicate |
+| Ctrl+A | Select all |
+| Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y) | Undo / redo |
+| Ctrl+S | Save (and keep a version) |
+| Ctrl+Shift+S | Save a copy as `.montaz` |
+| Ctrl+O | Open a project file |
+| Ctrl+E | Export |
+| Esc | Clear the selection |
+
+## Text and motion graphics
+
+**Text** panel: title, subtitle, label, lower third, serif. Each lands at the playhead on the overlay track. In the inspector: the words, font, size, weight, colour, outline, box, alignment, shadow, capitals and an entrance animation (fade, pop, slide up, typewriter).
+
+**Motion graphics** are small HTML/CSS pages shown over the video and scrubbed with the timeline. Claude writes them for you ("an animated label with the fish's Latin name"), or edit the HTML in the inspector. For safety they run in a sandbox: they can load fonts and pictures but cannot send anything anywhere.
+
+## Captions
+
+Captions come from the **transcript** of the clips on the timeline. A voiceover made in Montaz already has one; for your own recordings press *Transcribe* (ElevenLabs) in the Media or Captions panel. Captions follow every cut automatically.
+
+In the **Captions** panel:
+- **Show captions** on/off.
+- **Style**: 10 ready looks. *bold*, *clean*, *karaoke*, *word* (one word at a time), *documentary*, *boxed* (spoken word on a coloured box), *pop* (spoken word grows), *reveal* (words appear as spoken), *neon*, *subtitle* (classic two-line film subtitles).
+- **Mode**, **highlight as** colour or box, **pop**, font, position, size, words per line, colours, outline, box, shadow, capitals.
+- **Correct the words**: the list at the bottom shows every caption line. Click a line to jump to it; **double-click** it to retype it (Enter to keep, Esc to cancel). The timing is kept.
+
+## Subtitle files: SRT, WebVTT, text
+
+- **Export**: Captions panel → **SRT**, **VTT** or **Text**, or **File → Export subtitles…**. SRT is what YouTube, Vimeo, Facebook and video players expect; WebVTT is for web pages; Text is the transcript as paragraphs. Lines are kept to about 42 characters, two lines at most, the usual subtitle standard.
+- **With every export**: tick *Also save subtitles (.srt) next to the video* in the Export dialog.
+- **Import**: **Import SRT** (or File → Import subtitles…) puts each subtitle on the **Subtitles** track (S1) as an ordinary text clip. Edit the words, move or stretch them like any clip, or restyle them in the inspector. Use it for subtitles made elsewhere or for a translation. If there is no transcript, exporting SRT gives back the (edited) Subtitles track.
+
+Tip: to subtitle a video in another language, ask Claude: "Translate the captions to English and import them as subtitles." It writes the SRT and imports it with `import_subtitles`.
+
+## Voice, sound effects and music
+
+Needs an ElevenLabs key (Settings). **Voice** panel: pick a voice and model, type the text, *Generate voiceover*; it lands at the playhead with word timings, so captions work at once. *Sound effect or music*: describe it, choose the length, *Generate*. Music goes on A2 at low volume, effects on A3.
+
+## Working together with Claude
+
+- Claude and you edit the **same project file**. When Claude changes something, the app updates and says *Updated by Claude*; the change is a version marked *AI* in History.
+- You can keep editing while Claude works. If you both change the project at the same moment, the newer save wins and the other one stays in History.
+- Good requests are specific about the goal and the style: length, format, tone, language, what to keep. Claude looks at your footage (contact sheets) and at its own result (rendered frames).
+- Teach Claude your style once in `.claude/skills/montaz-editor/SKILL.md` (fonts, colours, caption style, pacing).
+
+## Export
+
+**Export** (Ctrl+E): Draft (half size, fast), Standard or High. MP4 with H.264 video and AAC sound, exactly frame by frame as the preview. Exports go to the place you choose (by default `~/Montaz/exports`). When it is done: *Show in folder* or *Play video*.
+
+## Troubleshooting
+
+**"Windows protected your PC" (SmartScreen).** The installer is not code-signed yet. Click *More info → Run anyway*. Signing is on its way ([code signing policy](../README.md#code-signing-policy)).
+
+**My antivirus blocks or deletes something.** Montaz is unsigned, so some antivirus programs are suspicious of it. Seen with Trend Micro: *Folder Shield* blocks unknown programs writing into Documents/Desktop/OneDrive (choose an export folder elsewhere, e.g. `~/Montaz/exports`, or allow Montaz), and *behaviour monitoring* can stop the uninstaller (allow it, or use the zip version, which needs no uninstaller). You can report a false positive to your antivirus vendor. Please do not switch your protection off.
+
+**A video will not play smoothly / shows black.** Files from phones (HEVC) or cameras (ProRes) get a playback copy at import; wait for the import to finish. Very large files work better when they are on the internal drive, not a network share.
+
+**"FILE MISSING" on a clip.** The original file was moved or renamed. Import it again from its new place, or open a `.montaz` copy that was saved with media.
+
+**Captions do not show.** Turn on *Show captions* and make sure the clip has a transcript (a ✓ with a word count in the Media panel). Muted clips and the music track have no captions.
+
+**Claude cannot see Montaz.** In Montaz press **Connect Claude** and follow the steps. In Claude Code, the `montaz` server must be approved (`/mcp` shows it).
+
+**The export is slow.** About 8–15 frames per second at 1080×1920, so one minute of video takes 2–4 minutes. Use *Draft* for a quick look.
+
+**Something else.** Open an [issue](https://github.com/TeraBurn/montaz/issues/new/choose) with what you did, what you expected and what happened. **File → Save a small copy (without media)** gives a tiny `.montaz` file you can attach so we can see the project (it contains your timeline and transcripts, not your videos).

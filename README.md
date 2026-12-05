@@ -1,135 +1,131 @@
-# Montaz
+<p align="center"><img src="build/icon.png" width="96" alt="Montaz icon"></p>
 
-Ανοιχτού κώδικα video editor που τον χειρίζεται το Claude. Εσύ περιγράφεις τι θέλεις, το Claude στήνει το βίντεο, κι εσύ βλέπεις το αποτέλεσμα ζωντανά στην εφαρμογή και διορθώνεις ό,τι θέλεις με το χέρι.
+<h1 align="center">Montaz</h1>
 
-*Open-source, AI-first video editor for Windows and macOS. English summary [below](#english).*
+<p align="center"><b>The open-source video editor that Claude can drive, and you can still edit by hand.</b><br>
+Windows · macOS · MIT licence · <a href="#ελληνικά">Ελληνικά ↓</a></p>
 
-- **Windows και macOS** (Electron + React + FFmpeg). Άδεια MIT.
-- **Το Claude κάνει το μοντάζ** μέσω MCP: 26 εργαλεία για κοψίματα, τίτλους, υπότιτλους, γραφικά, αφήγηση, μουσική, εξαγωγή.
-- **ElevenLabs**: αφήγηση με χρονισμό ανά λέξη, μεταγραφή ομιλίας, ηχητικά εφέ και μουσική, με το δικό σου κλειδί.
-- **Όλα τοπικά**: τα έργα είναι απλά αρχεία JSON στον υπολογιστή σου. Τίποτα δεν ανεβαίνει πουθενά, εκτός από τις κλήσεις στο ElevenLabs που ζητάς εσύ ([απόρρητο](PRIVACY.md)).
-
-**Κατέβασμα:** [Releases](https://github.com/TeraBurn/montaz/releases): πρόγραμμα εγκατάστασης και zip για Windows, `.dmg` για Mac με Apple Silicon. Δες και την [πολιτική υπογραφής κώδικα (Code signing policy)](#code-signing-policy).
-
-## Εγκατάσταση
-
-Χρειάζεσαι [Node.js](https://nodejs.org) 20 ή νεότερο. Το FFmpeg κατεβαίνει μόνο του με το `npm install`.
-
-```powershell
-npm install
-```
-
-```powershell
-npm start
-```
-
-Οι ίδιες εντολές ισχύουν σε Windows και Mac. Το `npm run demo` φτιάχνει ένα δοκιμαστικό έργο για να δεις αμέσως κάτι στην οθόνη.
-
-### Πρόγραμμα εγκατάστασης
-
-**Windows:** `npm run dist:win` φτιάχνει το `release/Montaz-Setup-<έκδοση>-x64.exe` (περίπου 150 MB, περιέχει και το FFmpeg). Με διπλό κλικ σε αυτό το Montaz μπαίνει στο μενού Έναρξη και στην επιφάνεια εργασίας, χωρίς να χρειάζεται Node.js. Δεν χρειάζεται δικαιώματα διαχειριστή. Το πρόγραμμα δεν έχει ψηφιακή υπογραφή, οπότε τα Windows δείχνουν μπλε προειδοποίηση: «Περισσότερες πληροφορίες» → «Εκτέλεση οπωσδήποτε». Η απεγκατάσταση γίνεται από τις Ρυθμίσεις → Εφαρμογές και κρατά τα έργα σου.
-
-**Mac:** πάνω σε Mac, με Node.js: `npm install` και μετά `npm run dist:mac`. Βγαίνει `.dmg` για Mac με Apple Silicon (M1 και νεότερα). Για Mac με Intel χρειάζεται χτίσιμο σε Intel Mac, γιατί το FFmpeg που μπαίνει στο πακέτο είναι αυτό του υπολογιστή που το χτίζει. Χωρίς δικό σου Mac: στο GitHub, Actions → CI → «Run workflow» χτίζει Windows και Mac και τα δίνει για κατέβασμα. Την πρώτη φορά: δεξί κλικ στο Montaz → «Άνοιγμα», γιατί δεν είναι υπογεγραμμένο.
-
-Τα έργα (`~/Montaz`) και οι ρυθμίσεις (`~/.montaz`) δεν είναι μέσα στο πρόγραμμα, οπότε μια νέα έκδοση ή η απεγκατάσταση δεν τα αγγίζει. Το εικονίδιο σχεδιάζεται από το `npm run icon` (`build/icon.png`).
-
-**Χωρίς εγκατάσταση (Windows):** το ίδιο `npm run dist:win` φτιάχνει και το `release/Montaz-<έκδοση>-win-x64.zip`. Το αποσυμπιέζεις σε έναν φάκελο εκτός Εγγράφων, Επιφάνειας εργασίας και OneDrive (π.χ. `C:\Users\<όνομα>\Apps\Montaz`) και ανοίγεις το `Montaz.exe`. Για να το σβήσεις, σβήνεις τον φάκελο. Δεν υπάρχει πρόγραμμα απεγκατάστασης, άρα ούτε τίποτα να μπλοκάρει το antivirus.
-
-Το χτίσιμο γίνεται σε φάκελο εργασίας στο Temp (`scripts/dist.mjs`) και στο `release/` αντιγράφονται μόνο τα τελικά αρχεία. Εκεί μένει και η αποσυμπιεσμένη εφαρμογή για έλεγχο: `MONTAZ_TEST_APP=<φάκελος εργασίας>/win-unpacked/Montaz.exe node test/mcp.mjs` τρέχει τα εργαλεία του Claude και μια εξαγωγή μέσα από το πακέτο.
-
-### Antivirus
-
-Το Montaz δεν έχει ψηφιακή υπογραφή, και τα antivirus αντιμετωπίζουν με καχυποψία ό,τι δεν είναι υπογεγραμμένο. Με το Trend Micro παρατηρήθηκαν τα εξής:
-
-- **Folder Shield** (προστασία από ransomware): δεν αφήνει άγνωστα προγράμματα να γράφουν στα Έγγραφα, στην Επιφάνεια εργασίας και στο OneDrive. Γι' αυτό το χτίσιμο γίνεται πλέον στο Temp. Οι εξαγωγές βίντεο πάνε στο `~/Montaz/exports`, που δεν προστατεύεται.
-- **Παρακολούθηση συμπεριφοράς**: μπορεί να σταματήσει το `Uninstall Montaz.exe`, γιατί αντιγράφει τον εαυτό του στο Temp πριν σβήσει αρχεία, όπως κάνουν όλα τα προγράμματα απεγκατάστασης NSIS. Αν εμφανιστεί ειδοποίηση, επίλεξε να το επιτρέψεις, ή χρησιμοποίησε το zip.
-- Τίποτα από το Montaz δεν μπήκε σε καραντίνα.
-
-Η πραγματική λύση είναι η ψηφιακή υπογραφή με πιστοποιητικό. Δωρεάν πιστοποιητικό δίνει το [SignPath Foundation](https://signpath.org) σε έργα ανοιχτού κώδικα, και η αίτηση του Montaz ετοιμάζεται (δες [Code signing policy](#code-signing-policy)). Αν οριστούν οι μεταβλητές `CSC_LINK` / `CSC_KEY_PASSWORD`, το electron-builder υπογράφει αυτόματα. Μέχρι τότε μπορείς να στείλεις το αρχείο στη Trend Micro ως ψευδή συναγερμό, για να το προσθέσει στη λίστα με τα αξιόπιστα.
-
-## Σύνδεση με το Claude
-
-**Claude Code (εφαρμογή desktop, καρτέλα Code, ή τερματικό).** Άνοιξε αυτόν τον φάκελο. Το αρχείο `.mcp.json` δηλώνει τον server `montaz` και το Claude θα σου ζητήσει μία φορά να τον εγκρίνεις. Μετά γράφεις απλώς τι θέλεις:
-
-> Φτιάξε ένα κάθετο βίντεο 30 δευτερολέπτων για τον ροφό από τα πλάνα στον φάκελο `D:\Footage\rofos`. Αφήγηση στα ελληνικά, υπότιτλοι, τίτλος στην αρχή, απαλή μουσική.
-
-Για να είναι διαθέσιμο το Montaz από οποιονδήποτε φάκελο:
-
-```powershell
-claude mcp add montaz -s user -- node "C:\διαδρομή\προς\Montaz\mcp\server.mjs"
-```
-
-**Claude Desktop (απλή συνομιλία).** Στην εφαρμογή Montaz πάτα **Σύνδεση με Claude**: δείχνει το ακριβές κομμάτι που μπαίνει στο `claude_desktop_config.json`.
-
-Η εφαρμογή Montaz δεν χρειάζεται να είναι ανοιχτή για να δουλέψει το Claude. Αν είναι ανοιχτή, κάθε αλλαγή εμφανίζεται αμέσως, και στο **Ιστορικό** φαίνεται ως έκδοση με σήμανση AI, ώστε να γυρίσεις πίσω με ένα κλικ.
-
-Το πώς μοντάρει το Claude (συνταγές, κανόνες στυλ) περιγράφεται στο `.claude/skills/montaz-editor/SKILL.md`. Εκεί γράφεις και το δικό σου στυλ, για να το ακολουθεί κάθε φορά.
-
-## Σύνδεση με το ElevenLabs
-
-1. Στο [elevenlabs.io](https://elevenlabs.io) → Developers → API Keys φτιάξε ένα κλειδί.
-2. Στο Montaz άνοιξε τις **Ρυθμίσεις** και επικόλλησέ το.
-
-Το κλειδί αποθηκεύεται μόνο στον υπολογιστή σου, στο `~/.montaz/config.json`, και δεν εμφανίζεται ποτέ στο Claude ούτε σε αρχείο του έργου. Εναλλακτικά όρισε τη μεταβλητή περιβάλλοντος `ELEVENLABS_API_KEY`.
-
-Τι χρησιμοποιείται: Text to Speech με χρονισμό (αφήγηση και υπότιτλοι χωρίς δεύτερο βήμα), Scribe (μεταγραφή ηχογραφήσεων), Sound Effects και Music. Η αφήγηση και η μουσική ξοδεύουν μονάδες από τον λογαριασμό σου· το Claude έχει οδηγία να μην επαναλαμβάνει την ίδια παραγωγή και να ρωτά πριν από μεγάλες.
-
-## Τι κάνει
-
-| | |
-|---|---|
-| Timeline | Κομμάτια βίντεο και ήχου, σύρσιμο, κόψιμο, trim, μαγνήτης, αναίρεση, κυματομορφές |
-| Μορφές | 9:16, 16:9, 1:1, 4:5· αλλαγή μορφής με αυτόματο ξανακαδράρισμα |
-| Κείμενο | Τίτλοι, ετικέτες, lower thirds, κίνηση εισόδου, ελληνικές γραμματοσειρές |
-| Υπότιτλοι | Από τη μεταγραφή ανά λέξη, ακολουθούν μόνοι τους τα κοψίματα· 5 στυλ |
-| Καθάρισμα | Αφαίρεση παύσεων, κόψιμο λαθών με βάση το κείμενο |
-| Motion graphics | HTML/CSS που γράφει το Claude, συγχρονισμένα με τον χρόνο του βίντεο |
-| Ήχος | Αφήγηση, εφέ, μουσική από ElevenLabs· ένταση, fade, ταχύτητα |
-| Εξαγωγή | MP4 (H.264 + AAC) με ακρίβεια καρέ· το Claude βλέπει καρέ πριν εξαγάγει |
-| Εκδόσεις | Κάθε αλλαγή του Claude είναι έκδοση που επαναφέρεται |
-
-## Σε σύγκριση με το Borumi
-
-Το [Borumi](https://borumi.com) είναι εμπορικό, κλειστού κώδικα πρόγραμμα με την ίδια ιδέα: editor που το Claude χειρίζεται μέσω MCP. Το Montaz ακολουθεί την ίδια ροή και διαφέρει στα εξής:
-
-- Είναι δωρεάν και ανοιχτού κώδικα.
-- Το Claude δουλεύει και με την εφαρμογή κλειστή, γιατί το έργο είναι αρχείο και όχι μνήμη της εφαρμογής.
-- Το Claude **βλέπει** το υλικό (φύλλα καρέ) και το αποτέλεσμα (`render_frames`) πριν πει ότι τελείωσε.
-- Έχει ενσωματωμένο ElevenLabs: σενάριο → αφήγηση → υπότιτλοι σε ένα βήμα.
-- Το περιβάλλον είναι και στα ελληνικά.
-
-Τι έχει το Borumi και λείπει ακόμη εδώ: εγγραφή οθόνης και κάμερας μέσα στην εφαρμογή, σκηνές και takes με σενάριο, έτοιμα layouts οθόνης-κάμερας και αυτόματα zoom.
-
-## Όρια και επόμενα βήματα
-
-- Η εξαγωγή γίνεται με περίπου 8–15 καρέ το δευτερόλεπτο σε 1080×1920: ένα λεπτό βίντεο θέλει 2–4 λεπτά.
-- Μεταγραφή χωρίς ElevenLabs (τοπικό Whisper) δεν υπάρχει ακόμη.
-- Δεν υπάρχουν ακόμη μεταβάσεις μεταξύ πλάνων (crossfade), keyframes πέρα από αρχή-τέλος, ούτε διόρθωση χρώματος.
-- Τα έργα βρίσκονται στο `~/Montaz`. Τα αρχικά αρχεία βίντεο δεν αντιγράφονται· αν τα μετακινήσεις, το έργο τα χάνει.
-
-## Για όσους γράφουν κώδικα
-
-Η δομή και οι εντολές περιγράφονται στο [CLAUDE.md](CLAUDE.md). Έλεγχοι: `npm test`, `node test/accuracy.mjs`, `node test/mcp.mjs`.
+<p align="center">
+<a href="https://github.com/TeraBurn/montaz/releases"><b>Download</b></a> ·
+<a href="docs/USER-GUIDE.md">User guide</a> ·
+<a href="docs/ROADMAP.md">Roadmap</a> ·
+<a href="CONTRIBUTING.md">Contribute</a> ·
+<a href="https://github.com/TeraBurn/montaz/discussions">Discussions</a>
+</p>
 
 ---
 
-## English
+You describe the video. Claude imports your footage, looks at it, writes and records a voiceover with ElevenLabs, cuts the picture to the narration, adds captions, titles, motion graphics and music, checks the rendered frames and exports an MP4. You watch every change appear live in the app, and you can take over at any moment: drag clips, trim, retype a caption, change a colour, without waiting for Claude.
 
-Montaz is an open-source video editor that Claude drives through MCP. You describe the video; Claude imports the footage, looks at it, generates a voiceover with ElevenLabs, cuts the picture to the narration, adds captions, titles, motion graphics and music, checks rendered frames and exports an MP4. Every AI change is a restorable version, and the app shows it live.
+- **Claude edits through MCP**: 32 tools for cutting, titles, captions, subtitle files, graphics, voice, music, project files and export. Claude *sees* the footage and its own result before it says it is done.
+- **You edit by hand** in a normal timeline: split, trim, move, duplicate, keyboard shortcuts, undo. Every change, yours or Claude's, is a version you can go back to.
+- **Captions and subtitles**: word-by-word captions in 10 styles (highlight, box, pop, reveal, karaoke, classic subtitles…), corrected by double-clicking a line; **SRT / WebVTT / text** export, and SRT import as editable subtitles.
+- **ElevenLabs** with your own key: voiceover with word timings, transcription, sound effects, music.
+- **Your files, on your computer**: projects are plain folders; **File → Save a copy as…** packs one into a single `.montaz` file you can back up, email or open on another computer. No account, no telemetry, no cloud ([privacy](PRIVACY.md)).
 
+## Download and install
+
+Get the latest version from **[Releases](https://github.com/TeraBurn/montaz/releases)**.
+
+| System | File | How |
+|---|---|---|
+| Windows 10/11 (64-bit) | `Montaz-Setup-<version>-x64.exe` | Double-click. Installs for your user only, no admin rights. Uninstall from Settings → Apps; your projects stay. |
+| Windows, no install | `Montaz-<version>-win-x64.zip` | Unzip to a folder **outside** Documents/Desktop/OneDrive (e.g. `C:\Users\<you>\Apps\Montaz`) and run `Montaz.exe`. |
+| macOS (Apple Silicon, M1 and later) | `Montaz-<version>-mac-arm64.dmg` | Drag Montaz to Applications. The first time: right-click → Open. |
+
+The builds are **not code-signed yet** (an application to the free SignPath Foundation programme is in progress, see [Code signing policy](#code-signing-policy)). Windows SmartScreen will say "Windows protected your PC": click **More info → Run anyway**. Some antivirus programs watch unsigned programs closely; see [Troubleshooting](docs/USER-GUIDE.md#troubleshooting).
+
+### Run from source
+
+You need [Node.js](https://nodejs.org) 20 or newer. FFmpeg comes with `npm install`.
+
+```powershell
+git clone https://github.com/TeraBurn/montaz.git
 ```
-npm install
-npm start
+
+```powershell
+cd montaz; npm install; npm start
 ```
 
-- **Connect Claude Code**: open this folder (`.mcp.json` registers the `montaz` server), or `claude mcp add montaz -s user -- node /path/to/Montaz/mcp/server.mjs`. For Claude Desktop, the app's *Connect to Claude* dialog shows the config block.
-- **Connect ElevenLabs**: paste an API key in *Settings* (stored in `~/.montaz/config.json`) or set `ELEVENLABS_API_KEY`.
-- **Installers**: `npm run dist:win` → `release/Montaz-Setup-<version>-x64.exe` (per-user, no admin rights) and a portable `Montaz-<version>-win-x64.zip`; `npm run dist:mac` on a Mac → Apple Silicon `.dmg` (FFmpeg comes from the build machine, so Intel needs an Intel build); or Actions → CI → Run workflow builds both platforms on GitHub. Builds run in a temp work folder (`scripts/dist.mjs`) because ransomware guards (Trend Micro Folder Shield, Controlled folder access) block unsigned programs writing into Documents/Desktop/OneDrive. The builds are unsigned, so SmartScreen and antivirus behaviour monitors may warn; signing (`CSC_LINK`, e.g. a free SignPath Foundation certificate for open-source projects) is the real fix. Check a packaged build with `MONTAZ_TEST_APP=<path to Montaz.exe> node test/mcp.mjs`.
-- **Layout, commands, tests**: see [CLAUDE.md](CLAUDE.md).
+`npm run demo` creates a sample project so you see something at once.
 
-Projects are plain JSON in `~/Montaz`. The exporter renders the same React stage as the preview in an offscreen window and verifies every captured frame, so what you see is what you get. Licence: MIT (FFmpeg is a separate program under its own licence).
+## Connect Claude
 
-Downloads: [Releases](https://github.com/TeraBurn/montaz/releases) (Windows installer and portable zip, macOS Apple Silicon `.dmg`).
+**Claude Code** (the Claude desktop app's Code tab, or the terminal): open the Montaz folder. The `.mcp.json` file registers the `montaz` server; accept it once. Then just ask:
+
+> Make a 30-second vertical video about the dusky grouper from the clips in `D:\Footage\grouper`. Greek narration, captions, a title at the start, calm music.
+
+To use Montaz from any folder:
+
+```powershell
+claude mcp add montaz -s user -- node "C:\path\to\montaz\mcp\server.mjs"
+```
+
+**Claude Desktop chat and other MCP apps**: in Montaz press **Connect Claude**; it shows the exact configuration block, including the one for the installed app (no Node.js needed).
+
+Montaz does not have to be open for Claude to work: a project is a file, not app memory. If it is open, you watch the changes live, and each one appears in **History** marked *AI*.
+
+How Claude edits (recipes, style rules) lives in [`.claude/skills/montaz-editor/SKILL.md`](.claude/skills/montaz-editor/SKILL.md). Add your own house style there and Claude follows it every time.
+
+## Connect ElevenLabs
+
+1. At [elevenlabs.io](https://elevenlabs.io) → Developers → API Keys, create a key.
+2. In Montaz open **Settings** and paste it.
+
+The key stays in `~/.montaz/config.json` on your computer and is never shown to Claude or written into a project. You can also set `ELEVENLABS_API_KEY`. Montaz works without ElevenLabs too: import your own audio, import SRT subtitles, or let Claude use its own ElevenLabs connector.
+
+## What it can do
+
+| | |
+|---|---|
+| Timeline | Video, audio, text and graphics tracks; drag, trim, split, ripple delete, duplicate, snapping, waveforms, zoom |
+| Formats | 9:16, 16:9, 1:1, 4:5; switching re-frames automatically |
+| Text | Titles, labels, lower thirds, entrance animations, fonts with full Greek support |
+| Captions | From word-level transcripts; follow every cut; 10 styles; edit a line by double-clicking it |
+| Subtitle files | Export SRT, WebVTT, plain text; import SRT/VTT as editable clips; optional `.srt` next to every export |
+| Clean-up | Remove silences, cut mistakes from the transcript |
+| Motion graphics | HTML/CSS written by Claude (or you), scrubbed in sync with the timeline, sandboxed |
+| Sound | ElevenLabs voice, effects and music; volume, fades, speed |
+| Projects | Autosave; History with every version; `.montaz` files to save, send and open; double-click a `.montaz` file to open it |
+| Export | Frame-exact MP4 (H.264 + AAC), draft/standard/high |
+
+Full walkthrough: **[User guide](docs/USER-GUIDE.md)** · Greek: **[Οδηγός χρήσης](docs/el/ODIGOS.md)**.
+
+## Community
+
+Montaz is young and built in the open. Everyone is welcome: video makers, translators, designers and developers.
+
+- **Questions, ideas, show what you made**: [Discussions](https://github.com/TeraBurn/montaz/discussions)
+- **Bugs and feature requests**: [Issues](https://github.com/TeraBurn/montaz/issues/new/choose)
+- **Contribute code, translations or caption styles**: [CONTRIBUTING.md](CONTRIBUTING.md)
+- **Security problems**: privately, as described in [SECURITY.md](SECURITY.md)
+- Be kind: [Code of conduct](CODE_OF_CONDUCT.md)
+
+What is planned and where help is most welcome: [Roadmap](docs/ROADMAP.md).
+
+## For developers
+
+The project model and every timeline operation are pure functions in `shared/`, used by the UI, the local server and the MCP server alike. Layout, commands and the things that are easy to get wrong: [CLAUDE.md](CLAUDE.md). Tests: `npm test`, `node test/accuracy.mjs`, `node test/mcp.mjs`, `node test/files.mjs`, `node test/elevenlabs.mjs`. Installers: `npm run dist:win` / `npm run dist:mac`, or Actions → CI → Run workflow.
+
+The exporter renders the same React stage as the preview in an offscreen window and verifies every captured frame, so what you see is what you get. FFmpeg is a separate program under its own licence.
+
+---
+
+## Ελληνικά
+
+Το Montaz είναι δωρεάν video editor ανοιχτού κώδικα για Windows και Mac. Εσύ περιγράφεις το βίντεο και το Claude το στήνει: εισάγει τα πλάνα, τα κοιτάζει, γράφει και ηχογραφεί αφήγηση με το ElevenLabs, κόβει την εικόνα πάνω στην αφήγηση, βάζει υπότιτλους, τίτλους, γραφικά και μουσική, ελέγχει καρέ και εξάγει MP4. Εσύ βλέπεις κάθε αλλαγή ζωντανά και μπορείς να συνεχίσεις μόνος σου όποτε θέλεις, χωρίς να περιμένεις το Claude.
+
+**Κατέβασμα:** από τα [Releases](https://github.com/TeraBurn/montaz/releases). Στα Windows το `Montaz-Setup-…-x64.exe` (διπλό κλικ, χωρίς δικαιώματα διαχειριστή) ή το zip χωρίς εγκατάσταση. Στο Mac το `.dmg` (Apple Silicon). Επειδή δεν έχει ακόμη ψηφιακή υπογραφή, τα Windows δείχνουν μπλε προειδοποίηση: «Περισσότερες πληροφορίες» → «Εκτέλεση οπωσδήποτε». Στο Mac, την πρώτη φορά: δεξί κλικ → «Άνοιγμα».
+
+**Τι νέο υπάρχει:**
+- **Αρχείο → Αποθήκευση αντιγράφου ως…** φτιάχνει ένα αρχείο `.montaz` με όλο το project (και τα βίντεο). Το στέλνεις, το κρατάς backup, το ανοίγεις σε άλλον υπολογιστή με **Αρχείο → Άνοιγμα** ή με διπλό κλικ.
+- Τα projects αποθηκεύονται **αυτόματα** στον φάκελο `~/Montaz` (αλλάζει από τις Ρυθμίσεις). Το **Ctrl+S** κρατά και μια έκδοση στο Ιστορικό.
+- **Υπότιτλοι**: 10 στυλ, διόρθωση λέξεων με διπλό κλικ στη γραμμή, εξαγωγή **SRT / VTT / κειμένου**, εισαγωγή SRT ως υπότιτλους που διορθώνονται με το χέρι, και `.srt` δίπλα σε κάθε εξαγωγή βίντεο αν το θέλεις.
+- **Συντομεύσεις** όπως στους μεγάλους editors: Space/K, L, Ctrl+B, Ctrl+D, Ctrl+A, Ctrl+S, Ctrl+O, Ctrl+E, `?` για τη λίστα.
+
+**Οδηγός:** [docs/el/ODIGOS.md](docs/el/ODIGOS.md). **Σύνδεση με το Claude και το ElevenLabs:** όπως παραπάνω· στην εφαρμογή το κουμπί **Σύνδεση με Claude** δείχνει τι χρειάζεται. **Κοινότητα:** ερωτήσεις και ιδέες στις [Discussions](https://github.com/TeraBurn/montaz/discussions), προβλήματα στα [Issues](https://github.com/TeraBurn/montaz/issues). Καλοδεχούμενα και ελληνικά.
+
+---
 
 ## Code signing policy
 

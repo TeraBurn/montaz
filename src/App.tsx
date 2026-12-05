@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { Editor } from './Editor';
-import { fail, flushSave, openProject, refresh, setState, startEvents, useStore } from './store';
+import { fail, flushSave, openProject, refresh, setState, startEvents, toast, useStore } from './store';
+import { openProjectFile } from './files';
+import { SHORTCUTS } from './Editor';
 import { Field, Icon, Modal, fmt, useT } from './ui';
 import { FORMATS } from '../shared/model.js';
 
@@ -9,6 +11,8 @@ function Home() {
   const t = useT();
   const projects = useStore((s) => s.projects);
   const lang = useStore((s) => s.lang);
+  const native = useStore((s) => s.native);
+  const config = useStore((s) => s.config);
   const remove = async (id: string) => {
     if (!confirm(`${t('Move to trash?')}\n\n${t('The project folder is moved to the workspace trash, not erased.')}`)) return;
     await api.deleteProject(id).catch(fail);
@@ -31,8 +35,16 @@ function Home() {
       <main>
         <div className="home-head">
           <h1>{t('Projects')}</h1>
+          <span className="grow" />
+          {native.includes('pickOpen') && <button onClick={() => openProjectFile('project')} title={t('Open a .montaz file (it is copied in as a new project)')}><Icon name="folder" /> {t('Open file…')}</button>}
           <button className="primary" onClick={() => setState({ dialog: 'new' })}><Icon name="plus" /> {t('New project')}</button>
         </div>
+        {config && (
+          <p className="dim where">
+            {t('Projects are saved automatically in')} <code>{config.workspace}</code>
+            {native.includes('openPath') && <button className="link" onClick={() => api.native('openPath', { path: config.workspace }).catch(fail)}>{t('Show')}</button>}
+          </p>
+        )}
         {!projects.length && <p className="empty">{t('No projects yet. Create your first one, or ask Claude to create it.')}</p>}
         <div className="grid">
           {projects.map((p) => (
@@ -88,6 +100,7 @@ function Settings({ close }: { close: () => void }) {
   const t = useT();
   const config = useStore((s) => s.config)!;
   const lang = useStore((s) => s.lang);
+  const native = useStore((s) => s.native);
   const [key, setKey] = useState('');
   const save = async () => {
     try {
@@ -109,6 +122,22 @@ function Settings({ close }: { close: () => void }) {
       <p className="hint">{t('The key stays on this computer (in your user folder). It is only sent to ElevenLabs.')}</p>
       <Field label={t('Language')}><select value={lang} onChange={(e) => setState({ lang: e.target.value as 'en' | 'el' })}><option value="el">Ελληνικά</option><option value="en">English</option></select></Field>
       <Field label={t('Projects folder')} wide><input type="text" readOnly value={config.workspace} /></Field>
+      <div className="chips">
+        {native.includes('openPath') && <button onClick={() => api.native('openPath', { path: config.workspace }).catch(fail)}><Icon name="folder" /> {t('Show')}</button>}
+        {native.includes('pickOpen') && <button onClick={async () => {
+          const dir = await api.native<string>('pickOpen', { kind: 'folder', title: t('Choose where Montaz keeps projects') }).catch(() => '');
+          if (!dir) return;
+          try {
+            const { config: c } = await api.setConfig({ workspace: dir });
+            setState({ config: c });
+            refresh().catch(fail);
+            toast(t('Projects folder changed. Restart Montaz so live updates from Claude follow it.'));
+          } catch (e) {
+            fail(e);
+          }
+        }}>{t('Change…')}</button>}
+      </div>
+      <p className="hint">{t('Each project is a folder there (project.json, media, versions). To move a project to another computer use File → Save a copy as…')}</p>
       <footer><button onClick={close}>{t('Cancel')}</button><button className="primary" onClick={save}>{t('Save')}</button></footer>
     </Modal>
   );
@@ -148,6 +177,8 @@ function ExportDialog({ close }: { close: () => void }) {
   const project = useStore((s) => s.project)!;
   const native = useStore((s) => s.native);
   const [quality, setQuality] = useState('standard');
+  const [withSrt, setWithSrt] = useState(false);
+  const hasWords = Object.values(project.assets).some((a) => a.transcript?.words?.length) || project.tracks.some((tr) => tr.role === 'subtitles' && tr.clips.length);
   const [job, setJob] = useState<any>(null);
   const [jobId, setJobId] = useState('');
   const timer = useRef(0);
@@ -161,7 +192,7 @@ function ExportDialog({ close }: { close: () => void }) {
         if (!output) return;
       }
       const q: Record<string, any> = { draft: { crf: 26, preset: 'veryfast', scale: 0.5 }, standard: { crf: 19, preset: 'medium' }, high: { crf: 16, preset: 'slow' } }[quality]!;
-      const r = await api.exportVideo(project.id, { output, ...q });
+      const r = await api.exportVideo(project.id, { output, subtitles: withSrt, ...q });
       setJobId(r.jobId);
       setJob({ state: 'starting', progress: 0, output: r.output });
       timer.current = window.setInterval(async () => {
@@ -190,6 +221,7 @@ function ExportDialog({ close }: { close: () => void }) {
           </select>
         </Field>
         <p className="hint">{project.width}×{project.height} · {project.fps} fps · MP4 (H.264 + AAC)</p>
+        {hasWords && <label className="check"><input type="checkbox" checked={withSrt} onChange={(e) => setWithSrt(e.target.checked)} /> {t('Also save subtitles (.srt) next to the video')}</label>}
         <footer><button onClick={close}>{t('Cancel')}</button><button className="primary" onClick={start}><Icon name="download" /> {t('Start export')}</button></footer>
       </>}
       {running && <>
@@ -211,6 +243,19 @@ function ExportDialog({ close }: { close: () => void }) {
         <p className="error">{job.error}</p>
         <footer><button className="primary" onClick={close}>{t('Close')}</button></footer>
       </>}
+    </Modal>
+  );
+}
+
+function Keys({ close }: { close: () => void }) {
+  const t = useT();
+  return (
+    <Modal title={t('Keyboard shortcuts')} onClose={close}>
+      <table className="keys">
+        <tbody>{SHORTCUTS.map(([k, what]) => <tr key={k}><td><kbd>{k}</kbd></td><td>{t(what)}</td></tr>)}</tbody>
+      </table>
+      <p className="hint">{t('On a Mac use Cmd instead of Ctrl.')}</p>
+      <footer><button className="primary" onClick={close}>{t('Close')}</button></footer>
     </Modal>
   );
 }
@@ -238,6 +283,7 @@ export function App() {
       {dialog === 'settings' && <Settings close={close} />}
       {dialog === 'connect' && <Connect close={close} />}
       {dialog === 'export' && <ExportDialog close={close} />}
+      {dialog === 'keys' && <Keys close={close} />}
       {note && <div className={'toast ' + note.kind} role="status" onClick={() => setState({ toast: null })}>{note.text}</div>}
     </>
   );

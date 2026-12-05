@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, desktop, thumbUrl } from './api';
 import { Stage } from './Stage';
-import { closeProject, edit, fail, getState, pause, pushHistory, redo, replaceProject, seek, setState, toast, togglePlay, undo, useStore } from './store';
+import { closeProject, edit, fail, getState, pause, play, pushHistory, redo, replaceProject, seek, setState, toast, togglePlay, undo, useStore } from './store';
+import { exportSubtitles, importSubtitlesFile, openProjectFile, saveCopy, saveNow, showProjectFolder } from './files';
 import { Timeline, deleteSelection, splitAtPlayhead } from './Timeline';
 import type { Asset, Clip, Project } from './types';
 import { Color, Field, Icon, Num, Slider, fmt, useT } from './ui';
-import { CAPTION_PRESETS, FONTS, FORMATS, TEXT_PRESETS, addClip, captionLines, findClip, formatOf, projectDuration, setFormat, updateClip } from '../shared/model.js';
+import { CAPTION_PRESETS, CAPTION_PRESET_NOTES, FONTS, FORMATS, TEXT_PRESETS, addClip, captionLines, duplicateClips, findClip, formatOf, projectDuration, rewriteWords, setFormat, updateClip } from '../shared/model.js';
 
 // ---------- preview ----------
 
@@ -199,9 +200,12 @@ function TextPanel() {
 function CaptionsPanel({ project }: { project: Project }) {
   const t = useT();
   const cap = project.captions;
+  const native = useStore((s) => s.native);
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(-1);
+  const srtInput = useRef<HTMLInputElement>(null);
   const set = (patch: Record<string, any>, key = 'cap') => edit((p) => Object.assign(p.captions, patch), { key });
-  const lines = captionLines(project) as { start: number; text: string }[];
+  const lines = captionLines(project) as { start: number; text: string; words: { text: string; assetId: string; index: number }[] }[];
   const pending = Object.values(project.assets).filter((a) => !a.transcript && (a.type === 'audio' || a.hasAudio) && project.tracks.some((tr) => tr.id !== 'A2' && tr.clips.some((c) => c.assetId === a.id)));
   const transcribeAll = async () => {
     setBusy(true);
@@ -217,18 +221,37 @@ function CaptionsPanel({ project }: { project: Project }) {
   return (
     <div className="panel-body">
       <label className="check big"><input type="checkbox" checked={cap.enabled} onChange={(e) => set({ enabled: e.target.checked })} /> {t('Show captions')}</label>
-      <Field label={t('Style')}>
-        <select value={cap.preset} onChange={(e) => set({ ...(CAPTION_PRESETS as any)[e.target.value], preset: e.target.value })}>
-          {Object.keys(CAPTION_PRESETS).map((k) => <option key={k}>{k}</option>)}
-        </select>
-      </Field>
+      <div className="cap-presets">
+        {Object.keys(CAPTION_PRESETS).map((k) => {
+          const s = (CAPTION_PRESETS as any)[k];
+          return (
+            <button key={k} className={cap.preset === k ? 'on' : ''} title={t((CAPTION_PRESET_NOTES as any)[k])}
+              onClick={() => set({ highlightStyle: 'color', wordPop: false, shadow: false, background: '', maxWords: 4, maxChars: 24, y: 0.76, ...s, preset: k })}>
+              <span style={{ fontFamily: `"${s.fontFamily}"`, fontWeight: s.fontWeight, color: s.color, background: s.background || undefined, WebkitTextStroke: s.strokeWidth ? `1px ${s.stroke}` : undefined, textTransform: s.uppercase ? 'uppercase' : undefined }}>
+                {k === 'word' ? 'Aa' : 'Aa '}{k !== 'word' && <b style={{ color: s.highlight && s.highlightStyle !== 'box' ? s.highlight : undefined, background: s.highlightStyle === 'box' ? s.highlight : undefined, borderRadius: 3, padding: s.highlightStyle === 'box' ? '0 3px' : 0 }}>Bb</b>}
+              </span>
+              <i>{k}</i>
+            </button>
+          );
+        })}
+      </div>
       <Field label={t('Mode')}>
         <select value={cap.mode} onChange={(e) => set({ mode: e.target.value })}>
           <option value="highlight">{t('Highlight the spoken word')}</option>
+          <option value="reveal">{t('Words appear as they are spoken')}</option>
           <option value="plain">{t('Plain lines')}</option>
           <option value="word">{t('One word at a time')}</option>
         </select>
       </Field>
+      {(cap.mode === 'highlight' || cap.mode === 'reveal') && (
+        <Field label={t('Highlight as')}>
+          <select value={cap.highlightStyle || 'color'} onChange={(e) => set({ highlightStyle: e.target.value })}>
+            <option value="color">{t('Coloured word')}</option>
+            <option value="box">{t('Word on a box')}</option>
+          </select>
+        </Field>
+      )}
+      <label className="check"><input type="checkbox" checked={!!cap.wordPop} onChange={(e) => set({ wordPop: e.target.checked })} /> {t('The spoken word pops')}</label>
       <Field label={t('Font')}><select value={cap.fontFamily} onChange={(e) => set({ fontFamily: e.target.value })}>{FONTS.map((f: string) => <option key={f} value={f}>{f.replace(' Variable', '')}</option>)}</select></Field>
       <Field label={t('Position')}><Slider value={cap.y} min={0.05} max={0.95} onChange={(v) => set({ y: v })} /></Field>
       <Field label={t('Size')}><Slider value={cap.fontSize || 64} min={24} max={160} step={1} onChange={(v) => set({ fontSize: v })} /></Field>
@@ -237,10 +260,36 @@ function CaptionsPanel({ project }: { project: Project }) {
       <Field label={t('Highlight')}><Color value={cap.highlight || ''} allowNone onChange={(v) => set({ highlight: v })} /></Field>
       <Field label={t('Outline')}><Color value={cap.stroke || ''} allowNone onChange={(v) => set({ stroke: v, strokeWidth: v ? cap.strokeWidth || 8 : 0 })} /></Field>
       <label className="check"><input type="checkbox" checked={!!cap.uppercase} onChange={(e) => set({ uppercase: e.target.checked })} /> {t('Capitals')}</label>
+      <label className="check"><input type="checkbox" checked={!!cap.shadow} onChange={(e) => set({ shadow: e.target.checked })} /> {t('Shadow')}</label>
+      <Field label={t('Box')}><Color value={cap.background || ''} allowNone onChange={(v) => set({ background: v })} /></Field>
       {pending.length > 0 && <button className="block" disabled={busy} onClick={transcribeAll}><Icon name="mic" /> {busy ? '…' : t('Transcribe everything on the timeline')}</button>}
+      <h4>{t('Subtitle files')}</h4>
+      <div className="chips">
+        <button onClick={() => exportSubtitles('srt')} title={t('For YouTube, Vimeo, Facebook and video players')}>SRT</button>
+        <button onClick={() => exportSubtitles('vtt')} title={t('For web pages')}>VTT</button>
+        <button onClick={() => exportSubtitles('txt')} title={t('The transcript as plain text')}>{t('Text')}</button>
+        <button onClick={() => (native.includes('pickOpen') ? importSubtitlesFile() : srtInput.current?.click())}><Icon name="plus" size={12} /> {t('Import SRT')}</button>
+      </div>
+      <input ref={srtInput} type="file" hidden accept=".srt,.vtt" onChange={(e) => e.target.files?.[0] && importSubtitlesFile(e.target.files[0])} />
       {!lines.length && <p className="hint">{t('Captions come from the transcript of the clips on the timeline. Transcribe your clips, or generate a voiceover (it comes with timings).')}</p>}
+      {lines.length > 0 && <p className="hint">{t('Click a line to jump to it. Double-click to correct its words.')}</p>}
       <div className="lines">
-        {lines.map((l, i) => <button key={i} onClick={() => (pause(), seek(l.start + 0.01))}><i>{fmt(l.start)}</i> {l.text}</button>)}
+        {lines.map((l, i) =>
+          editing === i ? (
+            <textarea key={i} autoFocus rows={2} defaultValue={l.words.map((w) => w.text).join(' ')}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setEditing(-1);
+                if (e.key === 'Enter' && !e.shiftKey) (e.preventDefault(), (e.target as HTMLTextAreaElement).blur());
+              }}
+              onBlur={(e) => {
+                const text = e.target.value.trim();
+                setEditing(-1);
+                if (text !== l.words.map((w) => w.text).join(' ')) edit((p) => void rewriteWords(p, l.words, text));
+              }} />
+          ) : (
+            <button key={i} onClick={() => (pause(), seek(l.start + 0.01))} onDoubleClick={() => setEditing(i)}><i>{fmt(l.start)}</i> {l.text}</button>
+          ),
+        )}
       </div>
     </div>
   );
@@ -450,6 +499,75 @@ function Inspector({ project }: { project: Project }) {
   );
 }
 
+function duplicateSelection() {
+  const ids = getState().selection;
+  if (!ids.length) return;
+  edit((p) => {
+    const copies = duplicateClips(p, ids);
+    setTimeout(() => setState({ selection: copies.map((c: Clip) => c.id) }));
+  });
+}
+
+// ---------- File menu ----------
+
+function FileMenu() {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    window.addEventListener('mousedown', close);
+    return () => window.removeEventListener('mousedown', close);
+  }, [open]);
+  const item = (label: string, keys: string, run: () => void) => (
+    <button onClick={() => (setOpen(false), run())}><span>{t(label)}</span>{keys && <kbd>{keys}</kbd>}</button>
+  );
+  return (
+    <div className="menu" ref={ref}>
+      <button onClick={() => setOpen(!open)} aria-expanded={open}><Icon name="folder" /> {t('File')}</button>
+      {open && (
+        <div className="menu-list" role="menu">
+          {item('New project…', '', () => (closeProject(), setState({ dialog: 'new' })))}
+          {item('Open project file…', 'Ctrl+O', () => openProjectFile('project'))}
+          {item('Open project folder…', '', () => openProjectFile('folder'))}
+          <hr />
+          {item('Save', 'Ctrl+S', saveNow)}
+          {item('Save a copy as… (.montaz with media)', 'Ctrl+Shift+S', () => saveCopy(true))}
+          {item('Save a small copy (without media)', '', () => saveCopy(false))}
+          <hr />
+          {item('Import subtitles (SRT, VTT)…', '', () => importSubtitlesFile())}
+          {item('Export subtitles (SRT)…', '', () => exportSubtitles('srt'))}
+          {item('Export subtitles (WebVTT)…', '', () => exportSubtitles('vtt'))}
+          {item('Export transcript (text)…', '', () => exportSubtitles('txt'))}
+          <hr />
+          {item('Show project folder', '', showProjectFolder)}
+          {item('Keyboard shortcuts', '?', () => setState({ dialog: 'keys' }))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export const SHORTCUTS: [string, string][] = [
+  ['Space / K', 'Play / pause'],
+  ['L', 'Play'],
+  ['← / →', 'One frame back / forward (Shift: one second)'],
+  ['Home / End', 'Go to start / end'],
+  ['S or Ctrl+B', 'Split at the playhead'],
+  ['Delete', 'Delete the selection'],
+  ['Shift+Delete', 'Delete and close the gap'],
+  ['Ctrl+D', 'Duplicate the selected clips'],
+  ['Ctrl+A', 'Select all clips'],
+  ['Ctrl+Z / Ctrl+Shift+Z', 'Undo / redo'],
+  ['Ctrl+S', 'Save (and keep a version in History)'],
+  ['Ctrl+Shift+S', 'Save a copy as a .montaz file'],
+  ['Ctrl+O', 'Open a project file'],
+  ['Ctrl+E', 'Export the video'],
+  ['Esc', 'Clear the selection'],
+  ['?', 'This list'],
+];
+
 // ---------- the editor ----------
 
 const PANELS: [string, string, string][] = [['media', 'media', 'Media'], ['text', 'text', 'Text'], ['captions', 'captions', 'Captions'], ['voice', 'voice', 'Voice'], ['history', 'history', 'History']];
@@ -466,10 +584,19 @@ export function Editor() {
       if (el.closest('input, textarea, select, [contenteditable]') || getState().dialog) return;
       const mod = e.ctrlKey || e.metaKey;
       const step = 1 / (getState().project?.fps || 30);
-      if (e.code === 'Space') (e.preventDefault(), togglePlay());
-      else if (mod && e.key.toLowerCase() === 'z') (e.preventDefault(), e.shiftKey ? redo() : undo());
-      else if (mod && e.key.toLowerCase() === 'y') (e.preventDefault(), redo());
-      else if (e.key.toLowerCase() === 's' && !mod) splitAtPlayhead();
+      const key = e.key.toLowerCase();
+      if (e.code === 'Space' || (key === 'k' && !mod)) (e.preventDefault(), togglePlay());
+      else if (key === 'l' && !mod) play();
+      else if (mod && key === 'z') (e.preventDefault(), e.shiftKey ? redo() : undo());
+      else if (mod && key === 'y') (e.preventDefault(), redo());
+      else if (mod && key === 's') (e.preventDefault(), e.shiftKey ? saveCopy(true) : saveNow());
+      else if (mod && key === 'o') (e.preventDefault(), openProjectFile('project'));
+      else if (mod && key === 'e') (e.preventDefault(), projectDuration(getState().project!) > 0 && setState({ dialog: 'export' }));
+      else if (mod && key === 'b') (e.preventDefault(), splitAtPlayhead());
+      else if (mod && key === 'd') (e.preventDefault(), duplicateSelection());
+      else if (mod && key === 'a') (e.preventDefault(), setState({ selection: getState().project!.tracks.flatMap((tr) => tr.clips.map((c) => c.id)) }));
+      else if (e.key === '?') setState({ dialog: 'keys' });
+      else if (key === 's' && !mod) splitAtPlayhead();
       else if (e.key === 'Delete' || e.key === 'Backspace') deleteSelection(e.shiftKey);
       else if (e.key === 'ArrowLeft') (pause(), seek(getState().time - (e.shiftKey ? 1 : step)));
       else if (e.key === 'ArrowRight') (pause(), seek(getState().time + (e.shiftKey ? 1 : step)));
@@ -485,8 +612,9 @@ export function Editor() {
     <div className="editor">
       <header className="bar">
         <button className="icon" onClick={closeProject} title={t('Back to projects')}><Icon name="back" /></button>
+        <FileMenu />
         <b className="pname">{project.name}</b>
-        <span className="dim">{saveState === 'saved' ? t('Saved') : t('Saving…')}</span>
+        <span className="dim" title={t('Every change is saved automatically.')}>{saveState === 'saved' ? '✓ ' + t('Saved') : t('Saving…')}</span>
         <span className="grow" />
         <button onClick={() => setState({ dialog: 'connect' })}><Icon name="plug" /> {t('Connect Claude')}</button>
         <button className="icon" onClick={() => setState({ dialog: 'settings' })} title={t('Settings')}><Icon name="gear" /></button>

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/TeraBurn/montaz/discussions
+    about: Ask how to do something, share an idea or show what you made.
+  - name: User guide
+    url: https://github.com/TeraBurn/montaz/blob/main/docs/USER-GUIDE.md
+    about: Editing basics, captions, subtitles, project files and troubleshooting.

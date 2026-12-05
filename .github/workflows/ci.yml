@@ -42,6 +42,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: No known vulnerabilities in what ships with the app
+        run: npm audit --omit=dev --audit-level=moderate
       - name: Type check
         run: npx tsc --noEmit
       - name: Build the interface
@@ -54,6 +56,8 @@ jobs:
         run: node test/mcp.mjs
       - name: ElevenLabs module against a local stand-in
         run: node test/elevenlabs.mjs
+      - name: Subtitles, project files and the local server's safety checks
+        run: node test/files.mjs
 
   package:
     name: Installers (${{ matrix.os }})

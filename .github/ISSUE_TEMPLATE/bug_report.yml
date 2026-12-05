@@ -1,0 +1,58 @@
+name: Bug report
+description: Something does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Greek is fine too. · Μπορείς να γράψεις και στα ελληνικά.
+        For a security problem, do not use this form: see SECURITY.md.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a 9:16 project
+        2. Import a video from the phone
+        3. …
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options:
+        - In the Montaz app (by hand)
+        - Through Claude (MCP tools)
+        - Both
+        - Installing / starting
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Montaz version
+      placeholder: 0.2.0
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: System
+      options:
+        - Windows 11
+        - Windows 10
+        - macOS (Apple Silicon)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots, error messages, project
+      description: Drag screenshots here. A small project copy (File → Save a small copy, without media, zipped) helps a lot. Do not paste API keys.

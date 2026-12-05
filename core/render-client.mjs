@@ -24,7 +24,10 @@ function electronCommand() {
   return [bin, [APP_ROOT]];
 }
 
-const statusFileOf = (id) => path.join(cacheDir('jobs'), id + '.status.json');
+const statusFileOf = (id) => {
+  if (!/^[\w-]+$/.test(String(id))) throw new Error(`"${id}" is not a job id.`);
+  return path.join(cacheDir('jobs'), id + '.status.json');
+};
 
 export function readStatus(id) {
   try {

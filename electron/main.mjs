@@ -12,6 +12,34 @@ const renderArg = process.argv.find((a) => a.startsWith('--montaz-render='));
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
+const SAVE_KINDS = {
+  montaz: { title: 'Save a copy of the project', name: 'Montaz project', ext: ['montaz'] },
+  srt: { title: 'Export subtitles', name: 'SubRip subtitles', ext: ['srt'] },
+  vtt: { title: 'Export subtitles', name: 'WebVTT subtitles', ext: ['vtt'] },
+  txt: { title: 'Export transcript', name: 'Text', ext: ['txt'] },
+};
+const OPEN_KINDS = {
+  project: { title: 'Open a project', name: 'Montaz project', ext: ['montaz', 'json'] },
+  subtitles: { title: 'Import subtitles', name: 'Subtitles', ext: ['srt', 'vtt'] },
+};
+
+const OPENABLE =/\.(mp4|mov|m4v|webm|mkv|avi|mp3|wav|m4a|aac|ogg|flac|png|jpe?g|webp|gif|avif|srt|vtt|txt|json|zip|montaz)$/i;
+
+// Every window: no camera, microphone, notifications or other permissions, no navigation away from Montaz's own
+// local server, and no <webview>. Links to the web open in the normal browser instead.
+app.on('web-contents-created', (_e, contents) => {
+  const allowed = (p) => p === 'clipboard-sanitized-write' || p === 'fullscreen';
+  contents.session.setPermissionRequestHandler((_wc, permission, done) => done(allowed(permission)));
+  contents.session.setPermissionCheckHandler((_wc, permission) => allowed(permission));
+  contents.on('will-attach-webview', (ev) => ev.preventDefault());
+  contents.on('will-navigate', (ev, url) => {
+    const here = contents.getURL();
+    if (here && new URL(url).origin === new URL(here).origin) return;
+    ev.preventDefault();
+    if (/^https?:\/\//.test(url) && !/^https?:\/\/(127\.0\.0\.1|localhost)[:/]/.test(url)) shell.openExternal(url);
+  });
+});
+
 if (renderArg) {
   app.dock?.hide();
   app.whenReady().then(async () => {
@@ -52,15 +80,49 @@ if (renderArg) {
       const r = await dialog.showSaveDialog(win, { title: 'Export video', defaultPath, filters: [{ name: 'MP4 video', extensions: ['mp4'] }] });
       return r.canceled ? '' : r.filePath;
     },
+    // Generic save / open dialogs. `kind` picks the file type, so the page cannot ask for anything else.
+    pickSave: async ({ kind = 'montaz', defaultPath, title } = {}) => {
+      const f = SAVE_KINDS[kind];
+      if (!f) return '';
+      const r = await dialog.showSaveDialog(win, { title: title || f.title, defaultPath, filters: [{ name: f.name, extensions: f.ext }] });
+      return r.canceled ? '' : r.filePath;
+    },
+    pickOpen: async ({ kind = 'project', title } = {}) => {
+      if (kind === 'folder') {
+        const r = await dialog.showOpenDialog(win, { title: title || 'Open a project folder', properties: ['openDirectory'] });
+        return r.canceled ? '' : r.filePaths[0];
+      }
+      const f = OPEN_KINDS[kind];
+      if (!f) return '';
+      const r = await dialog.showOpenDialog(win, { title: title || f.title, properties: ['openFile'], filters: [{ name: f.name, extensions: f.ext }, { name: 'All files', extensions: ['*'] }] });
+      return r.canceled ? '' : r.filePaths[0];
+    },
     showItem: async ({ path: p }) => {
       if (p && fs.existsSync(p)) shell.showItemInFolder(p);
       return true;
     },
-    openPath: async ({ path: p }) => (p && fs.existsSync(p) ? shell.openPath(p) : ''),
+    // Opens an exported video, a picture or a folder with the system's own app; never a program or script.
+    openPath: async ({ path: p }) => {
+      if (!p || !fs.existsSync(p)) return '';
+      const ok = fs.statSync(p).isDirectory() || OPENABLE.test(p);
+      return ok ? shell.openPath(p) : 'Montaz opens only folders and media files.';
+    },
   };
 
+  // A .montaz file double-clicked in Explorer / Finder, or given on the command line, opens as a new project.
+  let server = null;
+  const pending = [];
+  const projectFileIn = (argv) => argv.slice(1).find((a) => /\.montaz$/i.test(a) && fs.existsSync(a));
+  const openFile = (file) => {
+    if (!file) return;
+    if (!server || !win) return void pending.push(file);
+    server.openFile(file).catch((e) => dialog.showErrorBox('Montaz', `Could not open ${path.basename(file)}:\n${e.message}`));
+  };
+  app.on('open-file', (e, file) => (e.preventDefault(), openFile(file)));
+  openFile(projectFileIn(process.argv));
+
   const createWindow = async () => {
-    const server = await startServer({ native });
+    server = await startServer({ native });
     win = new BrowserWindow({
       width: 1500,
       height: 940,
@@ -77,6 +139,8 @@ if (renderArg) {
     });
     await win.loadURL(server.url);
     win.on('closed', () => (win = null));
+    // Give the page a moment to connect to the event stream, then open what was waiting.
+    if (pending.length) setTimeout(() => pending.splice(0).forEach(openFile), 1200);
     // Self-check for CI and packaging: `--montaz-screenshot=out.png` saves a picture of the window and quits.
     const shot = process.argv.find((a) => a.startsWith('--montaz-screenshot='));
     if (shot) {
@@ -87,7 +151,8 @@ if (renderArg) {
   };
 
   if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
-  app.on('second-instance', () => {
+  app.on('second-instance', (_e, argv) => {
+    openFile(projectFileIn(argv));
     if (win) {
       if (win.isMinimized()) win.restore();
       win.focus();

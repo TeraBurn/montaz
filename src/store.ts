@@ -19,7 +19,7 @@ export interface State {
   canUndo: boolean;
   canRedo: boolean;
   saveState: 'saved' | 'saving' | 'dirty';
-  dialog: '' | 'export' | 'settings' | 'new' | 'connect';
+  dialog: '' | 'export' | 'settings' | 'new' | 'connect' | 'keys';
 }
 
 let state: State = {
@@ -182,13 +182,19 @@ export function flushSave() {
   if (state.saveState === 'dirty') return save();
 }
 
-async function save() {
+/** Ctrl+S: everything is saved already; this also keeps the current state as a named version in History. */
+export async function saveVersion(label = 'saved by you') {
+  clearTimeout(saveTimer);
+  await save(label);
+}
+
+async function save(forceLabel = '') {
   const p = state.project;
   if (!p) return;
   if (saving) return scheduleSave();
   saving = true;
   setState({ saveState: 'saving' });
-  const label = Date.now() - lastLabeled > 4 * 60 * 1000 ? 'edits in the app' : '';
+  const label = forceLabel || (Date.now() - lastLabeled > 4 * 60 * 1000 ? 'edits in the app' : '');
   try {
     const { rev } = await api.saveProject(p, savedRev, label);
     savedRev = rev;
@@ -233,6 +239,11 @@ async function checkExternal(rev?: number) {
 
 export function startEvents() {
   return listen((name, data) => {
+    if (name === 'opened') {
+      flushSave();
+      openProject(data.id).then(() => toast(state.lang === 'el' ? 'Το αρχείο άνοιξε ως νέο project' : 'The file opened as a new project')).catch(fail);
+      return;
+    }
     if (name !== 'project') return;
     if (state.project && data.id === state.project.id) checkExternal(data.rev);
     else if (state.view === 'home') refresh().catch(() => {});

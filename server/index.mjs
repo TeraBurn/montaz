@@ -11,7 +11,9 @@ import * as store from '../core/project.mjs';
 import * as media from '../core/media.mjs';
 import * as eleven from '../core/elevenlabs.mjs';
 import * as jobs from '../core/render-client.mjs';
+import * as bundle from '../core/bundle.mjs';
 import { addClip } from '../shared/model.js';
+import * as subs from '../shared/subtitles.js';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml',
@@ -43,6 +45,14 @@ async function readJson(req) {
   } catch {
     throw new HttpError(400, 'The request body is not valid JSON.');
   }
+}
+
+/** Compares a secret in constant time. */
+function sameSecret(given, secret) {
+  if (typeof given !== 'string') return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(secret);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
 function sendJson(res, status, data) {
@@ -134,6 +144,12 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
       const b = await readJson(req);
       const patch = {};
       for (const k of ['elevenLabsKey', 'defaultVoiceId', 'defaultVoiceName', 'ttsModel', 'language']) if (k in b) patch[k] = b[k];
+      // Where projects are kept. Takes full effect (live updates from Claude) after Montaz restarts.
+      if ('workspace' in b) {
+        if (!path.isAbsolute(String(b.workspace)) || /^(\\\\|\/\/)/.test(String(b.workspace))) throw new HttpError(400, 'Choose a folder on this computer.');
+        fs.mkdirSync(path.join(b.workspace, 'projects'), { recursive: true });
+        patch.workspace = b.workspace;
+      }
       writeConfig(patch);
       return sendJson(res, 200, { config: publicConfig() });
     }
@@ -155,6 +171,12 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
       const b = await readJson(req);
       const p = store.createProject(b.name || 'Untitled', b.format, b.fps);
       return sendJson(res, 200, { project: p });
+    }
+    // Open a .montaz file, a project folder or a project.json from anywhere: it becomes a new project.
+    if (is('POST', 'open')) {
+      const b = await readJson(req);
+      if (!b.path || !path.isAbsolute(b.path)) throw new HttpError(400, 'Give the full path of a .montaz file or a project folder.');
+      return sendJson(res, 200, { project: await bundle.openAny(b.path) });
     }
     if (is('GET', 'jobs', '*')) return sendJson(res, 200, jobs.readStatus(seg[1]));
     if (is('POST', 'jobs', '*', 'cancel')) return sendJson(res, 200, { cancelled: jobs.cancelJob(seg[1]) });
@@ -210,11 +232,50 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
         const asset = await eleven.generateSound(id, b);
         return sendJson(res, 200, { asset, project: store.loadProject(id) });
       }
+      // Save a copy of the project as one .montaz file.
+      if (on('POST', 'bundle')) {
+        const b = await readJson(req);
+        if (!b.output || !path.isAbsolute(b.output)) throw new HttpError(400, 'Give the full path of the .montaz file to write.');
+        return sendJson(res, 200, await bundle.saveBundle(id, b.output, { includeMedia: b.includeMedia !== false }));
+      }
+      // An SRT/VTT file (by path, or its text) becomes text clips on a Subtitles track.
+      if (on('POST', 'subtitles', 'import')) {
+        const b = await readJson(req);
+        let body = b.text;
+        if (b.path) {
+          if (!path.isAbsolute(b.path) || !/\.(srt|vtt)$/i.test(b.path)) throw new HttpError(400, 'Choose an .srt or .vtt file.');
+          body = fs.readFileSync(b.path, 'utf8');
+        }
+        const cues = subs.parseSubtitles(body || '');
+        const p = store.loadProject(id);
+        const r = subs.importSubtitles(p, cues, { replace: b.replace !== false, offset: Number(b.offset) || 0 });
+        store.saveProject(p, { source: 'user', label: 'import subtitles' });
+        return sendJson(res, 200, { ...r, project: store.loadProject(id) });
+      }
+      // Subtitles as SRT, WebVTT or plain text: returned, or written to `output`.
+      if (on('POST', 'subtitles')) {
+        const b = await readJson(req);
+        const format = subs.SUBTITLE_FORMATS.includes(b.format) ? b.format : 'srt';
+        const body = subs.formatSubtitles(store.loadProject(id), format, { maxChars: b.maxChars, lines: b.lines, times: b.times });
+        if (!b.output) return sendJson(res, 200, { text: body });
+        if (!path.isAbsolute(b.output) || !/\.(srt|vtt|txt)$/i.test(b.output)) throw new HttpError(400, 'The subtitles path must be a full path ending in .srt, .vtt or .txt.');
+        fs.writeFileSync(b.output, body);
+        return sendJson(res, 200, { output: b.output });
+      }
       if (on('POST', 'export')) {
         const b = await readJson(req);
         const p = store.loadProject(id);
         const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
         const output = b.output || path.join(workspaceDir(), 'exports', `${id}-${stamp}.mp4`);
+        if (!/\.mp4$/i.test(output) || !path.isAbsolute(output)) throw new HttpError(400, 'The export path must be a full path ending in .mp4.');
+        // Optional subtitle file next to the video (same name, .srt), for YouTube, Vimeo and players.
+        if (b.subtitles) {
+          const srt = subs.formatSubtitles(p, 'srt');
+          if (srt.trim()) {
+            fs.mkdirSync(path.dirname(output), { recursive: true });
+            fs.writeFileSync(output.replace(/\.mp4$/i, '.srt'), srt);
+          }
+        }
         const { id: jobId, done } = jobs.startJob({ type: 'video', projectId: id, output, crf: b.crf, preset: b.preset, scale: b.scale, fps: b.fps || p.fps });
         liveJobs.set(jobId, done);
         done.then(() => liveJobs.delete(jobId));
@@ -229,7 +290,14 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
       const url = new URL(req.url, 'http://127.0.0.1');
       const host = (req.headers.host || '').split(':')[0];
       if (host !== '127.0.0.1' && host !== 'localhost') throw new HttpError(403, 'Forbidden.');
-      const authed = req.headers['x-montaz-token'] === token || url.searchParams.get('token') === token;
+      // Every response: no Referer (the page URL carries the token), no MIME sniffing, no framing by other pages.
+      res.setHeader('referrer-policy', 'no-referrer');
+      res.setHeader('x-content-type-options', 'nosniff');
+      res.setHeader('content-security-policy', "frame-ancestors 'self'");
+      const headerOk = sameSecret(req.headers['x-montaz-token'], token);
+      // The token in the query string is enough only to read (media for <video>, the event stream).
+      // Anything that changes something needs the header, which a page from another origin cannot send without CORS.
+      const authed = headerOk || ((req.method === 'GET' || req.method === 'HEAD') && sameSecret(url.searchParams.get('token'), token));
 
       if (url.pathname.startsWith('/api/')) {
         if (!authed) throw new HttpError(401, 'Missing or wrong token.');
@@ -254,7 +322,7 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
       // The interface itself.
       let rel = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
       let file = path.join(dist, rel);
-      if (!file.startsWith(dist)) throw new HttpError(403, 'Forbidden.');
+      if (file !== dist && !file.startsWith(dist + path.sep)) throw new HttpError(403, 'Forbidden.');
       if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(dist, 'index.html');
       if (!fs.existsSync(file)) {
         res.writeHead(503, { 'content-type': 'text/plain; charset=utf-8' });
@@ -278,6 +346,12 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
     token,
     origin: `http://127.0.0.1:${actual}`,
     url: `http://127.0.0.1:${actual}/?token=${token}`,
+    /** Opens a .montaz file (double-clicked, or passed on the command line) and tells the window to show it. */
+    openFile: async (file) => {
+      const p = await bundle.openAny(file);
+      broadcast('opened', { id: p.id });
+      return p;
+    },
     close: () => {
       watcher?.close();
       for (const c of clients) c.end();

@@ -52,6 +52,8 @@ export interface Track {
   clips: Clip[];
   muted?: boolean;
   hidden?: boolean;
+  /** 'subtitles': its text clips are exported as SRT/VTT when there is no transcript. */
+  role?: string;
 }
 
 export interface Word {
@@ -83,7 +85,12 @@ export interface Captions extends TextStyle {
   maxWords: number;
   maxChars: number;
   highlight?: string;
-  mode?: 'highlight' | 'plain' | 'word';
+  /** 'color' paints the spoken word in the highlight colour; 'box' puts it on a highlight-coloured box. */
+  highlightStyle?: 'color' | 'box';
+  /** The spoken word grows a little as it is said. */
+  wordPop?: boolean;
+  /** highlight: the line is shown, the spoken word lights up · plain · word: one word at a time · reveal: words appear as they are said. */
+  mode?: 'highlight' | 'plain' | 'word' | 'reveal';
 }
 
 export interface Project {

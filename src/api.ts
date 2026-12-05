@@ -53,6 +53,10 @@ export const api = {
   job: (jobId: string) => req<any>('GET', `/api/jobs/${jobId}`),
   cancelJob: (jobId: string) => req('POST', `/api/jobs/${jobId}/cancel`),
   native: <T = any>(name: string, args: Record<string, any> = {}) => req<{ result: T }>('POST', `/api/native/${name}`, args).then((r) => r.result),
+  open: (path: string) => req<{ project: Project }>('POST', '/api/open', { path }),
+  saveBundle: (id: string, output: string, includeMedia = true) => req<{ file: string; bytes: number; mediaFiles: number }>('POST', P(id) + '/bundle', { output, includeMedia }),
+  subtitles: (id: string, format: string, output?: string) => req<{ text?: string; output?: string }>('POST', P(id) + '/subtitles', { format, output }),
+  importSubtitles: (id: string, body: { path?: string; text?: string; replace?: boolean }) => req<{ count: number; project: Project }>('POST', P(id) + '/subtitles/import', body),
 };
 
 export const mediaUrl = (projectId: string, assetId: string) => `/media/${encodeURIComponent(projectId)}/${assetId}?token=${token}`;
@@ -62,5 +66,6 @@ export const waveUrl = (projectId: string, assetId: string) => `/wave/${encodeUR
 export function listen(onEvent: (name: string, data: any) => void) {
   const es = new EventSource(`/api/events?token=${token}`);
   es.addEventListener('project', (e) => onEvent('project', JSON.parse((e as MessageEvent).data)));
+  es.addEventListener('opened', (e) => onEvent('opened', JSON.parse((e as MessageEvent).data)));
   return () => es.close();
 }

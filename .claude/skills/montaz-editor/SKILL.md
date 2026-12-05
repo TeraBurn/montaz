@@ -43,6 +43,17 @@ A clip of type `graphic` with `html`. The frame is the canvas, transparent. Rule
 - Fonts available without loading: "Inter Variable", "Manrope Variable", "Roboto Condensed Variable", "Noto Serif Variable" (all with Greek).
 - Greek text: put `lang="el"` on the element, so that `text-transform: uppercase` drops the accents as Greek capitals should.
 - Keep one idea per graphic, and leave room for captions.
+- Graphics cannot fetch anything (a content security policy blocks requests). Pictures and web fonts by URL still load.
+
+### Subtitles and captions
+- Caption styles (`set_captions` preset): bold, clean, karaoke, word, documentary, boxed, pop, reveal, neon, subtitle. For talking heads on social media, pop or boxed; for documentaries, documentary or subtitle.
+- Wrong words: `fix_transcript` for single words (names, species), `rewrite_transcript` with a start/end for a whole phrase.
+- SRT for YouTube: `export_subtitles` `{format:"srt"}`, or `export_video` with `subtitles:true` to write it next to the MP4.
+- A translation: read `get_transcript`, write the translated SRT yourself (same times, lines up to ~42 characters, two lines at most), then `import_subtitles` `{text}`. Switch the original captions off with `set_captions {enabled:false}` if only the translation should show.
+
+### Project files
+- To back up or send a project: `save_project_file` `{output:"…/Name.montaz"}` (with media by default). To open one someone sent: `open_project_file`. Opening always makes a new project.
+- The person may be editing in the app while you work: `get_project` again before a large change, and do not undo their manual edits; build on them.
 
 ## Style defaults (until the user teaches you theirs)
 

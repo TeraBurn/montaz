@@ -7,7 +7,13 @@ import { newProject, projectDuration } from '../shared/model.js';
 const MAX_VERSIONS = 80;
 
 export const projectsDir = () => path.join(workspaceDir(), 'projects');
-export const projectDir = (id) => path.join(projectsDir(), id);
+/** A project id is a single folder name inside the projects folder: no separators, no "..". */
+export function checkId(id) {
+  const s = String(id ?? '');
+  if (!s || s === '.' || s === '..' || /[\\/:\x00]/.test(s) || s.length > 120) throw new Error(`"${s}" is not a valid project id.`);
+  return s;
+}
+export const projectDir = (id) => path.join(projectsDir(), checkId(id));
 export const projectFile = (id) => path.join(projectDir(id), 'project.json');
 
 function slugify(name) {
@@ -95,10 +101,16 @@ export function saveProject(p, { source = 'user', label = '' } = {}) {
   return p;
 }
 
-export function createProject(name, format = '9:16', fps = 30) {
+/** A project id made from a name that no project uses yet. */
+export function freeId(name) {
   const base = slugify(name);
   let id = base;
   for (let n = 2; fs.existsSync(projectDir(id)); n++) id = `${base}-${n}`;
+  return id;
+}
+
+export function createProject(name, format = '9:16', fps = 30) {
+  const id = freeId(name);
   const p = newProject(name, format, fps);
   p.id = id;
   fs.mkdirSync(path.join(projectDir(id), 'media'), { recursive: true });
@@ -180,6 +192,7 @@ export function listVersions(id) {
 }
 
 export function restoreVersion(id, versionId) {
+  if (!/^[^\\/:\x00]+$/.test(String(versionId)) || String(versionId).includes('..')) throw new Error(`Version "${versionId}" was not found.`);
   const file = path.join(versionsDir(id), versionId + '.json');
   if (!fs.existsSync(file)) throw new Error(`Version "${versionId}" was not found.`);
   const old = JSON.parse(fs.readFileSync(file, 'utf8'));

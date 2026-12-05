@@ -1,0 +1,23 @@
+# Weekly update pull requests, grouped so they arrive as one PR per ecosystem instead of a dozen.
+# Security fixes still come at once, outside the schedule. Every PR runs the full CI before anyone merges it.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      build-tools:
+        patterns: ['electron', 'electron-builder', 'vite', '@vitejs/*', 'typescript', '@types/*']
+      interface:
+        patterns: ['react', 'react-dom', '@fontsource-variable/*']
+      runtime:
+        dependency-type: production
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']

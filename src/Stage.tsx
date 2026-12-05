@@ -133,12 +133,18 @@ function ready(){apply(0);parent.postMessage({type:'montaz:ready',id:${JSON.stri
 if(document.readyState==='complete')ready();else window.addEventListener('load',ready);
 })();</` + `script>`;
 
+// A graphic may load fonts and pictures, but it cannot send requests (fetch, XHR, WebSocket, forms), so a project
+// file from someone else cannot use one to reach the Montaz API or report anything back.
+const GRAPHIC_CSP =
+  "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline' https: data:; img-src data: blob: https:; font-src data: https:; media-src data: blob: https:; connect-src 'none'; form-action 'none'\">";
+
 function graphicDoc(id: string, html: string) {
   const base = '<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}*{box-sizing:border-box}</style>';
   if (/<html[\s>]/i.test(html)) {
-    return /<\/body>/i.test(html) ? html.replace(/<\/body>/i, runtime(id) + '</body>') : html + runtime(id);
+    let doc = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => m + GRAPHIC_CSP) : html.replace(/<html[^>]*>/i, (m) => m + '<head>' + GRAPHIC_CSP + '</head>');
+    return /<\/body>/i.test(doc) ? doc.replace(/<\/body>/i, runtime(id) + '</body>') : doc + runtime(id);
   }
-  return `<!doctype html><html><head><meta charset="utf-8">${base}</head><body>${html}${runtime(id)}</body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8">${GRAPHIC_CSP}${base}</head><body>${html}${runtime(id)}</body></html>`;
 }
 
 function GraphicEl({ clip, local, width, height }: { clip: Clip; local: number; width: number; height: number }) {
@@ -156,7 +162,7 @@ function GraphicEl({ clip, local, width, height }: { clip: Clip; local: number; 
     postSeek(clip.id);
   });
   // colorScheme matches the frame's own (light) document; with a mismatch Chromium gives the frame an opaque background.
-  return <iframe ref={ref} srcDoc={doc} sandbox="allow-scripts" data-graphic={clip.id} style={{ width, height, border: 0, display: 'block', pointerEvents: 'none', background: 'transparent', colorScheme: 'light' }} />;
+  return <iframe ref={ref} srcDoc={doc} sandbox="allow-scripts" referrerPolicy="no-referrer" data-graphic={clip.id} style={{ width, height, border: 0, display: 'block', pointerEvents: 'none', background: 'transparent', colorScheme: 'light' }} />;
 }
 
 // ---------- text ----------
@@ -320,9 +326,26 @@ export function Stage({ project, time, playing, render = false, selection }: Pro
           style={{ position: 'absolute', left: W / 2, top: (cap.y ?? 0.76) * H, transform: `translate(-50%, -50%) scale(${pop})`, zIndex: 5, ...css, lineHeight: 1.2 }}
         >
           {line.words.map((w: any, i: number) => {
-            const on = cap.mode === 'highlight' && cap.highlight && time >= w.start - 0.02 && (i === line.words.length - 1 || time < line.words[i + 1].start - 0.02);
+            const spoken = time >= w.start - 0.02;
+            const current = spoken && (i === line.words.length - 1 || time < line.words[i + 1].start - 0.02);
+            const on = (cap.mode === 'highlight' || cap.mode === 'reveal') && !!cap.highlight && current;
+            const box = on && cap.highlightStyle === 'box';
+            const pop = cap.wordPop && current ? 1 + 0.14 * (1 - easeOut((time - w.start) / 0.16)) + 0.06 : 1;
             return (
-              <span key={i} style={{ color: on ? cap.highlight : undefined, display: 'inline-block', marginRight: i < line.words.length - 1 ? '0.26em' : 0 }}>
+              <span
+                key={i}
+                style={{
+                  color: on && !box ? cap.highlight : undefined,
+                  background: box ? cap.highlight : undefined,
+                  borderRadius: box ? '0.18em' : undefined,
+                  padding: box ? '0 0.14em' : undefined,
+                  margin: box ? '0 -0.14em' : undefined,
+                  marginRight: i < line.words.length - 1 ? (box ? '0.12em' : '0.26em') : box ? '-0.14em' : 0,
+                  display: 'inline-block',
+                  transform: pop !== 1 ? `scale(${pop})` : undefined,
+                  visibility: cap.mode === 'reveal' && !spoken ? 'hidden' : undefined,
+                }}
+              >
                 {cap.uppercase ? upper(w.text) : w.text}
               </span>
             );

@@ -14,6 +14,26 @@ export const CAPTION_PRESETS = {
   karaoke: { fontFamily: 'Roboto Condensed Variable', fontWeight: 800, fontSize: 84, color: '#ffffff', highlight: '#2dd4bf', stroke: '#000000', strokeWidth: 12, background: '', uppercase: true, mode: 'highlight' },
   word: { fontFamily: 'Manrope Variable', fontWeight: 800, fontSize: 104, color: '#ffffff', highlight: '', stroke: '#000000', strokeWidth: 12, background: '', uppercase: true, mode: 'word' },
   documentary: { fontFamily: 'Noto Serif Variable', fontWeight: 500, fontSize: 50, color: '#fdf6e3', highlight: '', stroke: '', strokeWidth: 0, background: '', shadow: true, uppercase: false, mode: 'plain' },
+  boxed: { fontFamily: 'Manrope Variable', fontWeight: 800, fontSize: 72, color: '#ffffff', highlight: '#7c3aed', highlightStyle: 'box', stroke: '', strokeWidth: 0, background: '', shadow: true, uppercase: false, mode: 'highlight', wordPop: false },
+  pop: { fontFamily: 'Roboto Condensed Variable', fontWeight: 800, fontSize: 88, color: '#ffffff', highlight: '#22c55e', highlightStyle: 'color', stroke: '#000000', strokeWidth: 12, background: '', uppercase: true, mode: 'highlight', wordPop: true },
+  reveal: { fontFamily: 'Inter Variable', fontWeight: 800, fontSize: 70, color: '#ffffff', highlight: '#fde047', highlightStyle: 'color', stroke: '#000000', strokeWidth: 9, background: '', uppercase: false, mode: 'reveal', wordPop: false },
+  neon: { fontFamily: 'Manrope Variable', fontWeight: 800, fontSize: 76, color: '#ecfeff', highlight: '#f472b6', highlightStyle: 'color', stroke: '#0e7490', strokeWidth: 7, background: '', shadow: true, uppercase: true, mode: 'highlight', wordPop: false },
+  // Classic film / TV subtitles: two short lines at the bottom, no effects. Matches what an SRT file shows.
+  subtitle: { fontFamily: 'Inter Variable', fontWeight: 600, fontSize: 46, color: '#ffffff', highlight: '', stroke: '', strokeWidth: 0, background: 'rgba(0,0,0,0.6)', shadow: false, uppercase: false, mode: 'plain', maxWords: 12, maxChars: 42, y: 0.88 },
+};
+
+/** Short descriptions, for the interface and for the AI. */
+export const CAPTION_PRESET_NOTES = {
+  bold: 'big white words, the spoken word turns yellow',
+  clean: 'plain lines on a dark box',
+  karaoke: 'large condensed capitals, teal highlight',
+  word: 'one big word at a time',
+  documentary: 'quiet serif, no effects',
+  boxed: 'the spoken word sits on a purple box',
+  pop: 'capitals, the spoken word turns green and pops',
+  reveal: 'words appear as they are spoken',
+  neon: 'light capitals with a teal outline, pink highlight',
+  subtitle: 'classic film subtitles: two lines at the bottom, like an SRT',
 };
 
 export const TEXT_PRESETS = {
@@ -219,6 +239,22 @@ export function removeClips(p, ids, { ripple = false } = {}) {
   return removed;
 }
 
+/** Copies clips; each copy goes right after its original on the same track. Returns the copies. */
+export function duplicateClips(p, ids) {
+  const copies = [];
+  for (const id of ids) {
+    const f = findClip(p, id);
+    if (!f) continue;
+    const c = JSON.parse(JSON.stringify(f.clip));
+    c.id = uid(c.type[0]);
+    c.start = r3(clipEnd(f.clip));
+    f.track.clips.push(c);
+    sortTrack(f.track);
+    copies.push(c);
+  }
+  return copies;
+}
+
 const ease = (k) => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
 const lerp = (a, b, k) => a + (b - a) * k;
 
@@ -384,8 +420,9 @@ export function timelineWords(p) {
   return words;
 }
 
-export function captionLines(p, words = timelineWords(p)) {
-  const cfg = p.captions || {};
+/** Groups the timeline's words into caption lines. `opts` (maxWords, maxChars) overrides the project's settings. */
+export function captionLines(p, words = timelineWords(p), opts = {}) {
+  const cfg = { ...(p.captions || {}), ...opts };
   const maxWords = cfg.mode === 'word' ? 1 : cfg.maxWords || 4;
   const maxChars = cfg.maxChars || 24;
   const lines = [];
@@ -409,6 +446,40 @@ export function captionLines(p, words = timelineWords(p)) {
     l.hold = next ? Math.min(next.start, l.end + 0.4) : l.end + 0.4;
   });
   return lines;
+}
+
+/**
+ * Replaces some transcript words (as timelineWords returns them, from one asset) with new text.
+ * The new words share the old words' time span, in proportion to their length. Empty text removes them.
+ */
+export function rewriteWords(p, words, newText) {
+  if (!words.length) throw new Error('No words to replace.');
+  const assetId = words[0].assetId;
+  if (words.some((w) => w.assetId !== assetId)) throw new Error('The words come from more than one clip; change them one clip at a time.');
+  const tr = p.assets[assetId]?.transcript;
+  if (!tr) throw new Error('That clip has no transcript.');
+  const idx = words.map((w) => w.index).sort((a, b) => a - b);
+  const first = tr.words[idx[0]];
+  const last = tr.words[idx[idx.length - 1]];
+  const span = Math.max(0.05, last.end - first.start);
+  const parts = String(newText).split(/\s+/).filter(Boolean);
+  const total = parts.reduce((s, w) => s + w.length + 1, 0);
+  let at = first.start;
+  const fresh = parts.map((text) => {
+    const d = (span * (text.length + 1)) / total;
+    const w = { text, start: r3(at), end: r3(at + d * 0.92) };
+    at += d;
+    return w;
+  });
+  tr.words.splice(idx[0], idx[idx.length - 1] - idx[0] + 1, ...fresh);
+  return fresh.length;
+}
+
+/** Replaces the transcript words spoken between two timeline times with new text (one clip at a time). */
+export function rewriteTranscriptRange(p, start, end, newText) {
+  const words = timelineWords(p).filter((w) => (w.start + w.end) / 2 >= start && (w.start + w.end) / 2 <= end);
+  if (!words.length) throw new Error(`No transcript words between ${start}s and ${end}s.`);
+  return rewriteWords(p, words, newText);
 }
 
 /** Turns ElevenLabs character alignment into word timings. */
