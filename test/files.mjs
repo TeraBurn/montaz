@@ -178,6 +178,60 @@ console.log('\n6. names in another Unicode form, looks and scenes');
   ok(res.duration === 9.8 && q.tracks[0].id === 'S1' && q.tracks.findIndex((t) => t.id === 'V6') < q.tracks.findIndex((t) => t.id === 'V1'), 'subtitles on top, background at the bottom');
 }
 
+console.log('\n8. stories: words in time, swimming, rings, the layout check');
+{
+  const { buildStory } = await import('../shared/story.js');
+  const { BUILTIN_LOOKS } = await import('../shared/looks.js');
+  const { layoutIssues } = await import('../shared/layout.js');
+  ok(model.normWord('Θηλυκά,') === 'θηλυκα', 'words are matched without accents or punctuation');
+  const est = model.wordsFromCues([{ start: 1, end: 3, text: 'Ζει σε μικρά κοπάδια, και τα μικρά μεγαλώνουν.' }]);
+  ok(est.length === 8 && est[0].t === 1 && est.every((w, i) => !i || w.t > est[i - 1].t), 'subtitles give an estimated time to every word');
+  ok(model.wordTime(est, 'μικρα') < model.wordTime(est, 'μικρα', model.wordTime(est, 'κοπαδια')), 'a word said twice is found again after a given time');
+  ok(model.wordTime(est, 'τα μικρ') === model.wordTime(est, 'τα') && model.wordTime(est, 'σε κοπαδια') === null, 'a few words are found together, in order');
+  ok(model.wordTime(est, 'καρχαρίας') === null, 'a word that is not said is not found');
+  const sw = model.swimAt({ id: 'x', swim: 1 }, 2);
+  ok(JSON.stringify(sw) === JSON.stringify(model.swimAt({ id: 'x', swim: 1 }, 2)) && Math.abs(sw.dx) <= 14 && Math.abs(sw.rot) <= 1.6, 'swimming is the same at the same moment, and gentle');
+  const pr = model.pictureRect({ width: 1200, height: 800 }, 'contain', 1080, 1920);
+  ok(pr.w === 1080 && pr.h === 720 && pr.y === 600, 'a 3:2 photo shown whole sits in the middle of a vertical frame');
+
+  // A story on a vertical project: two scenes, a ring on the photo, labels on words, the app card.
+  const sp = model.newProject('Story', '9:16');
+  sp.id = 'story';
+  sp.assets = { ph: { id: 'ph', type: 'image', name: 'fish.png', width: 3600, height: 2400 }, ic: { id: 'ic', type: 'image', name: 'icon.png', width: 512, height: 512 }, vo: { id: 'vo', type: 'audio', name: 'v.wav', duration: 6 } };
+  const words = model.wordsFromCues([{ start: 0.5, end: 2.5, text: 'Έχει δύο μαύρες λωρίδες.' }, { start: 3, end: 5, text: 'Μάθε κι άλλα στην εφαρμογή.' }]);
+  const look = { ...BUILTIN_LOOKS.ocean, brand: { ...BUILTIN_LOOKS.ocean.brand, text: 'Brand' }, endCard: { ...BUILTIN_LOOKS.ocean.endCard, default: { title: 'App', pill: 'Free', url: 'example.org' } } };
+  const res = buildStory(sp, {
+    look, duration: 6, words, cues: [{ start: 0.5, end: 2.5, text: 'Έχει δύο μαύρες λωρίδες.' }], audio: [{ assetId: 'vo', start: 0 }], assets: sp.assets, brand: { text: 'Brand', icon: 'ic' },
+    scenes: [
+      { start: 0, mood: 'deep', fish: [{ assetId: 'ph' }], chips: [{ text: 'δύο λωρίδες', at: 'δυο', color: 'accent' }], rings: [{ x: 280, y: 330, rx: 60, ry: 180, at: 'λωριδ' }] },
+      { start: 3, kind: 'cta', lineAt: 3 },
+    ],
+  });
+  ok(!res.warnings.length, 'every word was found');
+  const all = model.allClips(sp).map((x) => ({ ...x.clip, track: x.track.id }));
+  const photo = all.find((c) => c.assetId === 'ph');
+  const ring = all.find((c) => c.type === 'ring');
+  const chip = all.find((c) => c.text === 'δύο λωρίδες');
+  ok(photo.fit === 'contain' && photo.swim > 0 && Math.abs(photo.scale - 960 / 1080) < 0.002 && photo.end !== 0, 'the photo is 960 px wide and swims');
+  ok(ring.target === photo.id && Math.abs(ring.x - 280 / 1200) < 0.001 && Math.abs(ring.ry - 180 / 1200) < 0.001, 'the ring sits on the photo, in 1200-wide photo pixels');
+  ok(Math.abs(chip.start - model.wordTime(words, 'δυο')) < 0.001 && chip.anim === 'chip' && chip.style.background === look.colors.accent, 'the label pops in on its word, in the accent colour');
+  ok(Math.abs(model.clipEnd(photo) - 3.5) < 0.001 && photo.fadeOut === 0.5, 'a scene runs half a second into the next and fades out under it');
+  ok(all.some((c) => c.type === 'graphic' && /#14678e/.test(c.html)) && all.some((c) => c.name === 'App: link' && c.text === 'example.org'), 'the deep ocean and the app card are there');
+  const ids = sp.tracks.map((t) => t.id);
+  ok(ids[0] === 'S1' && ids.indexOf('V7') < ids.indexOf('V3') && ids.indexOf('V3') < ids.indexOf('V2') && sp.loudness === -14, 'subtitles on top, brand over labels over rings over photos; sound to −14 LUFS');
+
+  const issues = layoutIssues({ width: 1080, height: 1920, samples: [{ t: 2, items: [
+    { id: 'a', type: 'text', name: 'Α', box: [100, 300, 400, 80] },
+    { id: 'b', type: 'text', name: 'Β', box: [300, 320, 400, 80] },
+    { id: 'c', type: 'text', name: 'Γ', box: [900, 1000, 300, 80] },
+    { id: 'd', type: 'text', name: 'Δ', box: [200, 1700, 300, 80] },
+    { id: 'e', type: 'text', name: 'Ε', box: [300, 600, 200, 60] },
+    { id: 'p', type: 'picture', name: 'fish', box: [0, 500, 1080, 720], solid: [-60, 560, 900, 300] },
+  ] }] });
+  const kinds = issues.map((i) => i.kind).join(',');
+  ok(kinds === 'out,cut,overlap,covers,safe', `the layout check finds each kind of problem (${kinds})`);
+}
+
 console.log(`\nAll good. (${tmp})`);
 
 function r3(n) {

@@ -35,6 +35,14 @@ When the person has the narration (mp3), its subtitles (SRT) and pictures — fo
 4. `make_narrated_video` with `name` + `format` (9:16 Short, 16:9 YouTube), the files and your choices. Give `scenes` only when pictures must match particular sentences; by default a new picture comes about every 5 s on a sentence.
 5. `render_frames` at the title, a label, the name and the closing card; fix with `update_clips`; then `export_video`.
 
+### A story in scenes, in the "Τα Ψάρια της Μεσογείου" style (one call)
+For their fish Shorts and videos: drawn ocean (moods `shallow`, `deep`, `warm`, `danger`, `barren`), cut-out fish that swim gently, rounded labels that pop in on the spoken word, serif headlines that rise, rings on spots of the fish, the name reveal and the closing cards.
+1. If the story comes from their fish-videos project, pass `fishVideos: {root, fish, video}` (root = the folder with `video/` and `fish/`; that folder is read only, never write there). It brings the scenes, each line's voice with word times, the subtitles, the photos, the icon and the thumbnail. Otherwise give `narration` + `subtitles` + `photos`, and scenes with `start` or `at` (a spoken word).
+2. `make_story` with `look` (their saved one, else `ocean`) and only what differs per scene id: `mood`, `photo` or `fish` (several, with x/y/width), `headline`, `chips` (`at`/`until` words; `color` accent for the key fact, blue/pink/danger), `rings` (x, y, r or rx/ry in a 1200-wide photo; `at` a word). Scene ids `reveal…`, `full`, `cta` get the name reveal, the "full video" card and the app card by themselves.
+3. `check_layout` — it answers in words (texts out of frame, on top of each other, covering the fish, in the Shorts button area). Fix with `update_clips` (or re-run make_story) until it says "No layout problems found".
+4. `render_frames` with `sheet: true` at 4–8 moments: one small picture for all of them, about a third of the tokens. Then `export_video`.
+The person can then change everything in the app: drag fish and rings, change label text and colour, timing on the timeline.
+
 ### Clean up a talking recording
 1. `transcribe`, then `get_transcript`.
 2. Plain pauses: `remove_silences` (defaults are gentle; `minSilence` 0.6, `keep` 0.15).

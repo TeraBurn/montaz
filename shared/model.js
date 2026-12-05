@@ -44,7 +44,7 @@ export const TEXT_PRESETS = {
   serif: { fontFamily: 'Noto Serif Variable', fontWeight: 600, fontSize: 96, color: '#fdf6e3', shadow: true, align: 'center' },
 };
 
-export const FONTS = ['Inter Variable', 'Manrope Variable', 'Roboto Condensed Variable', 'Noto Serif Variable'];
+export const FONTS = ['Inter Variable', 'Manrope Variable', 'Roboto Condensed Variable', 'Noto Serif Variable', 'Commissioner Variable', 'Literata Variable'];
 
 export function uid(prefix = 'c') {
   return prefix + Math.random().toString(36).slice(2, 8);
@@ -185,6 +185,14 @@ export function normalizeClip(p, clip) {
     c.style = { ...TEXT_PRESETS[c.preset || 'title'], ...(c.style || {}) };
     c.anim = c.anim || 'fade';
   }
+  if (c.type === 'ring') {
+    // A highlight drawn on a picture: x, y (centre) and rx, ry (radii) are fractions of the picture's width and
+    // height (rx, ry both of its width), so the ring stays on the same spot when the picture moves or swims.
+    c.rx = c.rx == null ? 0.08 : Number(c.rx);
+    c.ry = c.ry == null ? c.rx : Number(c.ry);
+    c.color = c.color || '#ffcf4a';
+    c.strokeWidth = c.strokeWidth == null ? 8 : Number(c.strokeWidth);
+  }
   if (!c.name) c.name = asset ? asset.name : c.type === 'text' ? String(c.text).slice(0, 30) : c.type;
   return c;
 }
@@ -198,7 +206,7 @@ export function addClip(p, clip, trackId) {
   return c;
 }
 
-const CLIP_FIELDS = ['start', 'duration', 'in', 'speed', 'volume', 'muted', 'x', 'y', 'scale', 'rotation', 'opacity', 'fit', 'fadeIn', 'fadeOut', 'motion', 'text', 'anim', 'html', 'name', 'radius', 'crop'];
+const CLIP_FIELDS = ['start', 'duration', 'in', 'speed', 'volume', 'muted', 'x', 'y', 'scale', 'rotation', 'opacity', 'fit', 'fadeIn', 'fadeOut', 'motion', 'text', 'anim', 'html', 'name', 'radius', 'crop', 'swim', 'flip', 'shadow', 'target', 'rx', 'ry', 'color', 'strokeWidth', 'dashed'];
 
 export function updateClip(p, id, patch) {
   const found = findClip(p, id);
@@ -268,6 +276,82 @@ export function transformAt(clip, local) {
   const from = { ...base, ...(m.from || {}) };
   const to = { ...base, ...(m.to || {}) };
   return { x: lerp(from.x, to.x, k), y: lerp(from.y, to.y, k), scale: lerp(from.scale, to.scale, k) };
+}
+
+function hash01(s) {
+  let h = 2166136261;
+  for (const ch of String(s)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return ((h >>> 0) % 100000) / 100000;
+}
+
+/**
+ * Gentle swimming for a picture (clip.swim = strength, 1 = normal): a slow drift, a little tilt and a faint squash
+ * that reads as tail beats. dx, dy are in layout units (1/1080 of the shorter side), rot in degrees.
+ */
+export function swimAt(clip, local, fps = 30) {
+  const a = Number(clip.swim) || 0;
+  if (!a) return null;
+  const f = local * fps + hash01(clip.seed || clip.id) * 100;
+  return { dx: Math.sin(f / 23) * 14 * a, dy: Math.sin(f / 31) * 10 * a, rot: Math.sin(f / 27) * 1.6 * a, beat: 1 + Math.sin(f / 5) * 0.012 * a };
+}
+
+/** Where a picture is drawn in its canvas-sized box (before the clip's own move and scale), in canvas pixels. */
+export function pictureRect(asset, fit, W, H) {
+  const aw = asset?.width || W;
+  const ah = asset?.height || H;
+  const a = aw / ah;
+  let w = W;
+  let h = H;
+  if ((fit || 'cover') === 'contain' ? a > W / H : a < W / H) h = W / a;
+  else w = H * a;
+  return { x: (W - w) / 2, y: (H - h) / 2, w, h };
+}
+
+// ---------- words in time (to put a label on the moment a word is spoken) ----------
+
+/** A word without accents, case or punctuation, for matching ("Θηλυκά," → "θηλυκα"). */
+export const normWord = (w) =>
+  String(w)
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, '');
+
+/** Spread the words of subtitle cues over each cue's time, by their position in the text (an estimate). */
+export function wordsFromCues(cues) {
+  const out = [];
+  for (const c of cues) {
+    const text = String(c.text).replace(/\s+/g, ' ').trim();
+    const len = Math.max(1, text.length);
+    let pos = 0;
+    for (const raw of text.split(' ')) {
+      const w = normWord(raw);
+      if (w) out.push({ w, t: r3(c.start + ((c.end - c.start) * pos) / len) });
+      pos += raw.length + 1;
+    }
+  }
+  return out;
+}
+
+/** Every spoken word with its timeline time: from transcripts when there are any, else the project's word list. */
+export function spokenWords(p) {
+  const tw = timelineWords(p);
+  if (tw.length) return tw.map((x) => ({ w: normWord(x.text), t: x.start }));
+  return p.words || [];
+}
+
+/**
+ * The time a word (or a few words) is spoken, at or after `from`. Matches the start of words without accents,
+ * so "θηλυκ" finds "θηλυκά". Returns null when it is not said.
+ */
+export function wordTime(words, query, from = 0) {
+  const q = String(query).split(/\s+/).map(normWord).filter(Boolean);
+  if (!q.length) return null;
+  for (let i = 0; i < words.length; i++) {
+    if (words[i].t < from - 0.05) continue;
+    if (q.every((x, k) => words[i + k] && words[i + k].w.startsWith(x))) return words[i].t;
+  }
+  return null;
 }
 
 export function splitClip(p, id, at) {

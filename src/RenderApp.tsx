@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { api, renderProjectId } from './api';
-import { Stage, settle } from './Stage';
+import { Stage, layoutBoxes, settle } from './Stage';
 import type { Project } from './types';
 
 export function RenderApp() {
@@ -25,6 +25,7 @@ export function RenderApp() {
           await new Promise((r) => requestAnimationFrame(() => r(null)));
           return true;
         },
+        layout: () => layoutBoxes(),
       };
     });
   }, []);

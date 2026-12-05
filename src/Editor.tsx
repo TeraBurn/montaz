@@ -7,7 +7,7 @@ import { Timeline, deleteSelection, splitAtPlayhead } from './Timeline';
 import { UpdatePill } from './Updates';
 import type { Asset, Clip, Project } from './types';
 import { Color, Field, Icon, Num, Slider, fmt, useT } from './ui';
-import { CAPTION_PRESETS, CAPTION_PRESET_NOTES, FONTS, FORMATS, TEXT_PRESETS, addClip, captionLines, duplicateClips, findClip, formatOf, projectDuration, rewriteWords, setFormat, updateClip } from '../shared/model.js';
+import { CAPTION_PRESETS, CAPTION_PRESET_NOTES, FONTS, FORMATS, TEXT_PRESETS, addClip, captionLines, duplicateClips, findClip, formatOf, pictureRect, projectDuration, rewriteWords, setFormat, updateClip } from '../shared/model.js';
 
 // ---------- preview ----------
 
@@ -36,6 +36,18 @@ function Preview() {
     const found = findClip(getState().project, id);
     if (!found) return;
     const o = { x: found.clip.x ?? 0.5, y: found.clip.y ?? 0.5 };
+    // A ring sits on a picture: it moves in that picture's own fractions (its drawn size on the canvas).
+    let kx = 1;
+    let ky = 1;
+    if (found.clip.type === 'ring' && found.clip.target) {
+      const host = findClip(getState().project, found.clip.target)?.clip;
+      const asset = host?.assetId ? project.assets[host.assetId] : undefined;
+      if (host && asset) {
+        const r = pictureRect(asset, host.fit, project.width, project.height);
+        kx = (project.width / r.w) / (host.scale || 1);
+        ky = (project.height / r.h) / (host.scale || 1);
+      }
+    }
     const x0 = e.clientX;
     const y0 = e.clientY;
     let moved = false;
@@ -47,9 +59,9 @@ function Preview() {
         moved = true;
         pushHistory();
       }
-      let x = o.x + dx;
-      let y = o.y + dy;
-      if (!ev.altKey) {
+      let x = o.x + dx * kx * (found.clip.type === 'ring' && found.clip.target && findClip(getState().project, found.clip.target)?.clip.flip ? -1 : 1);
+      let y = o.y + dy * ky;
+      if (!ev.altKey && found.clip.type !== 'ring') {
         if (Math.abs(x - 0.5) < 0.012) x = 0.5;
         if (Math.abs(y - 0.5) < 0.012) y = 0.5;
       }
@@ -411,6 +423,8 @@ function HistoryPanel({ project }: { project: Project }) {
 
 // ---------- inspector ----------
 
+const ANIM_LABELS: Record<string, string> = { none: 'None', fade: 'Fade', pop: 'Pop', chip: 'Label (rises and grows)', rise: 'Headline (rises)', 'slide-up': 'Slide up', typewriter: 'Typewriter' };
+
 function Inspector({ project }: { project: Project }) {
   const t = useT();
   const selection = useStore((s) => s.selection);
@@ -471,6 +485,21 @@ function Inspector({ project }: { project: Project }) {
         <Field label={t('Rotation')}><Slider value={c.rotation || 0} min={-180} max={180} step={1} onChange={(v) => set({ rotation: v })} /></Field>
         <Field label={t('Opacity')}><Slider value={c.opacity ?? 1} onChange={(v) => set({ opacity: v })} /></Field>
       </>}
+      {c.type === 'ring' && <>
+        <h4>{t('Ring')}</h4>
+        <p className="hint">{t('Drag the ring on the picture to move it.')}</p>
+        <Field label={t('Width')}><Slider value={c.rx ?? 0.08} min={0.01} max={0.5} step={0.005} onChange={(v) => set({ rx: v })} /></Field>
+        <Field label={t('Height')}><Slider value={c.ry ?? c.rx ?? 0.08} min={0.01} max={0.5} step={0.005} onChange={(v) => set({ ry: v })} /></Field>
+        <Field label={t('Colour')}><Color value={c.color || '#ffcf4a'} onChange={(v) => set({ color: v })} /></Field>
+        <Field label={t('Line')}><Slider value={c.strokeWidth ?? 8} min={2} max={24} step={1} onChange={(v) => set({ strokeWidth: v })} /></Field>
+        <label className="check"><input type="checkbox" checked={!!c.dashed} onChange={(e) => set({ dashed: e.target.checked })} /> {t('Dashed')}</label>
+      </>}
+      {c.type === 'image' && <>
+        <h4>{t('Picture')}</h4>
+        <Field label={t('Swim')}><Slider value={c.swim || 0} min={0} max={1.5} step={0.05} onChange={(v) => set({ swim: v })} /></Field>
+        <label className="check"><input type="checkbox" checked={!!c.flip} onChange={(e) => set({ flip: e.target.checked })} /> {t('Mirror')}</label>
+        <label className="check"><input type="checkbox" checked={!!c.shadow} onChange={(e) => set({ shadow: e.target.checked })} /> {t('Shadow')}</label>
+      </>}
       {(c.type === 'video' || c.type === 'image') && <>
         <Field label={t('Fit')}><select value={c.fit || 'cover'} onChange={(e) => set({ fit: e.target.value })}><option value="cover">{t('Fill (crop)')}</option><option value="contain">{t('Whole picture')}</option></select></Field>
         <Field label={t('Corners')}><Num value={c.radius || 0} min={0} step={4} onChange={(v) => set({ radius: v })} /></Field>
@@ -488,9 +517,10 @@ function Inspector({ project }: { project: Project }) {
         <Field label={t('Outline')}><Color value={s.stroke || ''} allowNone onChange={(v) => style({ stroke: v, strokeWidth: v ? s.strokeWidth || 8 : 0 })} /></Field>
         <Field label={t('Box')}><Color value={s.background || ''} allowNone onChange={(v) => style({ background: v })} /></Field>
         <Field label={t('Align')}><select value={s.align || 'center'} onChange={(e) => style({ align: e.target.value })}><option>left</option><option>center</option><option>right</option></select></Field>
-        <Field label={t('Animation')}><select value={c.anim || 'fade'} onChange={(e) => set({ anim: e.target.value })}>{['none', 'fade', 'pop', 'slide-up', 'typewriter'].map((a) => <option key={a}>{a}</option>)}</select></Field>
+        <Field label={t('Animation')}><select value={c.anim || 'fade'} onChange={(e) => set({ anim: e.target.value })}>{['none', 'fade', 'pop', 'chip', 'rise', 'slide-up', 'typewriter'].map((a) => <option key={a} value={a}>{t(ANIM_LABELS[a] || a)}</option>)}</select></Field>
         <label className="check"><input type="checkbox" checked={!!s.shadow} onChange={(e) => style({ shadow: e.target.checked })} /> {t('Shadow')}</label>
         <label className="check"><input type="checkbox" checked={!!s.uppercase} onChange={(e) => style({ uppercase: e.target.checked })} /> {t('Capitals')}</label>
+        <label className="check"><input type="checkbox" checked={!!s.italic} onChange={(e) => style({ italic: e.target.checked })} /> {t('Italic')}</label>
       </>}
       {c.type === 'graphic' && <>
         <h4>HTML</h4>

@@ -7,10 +7,62 @@ const SEA_HTML = `<style>html,body{margin:0;height:100%;overflow:hidden}.bg{posi
 
 const DARK_HTML = `<style>html,body{margin:0;height:100%;overflow:hidden}.bg{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 30%,#2b3445 0%,#151a23 60%,#0b0e13 100%)}.glow{position:absolute;left:50%;top:40%;width:80vmin;height:80vmin;margin:-40vmin;border-radius:50%;background:radial-gradient(circle,rgba(125,211,252,.18),rgba(125,211,252,0) 70%);animation:pulse 6s ease-in-out infinite alternate both}@keyframes pulse{from{transform:scale(.9);opacity:.6}to{transform:scale(1.1);opacity:1}}</style><div class="bg"></div><div class="glow"></div>`;
 
+// The "ocean" look: a drawn underwater scene whose colour sets the mood. The back layer (water, light rays, specks)
+// sits under the pictures; the front layer (bubbles, darker edges) over them. Time comes from window.onFrame.
+export const OCEAN_MOODS = {
+  shallow: ['#47c1d6', '#137aa0', '#06395a'],
+  deep: ['#14678e', '#073b5e', '#021626'],
+  warm: ['#7fd0c4', '#1f8a9b', '#0b4560'],
+  danger: ['#3b4f63', '#2a1f33', '#14070f'],
+  barren: ['#8aa3a8', '#4f6670', '#232f36'],
+};
+const OCEAN_LIB = `var W=innerWidth,H=innerHeight,u=Math.min(W,H)/1080,o=document.getElementById('o'),s=11;function rnd(){s=(s*9301+49297)%233280;return s/233280}var NS='http://www.w3.org/2000/svg';function svg(b){var e=document.createElementNS(NS,'svg');e.setAttribute('width',W);e.setAttribute('height',H);e.style.cssText='position:absolute;left:0;top:0'+(b?';mix-blend-mode:screen':'');o.appendChild(e);return e}function el(p,n,a){var e=document.createElementNS(NS,n);for(var k in a)e.setAttribute(k,a[k]);p.appendChild(e);return e}`;
+export const oceanBackHtml = (mood = 'shallow') => {
+  const c = OCEAN_MOODS[mood] || OCEAN_MOODS.shallow;
+  return `<style>html,body{margin:0;height:100%;overflow:hidden}</style><div id="o" style="position:absolute;inset:0;background:linear-gradient(180deg,${c[0]} 0%,${c[1]} 45%,${c[2]} 100%)"></div><script>${OCEAN_LIB}var rs=svg(1),g=el(el(rs,'defs',{}),'linearGradient',{id:'ray',x1:0,y1:0,x2:0,y2:1});el(g,'stop',{offset:0,'stop-color':'#fff','stop-opacity':.35});el(g,'stop',{offset:1,'stop-color':'#fff','stop-opacity':0});var rays=[],dots=[],i;for(i=0;i<7;i++)rays.push({x:rnd()*W,w:(60+rnd()*160)*u,sp:.004+rnd()*.006,ph:rnd()*6.283,e:el(rs,'polygon',{fill:'url(#ray)'})});var ps=svg();for(i=0;i<70;i++)dots.push({x:rnd()*W,y:rnd()*H,vx:(rnd()-.5)*.3*u,vy:(-.05-rnd()*.25)*u,e:el(ps,'circle',{r:(1+rnd()*2.5)*u,fill:'#fff',opacity:.25})});window.onFrame=function(t){var f=t*30;rays.forEach(function(r){var w=Math.sin(f*r.sp+r.ph),x=r.x+w*60*u;r.e.setAttribute('points',x+',0 '+(x+r.w)+',0 '+(x+r.w*.4+260*u+w*80*u)+','+H+' '+(x-120*u+w*80*u)+','+H);r.e.setAttribute('opacity',.35+.25*Math.sin(f*r.sp*2+r.ph))});dots.forEach(function(d){d.e.setAttribute('cx',((d.x+d.vx*f)%W+W)%W);d.e.setAttribute('cy',((d.y+d.vy*f)%H+H)%H)})};window.onFrame(0);</script>`;
+};
+export const OCEAN_FRONT_HTML = `<style>html,body{margin:0;height:100%;overflow:hidden}</style><div id="o" style="position:absolute;inset:0"></div><script>${OCEAN_LIB}var bs=svg(),bub=[],i;for(i=0;i<14;i++)bub.push({x:rnd()*W,r:(3+rnd()*9)*u,sp:(1.2+rnd()*2)*u,off:rnd()*H*2,e:el(bs,'circle',{fill:'rgba(255,255,255,.12)',stroke:'rgba(255,255,255,.55)','stroke-width':1.5*u})});var v=document.createElement('div');v.style.cssText='position:absolute;inset:0;background:radial-gradient(ellipse at 50% 40%,transparent 55%,rgba(0,10,20,.45) 100%)';o.appendChild(v);window.onFrame=function(t){var f=t*30;bub.forEach(function(b,i){var d=(b.off+f*b.sp)%(H*2);b.e.setAttribute('cy',H+40*u-d);b.e.setAttribute('cx',b.x+Math.sin((f+i*20)/18)*10*u);b.e.setAttribute('r',b.r)})};window.onFrame(0);</script>`;
+export const dimHtml = (alpha) => `<div style="position:absolute;inset:0;background:rgba(2,30,50,${alpha})"></div>`;
+
+const SANS = 'Commissioner Variable';
+const SERIF = 'Literata Variable';
+const INK = '#06243a';
+const ACCENT = '#ffcf4a';
+const chip = (size, background, color = '#ffffff') => ({ fontFamily: SANS, fontWeight: 600, fontSize: size, lineHeight: 1.15, color, background, padding: size * 0.6, radius: size * 0.5, boxShadow: '0 10px 30px rgba(0,0,0,0.25)', nowrap: true, valign: 'top' });
+
 const subtitleStyle = { fontFamily: 'Manrope Variable', fontSize: 44, fontWeight: 700, color: '#ffffff', background: 'rgba(8,32,54,0.86)', padding: 18, radius: 10, maxWidth: 0.84, lineHeight: 1.25, shadow: false };
 const pill = { fontFamily: 'Manrope Variable', fontSize: 44, fontWeight: 800, padding: 16, radius: 14 };
 
 export const BUILTIN_LOOKS = {
+  ocean: {
+    description: 'Drawn underwater scene with moods (shallow, deep, warm, danger, barren): light rays, specks, bubbles. Cut-out photos swim gently; rounded labels pop in on the spoken word; serif headlines rise; rings mark spots on the photo. Made for nature and fish stories (make_story).',
+    fonts: { sans: SANS, serif: SERIF },
+    colors: { ink: INK, accent: ACCENT, danger: '#ff4d3d', card: 'rgba(4,28,46,0.8)', blue: '#2d7fc1', pink: '#c94f80', leaf: '#5fbf6a' },
+    background: { html: oceanBackHtml('shallow') },
+    brand: { text: '', icon: '', style: { fontFamily: SANS, fontWeight: 600, fontSize: 32, color: '#ffffff', textShadow: '0 2px 10px rgba(0,0,0,0.5)', anchor: 'left' } },
+    photo: { fit: 'contain', zoom: 0.04 },
+    subtitles: { style: { fontFamily: SANS, fontWeight: 600, fontSize: 54, lineHeight: 1.3, color: '#ffffff', background: 'rgba(0,12,22,0.62)', padding: 28, radius: 14, maxWidth: 0.87, balance: true, valign: 'bottom', shadow: false } },
+    title: { style: { fontFamily: SERIF, fontWeight: 700, fontSize: 88, lineHeight: 1.05, color: '#ffffff', shadow: 'soft', maxWidth: 0.9, valign: 'top' } },
+    name: { style: { fontFamily: SERIF, fontWeight: 700, fontSize: 124, lineHeight: 1.05, color: '#ffffff', shadow: 'soft', valign: 'top' }, latin: { fontFamily: SERIF, fontWeight: 400, italic: true, fontSize: 44, color: '#ffffff', shadow: false, valign: 'top' } },
+    labels: { yellow: chip(48, ACCENT, INK), dark: chip(48, 'rgba(4,28,46,0.8)'), red: chip(48, '#ff4d3d'), white: chip(48, '#ffffff', INK) },
+    chip: chip(48, 'rgba(4,28,46,0.8)'),
+    endCard: {
+      title: { fontFamily: SERIF, fontWeight: 700, fontSize: 87, lineHeight: 1.1, color: '#ffffff', textShadow: '0 4px 24px rgba(0,0,0,0.5)', maxWidth: 0.87, balance: true, valign: 'top' },
+      pill: { fontFamily: SANS, fontWeight: 600, fontSize: 42, lineHeight: 1.15, color: INK, background: ACCENT, padding: 32, radius: 60, nowrap: true, valign: 'top' },
+      url: { fontFamily: SANS, fontWeight: 600, fontSize: 46, color: '#ffffff', textShadow: '0 2px 16px rgba(0,0,0,0.6)', valign: 'top' },
+    },
+    // Positions in pixels of a 1080×1920 (portrait) or 1920×1080 (landscape) frame.
+    story: {
+      portrait: { headline: 290, chips: 330, chipRow: 105, fish: { y: 820, width: 960 }, reveal: { fish: 860, name: 290, alt: 480, latin: 1180 }, subtitles: 1450, safeBottom: 400, brand: { x: 60, y: 150, icon: 76, size: 32 }, full: { top: 300, card: 960 }, cta: { top: 330, scale: 0.95 } },
+      landscape: { headline: 120, chips: 150, chipRow: 95, fish: { y: 600, width: 1100 }, reveal: { fish: 600, name: 110, alt: 290, latin: 930 }, subtitles: 1016, safeBottom: 0, brand: { x: 48, y: 40, icon: 64, size: 26, right: true }, full: { top: 90, card: 1000 }, cta: { top: 120, scale: 0.85 } },
+    },
+    layout: {
+      portrait: { brand: [0.139, 0.098], photo: { y: 0.427, scale: 0.889 }, title: 0.151, labels: 0.172, labelRow: 0.055, name: 0.151, subtitles: 0.755, endCard: [0.313, 0.426, 0.476] },
+      landscape: { brand: [0.12, 0.067], photo: { y: 0.556, scale: 0.68 }, title: 0.111, labels: 0.139, labelRow: 0.088, name: 0.102, subtitles: 0.94, endCard: [0.3, 0.5, 0.6] },
+    },
+    ambience: { volume: 0.16 },
+    loudness: -14,
+  },
   sea: {
     description: 'Underwater: blue depth with light rays, swaying seagrass and bubbles. Cut-out photos (transparent PNG) float in the middle. Made for nature and fish videos.',
     background: { html: SEA_HTML },

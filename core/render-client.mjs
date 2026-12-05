@@ -131,6 +131,18 @@ export async function waitJob(id, done, seconds) {
   return readStatus(id);
 }
 
+/** The boxes of everything visible at the given times: { width, height, samples: [{ t, items }] }. */
+export async function layoutAt(projectId, times) {
+  const output = path.join(cacheDir('frames'), `${Date.now()}-layout.json`);
+  const { id, done } = startJob({ type: 'layout', projectId, times, output });
+  const st = await done;
+  if (st.state !== 'done') throw new Error(st.error || 'Measuring the layout failed.');
+  const data = JSON.parse(fs.readFileSync(output, 'utf8'));
+  fs.rmSync(output, { force: true });
+  fs.rmSync(path.join(cacheDir('jobs'), id + '.json'), { force: true });
+  return data;
+}
+
 /** Renders still frames of the edited timeline and returns them as JPEG buffers. */
 export async function renderFrames(projectId, times, { maxSize = 720 } = {}) {
   const dir = cacheDir('frames');

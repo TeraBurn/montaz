@@ -1,4 +1,4 @@
-export type ClipType = 'video' | 'image' | 'audio' | 'text' | 'graphic';
+export type ClipType = 'video' | 'image' | 'audio' | 'text' | 'graphic' | 'ring';
 
 export interface TextStyle {
   fontFamily?: string;
@@ -7,7 +7,20 @@ export interface TextStyle {
   color?: string;
   stroke?: string;
   strokeWidth?: number;
-  shadow?: boolean;
+  /** true: a dark shadow · 'soft': a wide soft glow under headlines. */
+  shadow?: boolean | 'soft';
+  /** CSS text-shadow / box-shadow, in pixels of a 1080-wide frame. */
+  textShadow?: string;
+  boxShadow?: string;
+  italic?: boolean;
+  /** Keep on one line (labels). */
+  nowrap?: boolean;
+  /** Even line lengths when the text wraps. */
+  balance?: boolean;
+  /** Which edge of the text sits at y: the middle (default), its top or its bottom. */
+  valign?: 'middle' | 'top' | 'bottom';
+  /** Which edge of the text sits at x: the middle (default), its left or its right. */
+  anchor?: 'center' | 'left' | 'right';
   background?: string;
   padding?: number;
   radius?: number;
@@ -43,6 +56,18 @@ export interface Clip {
   style?: TextStyle;
   anim?: string;
   html?: string;
+  /** Pictures: gentle swimming (1 = normal), mirrored, soft drop shadow. */
+  swim?: number;
+  seed?: string;
+  flip?: boolean;
+  shadow?: boolean;
+  /** Rings: the picture clip they sit on; x, y, rx, ry are then fractions of that picture. */
+  target?: string;
+  rx?: number;
+  ry?: number;
+  color?: string;
+  strokeWidth?: number;
+  dashed?: boolean;
 }
 
 export interface Track {
@@ -105,6 +130,10 @@ export interface Project {
   assets: Record<string, Asset>;
   tracks: Track[];
   captions: Captions;
+  /** Spoken words with their times, when there is no transcript (e.g. from subtitles or an imported story). */
+  words?: { w: string; t: number }[];
+  /** Loudness the export brings the sound to, in LUFS (e.g. -14 for YouTube). */
+  loudness?: number;
 }
 
 export interface ProjectInfo {

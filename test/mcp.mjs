@@ -109,5 +109,54 @@ const gf = await call('render_frames', { project: 'Γύλος – Short', times:
 gf.imgs.forEach((im, i) => fs.writeFileSync(path.join(process.env.MONTAZ_TEST_OUT || tmp, `mcp-narrated-${i}.jpg`), Buffer.from(im.data, 'base64')));
 await call('make_narrated_video', { look: 'nope', name: 'x', narration: voiceFile, photos: [voiceFile], __expectError: true }).catch(() => {});
 
+// A story narrated elsewhere (a small stand-in for the fish-videos project): scenes as data, labels and rings on words.
+const fv = path.join(tmp, 'fish-videos');
+const fpub = path.join(fv, 'video', 'public');
+for (const d of [path.join(fv, 'video', 'src', 'fish', 'rainbow-wrasse'), path.join(fpub, 'fish', 'rainbow-wrasse', 'short'), path.join(fpub, 'fish', 'rainbow-wrasse', 'photos'), path.join(fpub, 'brand'), path.join(fpub, 'audio'), path.join(fv, 'fish', 'rainbow-wrasse')]) fs.mkdirSync(d, { recursive: true });
+const lineTexts = ['Ο γύλος αλλάζει φύλο.', 'Έχει μια μαύρη κηλίδα και μια πορτοκαλί λωρίδα.', 'Τον λένε γύλο, ή αλλιώς ιουλίδα.', 'Μάθε κι άλλα.'];
+for (let i = 0; i < 4; i++) await run(['-y', '-f', 'lavfi', '-i', `sine=frequency=${300 + i * 60}:duration=1.6`, path.join(fpub, 'fish', 'rainbow-wrasse', 'short', `s0${i + 1}-l01.wav`)]);
+await run(['-y', '-f', 'lavfi', '-i', 'color=c=orange:size=200x120,format=rgba,pad=1200:800:500:340:color=black@0', '-frames:v', '1', path.join(fpub, 'fish', 'rainbow-wrasse', 'photos', 'gilos.png')]);
+await run(['-y', '-f', 'lavfi', '-i', 'color=c=teal:size=256x256', '-frames:v', '1', path.join(fpub, 'brand', 'app_icon_source.png')]);
+await run(['-y', '-f', 'lavfi', '-i', 'color=c=navy:size=540x960', '-frames:v', '1', path.join(fpub, 'brand', 'fish_bg.webp')]);
+await run(['-y', '-f', 'lavfi', '-i', 'anoisesrc=d=3:a=0.02', '-c:a', 'libmp3lame', path.join(fpub, 'audio', 'underwater-ambience.mp3')]);
+fs.writeFileSync(path.join(fv, 'fish', 'rainbow-wrasse', 'data.json'), JSON.stringify({ name: { el: 'Γύλος', en: 'Rainbow wrasse' }, scientific_name: 'Coris julis' }));
+const W = (w, f) => ({ w, f });
+const tl = {
+  fish: 'rainbow-wrasse', video: 'short', fps: 30, durationInFrames: 270,
+  scenes: [
+    { id: 'hook', from: 0, durationInFrames: 60, lines: [{ text: lineTexts[0], src: 'fish/rainbow-wrasse/short/s01-l01.wav', from: 6, durationInFrames: 45, words: [W('ο', 0), W('γυλος', 6), W('αλλαζει', 20), W('φυλο', 34)] }] },
+    { id: 'marks', from: 60, durationInFrames: 90, lines: [{ text: lineTexts[1], src: 'fish/rainbow-wrasse/short/s02-l01.wav', from: 6, durationInFrames: 75, words: [W('εχει', 0), W('μια', 8), W('μαυρη', 14), W('κηλιδα', 24), W('και', 40), W('μια', 46), W('πορτοκαλι', 52), W('λωριδα', 66)] }] },
+    { id: 'reveal', from: 150, durationInFrames: 60, lines: [{ text: lineTexts[2], src: 'fish/rainbow-wrasse/short/s03-l01.wav', from: 6, durationInFrames: 48 }] },
+    { id: 'cta', from: 210, durationInFrames: 60, lines: [{ text: lineTexts[3], src: 'fish/rainbow-wrasse/short/s04-l01.wav', from: 6, durationInFrames: 40 }] },
+  ],
+  cues: lineTexts.map((text, i) => ({ text, from: [6, 66, 156, 216][i], to: [51, 141, 204, 256][i] })),
+};
+fs.writeFileSync(path.join(fv, 'video', 'src', 'fish', 'rainbow-wrasse', 'short.timeline.json'), JSON.stringify(tl));
+await call('save_look', { name: 'Ωκεανός', base: 'ocean', brand: 'Τα Ψάρια', endCard: { title: 'Τα Ψάρια', pill: 'Δωρεάν', url: 'example.org' } });
+const story = await call('make_story', {
+  name: 'Ιστορία γύλου', look: 'Ωκεανός',
+  fishVideos: { root: fv, fish: 'rainbow-wrasse', video: 'short' },
+  scenes: [
+    { id: 'hook', headline: { text: 'Αλλάζει φύλο!' } },
+    { id: 'marks', mood: 'warm', chips: [{ text: 'μαύρη κηλίδα', at: 'κηλιδα', until: 'πορτοκαλι' }, { text: 'πορτοκαλί λωρίδα', at: 'πορτοκαλι', color: 'accent' }], rings: [{ x: 600, y: 400, r: 120, at: 'μαυρη' }] },
+  ],
+});
+if (!/Built "Ιστορία γύλου".*1080x1920, 9s/.test(story.txt) || !/marks 2–5s fish: 1 photo, 2 labels, 1 ring/.test(story.txt) || !/reveal .*name/.test(story.txt) || /Notes:/.test(story.txt)) throw new Error('make_story result unexpected');
+const sp = await call('get_project', { project: 'Ιστορία γύλου' });
+for (const want of ['Αλλάζει φύλο!', 'μαύρη κηλίδα', 'ή αλλιώς ιουλίδα', 'Coris julis', 'Τα Ψάρια', 'example.org', '| ring']) if (!sp.txt.includes(want)) throw new Error(`story lacks "${want}"`);
+const lay = await call('check_layout', { project: 'Ιστορία γύλου' });
+if (!/Checked \d+ moments/.test(lay.txt) || /overlap|covers/.test(lay.txt)) throw new Error('check_layout found labels on top of each other or on the fish');
+const sheet = await call('render_frames', { project: 'Ιστορία γύλου', times: [1, 3.5, 5.5, 8], sheet: true });
+if (sheet.imgs.length !== 1) throw new Error('render_frames sheet should give one picture');
+fs.writeFileSync(path.join(process.env.MONTAZ_TEST_OUT || tmp, 'mcp-story-sheet.jpg'), Buffer.from(sheet.imgs[0].data, 'base64'));
+const onWord = await call('add_clips', { project: 'Ιστορία γύλου', clips: [{ type: 'text', text: 'λωρίδα', word: 'λωριδα', duration: 1, track: 'V6' }] });
+if (!/ 4\.4→/.test(onWord.txt)) throw new Error('add_clips with a word did not start on the word (4.4s)');
+// Without the fish-videos project: a narration and its subtitles, scenes started by a spoken word.
+const plain = await call('make_story', {
+  name: 'Απλή ιστορία', look: 'Ωκεανός', narration: voiceFile, subtitles: path.join(typed, 'Γύλος – Short υπότιτλοι.srt'), photos: [0, 1].map((i) => path.join(typed, `gylos-${i}.png`)),
+  scenes: [{ start: 0, headline: { text: 'Γεια!' } }, { at: 'ειναι', chips: [{ text: 'πολύχρωμος', at: 'πολυχρωμος' }] }],
+});
+if (!/Built "Απλή ιστορία"/.test(plain.txt) || !/1 label/.test(plain.txt)) throw new Error('make_story from a narration failed');
+
 await client.close();
 console.log('\nMCP test finished.');

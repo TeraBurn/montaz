@@ -1,0 +1,288 @@
+// Stories: a narrated video told in scenes, the way the fish videos are made — a drawn underwater scene whose
+// mood can change, cut-out photos that swim, labels that pop in on the moment a word is spoken, rings drawn
+// around a spot of the photo, the subject's name with its other names, a "full video" card and the app card.
+//
+// It needs no code per video: Claude (or a person) describes the scenes as data, and everything becomes ordinary
+// clips on ordinary tracks — move a label with the mouse, drag a ring, change a word, retime anything.
+// Positions are in pixels of a 1080×1920 frame (portrait) or 1920×1080 (landscape); ring spots in pixels of the photo.
+import { addClip, ensureTrack, pictureRect, wordTime } from './model.js';
+import { importSubtitles } from './subtitles.js';
+import { dimHtml, OCEAN_FRONT_HTML, oceanBackHtml } from './looks.js';
+
+const r3 = (n) => Math.round(n * 1000) / 1000;
+const FADE = 0.5; // scenes cross-fade over 15 frames
+const OUT = 0.6; // a label or ring that leaves before its scene ends fades out over 18 frames
+
+export const STORY_TRACKS = [
+  ['V1', 'Background'],
+  ['V2', 'Pictures'],
+  ['V3', 'Rings'],
+  ['V4', 'Water'],
+  ['V5', 'Titles'],
+  ['V6', 'Labels'],
+  ['V7', 'Brand'],
+];
+
+const luminance = (hex) => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+  if (!m) return 0;
+  const n = parseInt(m[1], 16);
+  return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+};
+
+/**
+ * opts:
+ *   look        full look (resolveLook), with .story positions
+ *   duration    seconds
+ *   words       [{ w, t }] spoken words (normalized) with timeline times, to place things on a word
+ *   cues        [{ start, end, text }] subtitles (shown when `subtitles` is true)
+ *   subtitles   burn the subtitles in (default: portrait yes, landscape no)
+ *   audio       [{ assetId, start, volume? }] narration clips
+ *   ambience    { assetId, duration } a quiet loop under the voice (look.ambience.volume)
+ *   brand       { icon?: assetId, text? }   backdrop: assetId (full-frame photo for the end cards)
+ *   assets      the project's assets (sizes of photos)
+ *   scenes      [{ start, end, kind?: fish|reveal|full|cta, mood?, fish?: [{ assetId, x?, y?, width?, flip?, swim?, rotate? }],
+ *                 headline?: { text, at?, until?, size?, y? }, chips?: [{ text, at?, until?, color?, x?, y?, row?, size? }],
+ *                 rings?: [{ x, y, r?, rx?, ry?, at?, until?, on?, dashed?, color?, rotate? }],
+ *                 name?, alt?, altAt?, latin?, thumbnail?: assetId, title?, channel?, pill?, url? }]
+ *               (at / until: seconds, or a word that is spoken in the scene)
+ */
+export function buildStory(p, opts) {
+  const look = opts.look;
+  const W = p.width;
+  const H = p.height;
+  const portrait = H >= W;
+  const S = look.story[portrait ? 'portrait' : 'landscape'];
+  const refW = portrait ? 1080 : 1920;
+  const refH = portrait ? 1920 : 1080;
+  const fx = (v) => (v > 1.5 ? v / refW : v);
+  const fy = (v) => (v > 1.5 ? v / refH : v);
+  const colors = look.colors || {};
+  const duration = r3(opts.duration);
+  const words = opts.words || [];
+  const warnings = [];
+  let count = 0;
+  const add = (clip, track) => (count++, addClip(p, clip, track));
+
+  p.tracks = p.tracks.filter((t) => t.kind === 'audio').map((t) => ({ ...t, clips: [] }));
+  for (const [id, name] of STORY_TRACKS) ensureTrack(p, id, 'visual').name = name;
+  if (look.loudness) p.loudness = look.loudness;
+
+  const scenes = opts.scenes.map((s, i, a) => ({ ...s, i, kind: s.kind || 'fish', end: r3(s.end ?? a[i + 1]?.start ?? duration) }));
+  const last = scenes.length - 1;
+  // A scene's pieces run into the next scene by the cross-fade, then fade out under it.
+  const span = (s) => ({ start: s.start, end: s.i === last ? duration : Math.min(duration, s.end + FADE), fadeIn: s.i === 0 ? 0 : FADE, fadeOut: s.i === last ? 0 : FADE });
+
+  /** A time inside a scene: seconds, or the moment a word is said (searched from the scene's start). */
+  const timeOf = (s, v, fallback, what, from = s.start - 0.3) => {
+    if (v == null || v === '') return fallback;
+    if (typeof v === 'number') return v;
+    const t = wordTime(words, v, from);
+    if (t == null || t > s.end + 0.5) {
+      warnings.push(`"${v}" (${what}) is not said in scene ${s.i + 1}; placed at ${r3(fallback)}s.`);
+      return fallback;
+    }
+    return t;
+  };
+  /** Start/end/fades of something that appears at `at` and stays until `until` or the end of its scene. */
+  // Words are looked for in reading order: a label's word after the previous label's, its "until" after its start.
+  let cursor = 0;
+  const life = (s, at, until, what) => {
+    const sp = span(s);
+    const start = r3(Math.max(sp.start, timeOf(s, at, s.start + 0.2, what, Math.max(s.start - 0.3, cursor))));
+    if (typeof at === 'string') cursor = start;
+    if (until != null) {
+      const u = timeOf(s, until, null, what + ' (until)', start + 0.05);
+      // Gone by the word, so the next label (often shown on that word) never sits on top of it.
+      if (u != null && u > start) return { start, duration: r3(Math.max(0.3, u - start)), fadeOut: Math.min(OUT, r3((u - start) / 2)) };
+    }
+    // Texts and rings leave with their own scene; only backgrounds and photos run into the next one.
+    const end = s.i === last ? sp.end : Math.max(start + 0.3, s.end);
+    return { start, duration: r3(end - start), fadeOut: s.i === last ? 0 : Math.min(OUT, r3((end - start) / 2)) };
+  };
+  const chipStyle = (c, size) => {
+    const named = { card: [colors.card, '#ffffff'], accent: [colors.accent, colors.ink], yellow: [colors.accent, colors.ink], danger: [colors.danger, '#ffffff'], red: [colors.danger, '#ffffff'], white: ['#ffffff', colors.ink] };
+    const [bg, fg] = named[c || 'card'] || [colors[c] || c, luminance(colors[c] || c) > 0.6 ? colors.ink : '#ffffff'];
+    return { ...look.chip, fontSize: size, padding: size * 0.6, radius: size * 0.5, background: bg, color: fg };
+  };
+
+  // Background: one drawn ocean per run of scenes with the same mood; the water's front layer over the pictures.
+  const oceanScenes = scenes.filter((s) => s.kind === 'fish' || s.kind === 'reveal');
+  for (let i = 0; i < oceanScenes.length; ) {
+    const mood = oceanScenes[i].mood || 'shallow';
+    let j = i;
+    while (j + 1 < oceanScenes.length && (oceanScenes[j + 1].mood || 'shallow') === mood && oceanScenes[j + 1].i === oceanScenes[j].i + 1) j++;
+    const a = span(oceanScenes[i]);
+    const b = span(oceanScenes[j]);
+    add({ type: 'graphic', html: oceanBackHtml(mood), start: a.start, duration: r3(b.end - a.start), fadeIn: a.fadeIn, name: `Ocean (${mood})` }, 'V1');
+    add({ type: 'graphic', html: OCEAN_FRONT_HTML, start: a.start, duration: r3(b.end - a.start), fadeIn: a.fadeIn, fadeOut: b.fadeOut, name: 'Bubbles' }, 'V4');
+    i = j + 1;
+  }
+
+  // Narration and the quiet sea under it
+  for (const a of opts.audio || []) add({ assetId: a.assetId, start: a.start, volume: a.volume ?? 1, name: a.name }, 'A1');
+  if (opts.ambience?.assetId && opts.ambience.duration > 1) {
+    for (let t = 0; t < duration; t += opts.ambience.duration) add({ assetId: opts.ambience.assetId, start: r3(t), duration: r3(Math.min(opts.ambience.duration, duration - t)), volume: look.ambience?.volume ?? 0.16, name: 'Sea' }, 'A2');
+  }
+
+  const placeFish = (s, f, defaults) => {
+    const asset = opts.assets[f.assetId];
+    const rect = pictureRect(asset, 'contain', W, H);
+    const width = (f.width ?? defaults.width) * (W / refW);
+    const sp = span(s);
+    return add(
+      {
+        assetId: f.assetId,
+        start: sp.start,
+        duration: r3(sp.end - sp.start),
+        fit: 'contain',
+        x: r3(fx(f.x ?? refW / 2)),
+        y: r3(fy(f.y ?? defaults.y)),
+        scale: r3(width / rect.w),
+        swim: f.swim ?? 0.4,
+        flip: !!f.flip,
+        rotation: f.rotate || 0,
+        shadow: true,
+        fadeIn: sp.fadeIn,
+        fadeOut: sp.fadeOut,
+        opacity: f.opacity ?? 1,
+      },
+      'V2',
+    );
+  };
+
+  const sceneReport = [];
+  for (const s of scenes) {
+    const sp = span(s);
+    const made = [];
+    cursor = s.start - 0.3;
+    if (s.kind === 'full' || s.kind === 'cta') {
+      // End cards on the brand photo
+      if (opts.backdrop) {
+        add({ assetId: opts.backdrop, start: sp.start, duration: r3(sp.end - sp.start), fit: 'cover', fadeIn: sp.fadeIn, fadeOut: sp.fadeOut, motion: { from: { scale: 1.05 }, to: { scale: r3(1.05 + 0.012 * (sp.end - sp.start)) }, ease: 'linear' }, name: 'Backdrop' }, 'V1');
+        add({ type: 'graphic', html: dimHtml(s.kind === 'full' ? 0.45 : 0.3), start: sp.start, duration: r3(sp.end - sp.start), fadeIn: sp.fadeIn, fadeOut: sp.fadeOut, name: 'Darker' }, 'V1');
+      } else add({ type: 'graphic', html: oceanBackHtml('deep'), start: sp.start, duration: r3(sp.end - sp.start), fadeIn: sp.fadeIn, fadeOut: sp.fadeOut, name: 'Ocean (deep)' }, 'V1');
+    }
+    const t0 = timeOf(s, s.lineAt, s.start, 'scene');
+    if (s.kind === 'full') {
+      const F = S.full;
+      const texts = { title: 'Watch the full video', channel: 'on our YouTube channel', pill: opts.brand?.text || '', ...(look.fullVideo || {}), ...s };
+      const cardW = F.card * (W / refW);
+      const head = { ...look.title.style, fontSize: 92 };
+      add({ type: 'text', text: texts.title, start: r3(Math.max(sp.start, t0 - 0.13)), duration: r3(sp.end - Math.max(sp.start, t0 - 0.13)), x: 0.5, y: r3(fy(F.top)), anim: 'rise', style: head, fadeOut: sp.fadeOut, name: 'Full video: title' }, 'V5');
+      const cardTop = F.top + 97 + 44;
+      const cardH = (F.card * 9) / 16;
+      const cy = cardTop + cardH / 2;
+      if (s.thumbnail) {
+        const asset = opts.assets[s.thumbnail];
+        const rect = pictureRect(asset, 'contain', W, H);
+        add({ assetId: s.thumbnail, start: r3(t0 + 0.2), duration: r3(sp.end - t0 - 0.2), fit: 'contain', x: 0.5, y: r3(fy(cy)), scale: r3(cardW / rect.w), radius: 28, fadeIn: 0.8, fadeOut: sp.fadeOut, name: 'Full video: picture' }, 'V2');
+      }
+      // The player frame: border, red progress bar and play button (a graphic, sized in vw/vh like the frame)
+      const L = ((refW - F.card) / 2 / refW) * 100;
+      const T = (cardTop / refH) * 100;
+      const Wv = (F.card / refW) * 100;
+      const Hv = (cardH / refH) * 100;
+      const html = `<style>@keyframes in{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:none}}@keyframes play{from{opacity:0;transform:translate(-50%,-50%) scale(.7)}to{opacity:1;transform:translate(-50%,-50%)}}</style><div style="position:absolute;left:${L}vw;top:${T}vh;width:${Wv}vw;height:${Hv}vh;border:${(4 / refW) * 100}vw solid rgba(255,255,255,.85);border-radius:${(28 / refW) * 100}vw;box-shadow:0 2.2vw 6.5vw rgba(0,0,0,.55);overflow:hidden;animation:in .8s cubic-bezier(.16,1,.3,1) both"><div style="position:absolute;left:0;right:0;bottom:0;height:${(12 / refH) * 100}vh;background:rgba(255,255,255,.35)"><div style="width:18%;height:100%;background:#ff2a2a"></div></div><svg viewBox="0 0 190 134" style="position:absolute;left:50%;top:50%;width:${(190 / refW) * 100}vw;animation:play .53s .4s cubic-bezier(.16,1,.3,1) both"><rect width="190" height="134" rx="34" fill="#ff2a2a"/><path d="M76 40 L130 67 L76 94 Z" fill="#fff"/></svg></div>`;
+      add({ type: 'graphic', html, start: r3(t0 + 0.2), duration: r3(sp.end - t0 - 0.2), fadeOut: sp.fadeOut, name: 'Full video: player' }, 'V3');
+      const chTop = cardTop + cardH + 44;
+      const ch = { fontFamily: look.fonts?.sans, fontWeight: 700, fontSize: 54, color: '#ffffff', textShadow: '0 4px 20px rgba(0,0,0,0.5)', valign: 'top', shadow: false };
+      add({ type: 'text', text: texts.channel, start: r3(t0 + 0.8), duration: r3(sp.end - t0 - 0.8), x: 0.5, y: r3(fy(chTop)), anim: 'rise', style: ch, fadeOut: sp.fadeOut, name: 'Full video: channel' }, 'V5');
+      if (texts.pill) add({ type: 'text', text: texts.pill, start: r3(t0 + 0.8), duration: r3(sp.end - t0 - 0.8), x: 0.5, y: r3(fy(chTop + 62 + 18)), anim: 'rise', style: { ...chipStyle('accent', 40), fontWeight: 800, padding: 30, radius: 40, boxShadow: '' }, fadeOut: sp.fadeOut, name: 'Full video: channel name' }, 'V6');
+      sceneReport.push({ ...s, made: ['full-video card'] });
+      continue;
+    }
+    if (s.kind === 'cta') {
+      const C = S.cta;
+      const k = C.scale;
+      const e = { ...(look.endCard?.default || {}), ...s };
+      const at = r3(Math.max(sp.start, t0));
+      const life2 = { start: at, duration: r3(sp.end - at), fadeOut: sp.fadeOut };
+      let top = C.top;
+      if (opts.brand?.icon) {
+        const icon = 260 * k;
+        const asset = opts.assets[opts.brand.icon];
+        const rect = pictureRect(asset, 'contain', W, H);
+        add({ assetId: opts.brand.icon, ...life2, fit: 'contain', x: 0.5, y: r3(fy(top + icon / 2)), scale: r3((icon * (W / refW)) / rect.w), radius: icon * 0.22, shadow: true, fadeIn: 0.8, name: 'App icon' }, 'V2');
+        top += icon + 26 * k;
+      }
+      if (e.title) {
+        add({ type: 'text', text: e.title, ...life2, x: 0.5, y: r3(fy(top)), anim: 'rise', style: { ...look.endCard.title, fontSize: Math.round(92 * k) }, name: 'App: name' }, 'V5');
+        top += 2 * 92 * k * 1.1 + 26 * k;
+      }
+      if (e.pill) {
+        add({ type: 'text', text: e.pill, ...life2, x: 0.5, y: r3(fy(top)), anim: 'rise', style: { ...look.endCard.pill, fontSize: Math.round(44 * k), padding: 34 * k }, name: 'App: stores' }, 'V6');
+        top += 44 * k * 1.15 + 24 * k + 26 * k;
+      }
+      if (e.url) add({ type: 'text', text: e.url, ...life2, x: 0.5, y: r3(fy(top)), anim: 'rise', style: { ...look.endCard.url, fontSize: Math.round(48 * k) }, name: 'App: link' }, 'V5');
+      sceneReport.push({ ...s, made: ['app card'] });
+      continue;
+    }
+
+    // Fish and reveal scenes: the photos
+    const fishes = (s.fish || []).map((f) => placeFish(s, f, s.kind === 'reveal' ? { y: S.reveal.fish, width: S.fish.width } : S.fish));
+    if (fishes.length) made.push(`${fishes.length} photo${fishes.length > 1 ? 's' : ''}`);
+
+    if (s.kind === 'reveal' && s.name) {
+      add({ type: 'text', text: s.name, start: r3(Math.max(sp.start, t0)), duration: r3(sp.end - Math.max(sp.start, t0)), x: 0.5, y: r3(fy(S.reveal.name)), anim: 'rise', style: look.name.style, fadeOut: sp.fadeOut, name: 'Name' }, 'V5');
+      if (s.alt) {
+        const l = life(s, s.altAt ?? 'αλλιως', null, 'other name');
+        add({ type: 'text', text: s.alt, ...l, x: 0.5, y: r3(fy(S.reveal.alt)), anim: 'chip', style: chipStyle('card', 48), name: 'Other name' }, 'V6');
+      }
+      if (s.latin) add({ type: 'text', text: s.latin, start: r3(Math.max(sp.start, t0) + 0.33), duration: r3(sp.end - Math.max(sp.start, t0) - 0.33), x: 0.5, y: r3(fy(S.reveal.latin)), anim: 'fade', opacity: 0.85, style: look.name.latin, fadeOut: sp.fadeOut, name: 'Latin name' }, 'V6');
+      made.push('name');
+    }
+    if (s.headline?.text) {
+      const h = s.headline;
+      const l = life(s, h.at ?? (s.i === 0 ? 0 : undefined), h.until, 'headline');
+      if (s.i === 0 && h.at == null) l.start = 0;
+      add({ type: 'text', text: h.text, ...l, x: r3(fx(h.x ?? refW / 2)), y: r3(fy(h.y ?? S.headline)), anim: s.i === 0 && h.at == null ? 'none' : 'rise', style: { ...look.title.style, ...(h.size ? { fontSize: h.size } : {}) }, name: 'Headline' }, 'V5');
+      made.push('headline');
+    }
+    cursor = s.start - 0.3;
+    (s.chips || []).forEach((c, n) => {
+      const size = c.size || 48;
+      const l = life(s, c.at, c.until, `label "${c.text}"`);
+      const y = c.y ?? S.chips + ((c.row || 1) - 1) * S.chipRow;
+      add({ type: 'text', text: c.text, ...l, x: r3(fx(c.x ?? refW / 2)), y: r3(fy(y)), anim: 'chip', style: { ...chipStyle(c.color, size), ...(c.anchor ? { anchor: c.anchor } : {}) }, name: c.text.slice(0, 30) }, (c.row || 1) > 1 || n % 2 ? 'V6' : 'V5');
+    });
+    if (s.chips?.length) made.push(`${s.chips.length} label${s.chips.length > 1 ? 's' : ''}`);
+    cursor = s.start - 0.3; // rings keep their own reading order
+    (s.rings || []).forEach((r) => {
+      const host = fishes[r.on || 0];
+      if (!host) return warnings.push(`A ring in scene ${s.i + 1} has no photo to sit on.`);
+      const a = opts.assets[host.assetId];
+      // Spots are given on the photo scaled to 1200 px wide (the fish-videos convention), whatever its real size.
+      const pw = 1200;
+      const ph = a?.width && a?.height ? (1200 * a.height) / a.width : 800;
+      const rx = r.rx ?? r.r ?? 60;
+      const ry = r.ry ?? r.r ?? rx;
+      const l = life(s, r.at, r.until, 'ring');
+      add({ type: 'ring', target: host.id, ...l, x: r3(r.x > 1.5 ? r.x / pw : r.x), y: r3(r.y > 1.5 ? r.y / ph : r.y), rx: r3(rx > 1.5 ? rx / pw : rx), ry: r3(ry > 1.5 ? ry / pw : ry), rotation: r.rotate || 0, dashed: !!r.dashed, color: r.color ? colors[r.color] || r.color : colors.accent, name: 'Ring' }, 'V3');
+    });
+    if (s.rings?.length) made.push(`${s.rings.length} ring${s.rings.length > 1 ? 's' : ''}`);
+    sceneReport.push({ ...s, made });
+  }
+
+  // The brand in the corner, the whole time
+  if (opts.brand?.text || opts.brand?.icon) {
+    const B = S.brand;
+    const k = W / refW;
+    const textW = (opts.brand.text || '').length * B.size * 0.5;
+    const iconX = B.right ? refW - B.x - textW - 14 - B.icon / 2 : B.x + B.icon / 2;
+    if (opts.brand.icon) {
+      const rect = pictureRect(opts.assets[opts.brand.icon], 'contain', W, H);
+      add({ assetId: opts.brand.icon, start: 0, duration, fit: 'contain', x: r3(fx(iconX)), y: r3(fy(B.y + B.icon / 2)), scale: r3((B.icon * k) / rect.w), radius: B.icon * 0.22, opacity: 0.92, name: 'Brand icon' }, 'V7');
+    }
+    if (opts.brand.text) add({ type: 'text', text: opts.brand.text, start: 0, duration, x: r3(fx(iconX + B.icon / 2 + 14)), y: r3(fy(B.y + B.icon / 2)), anim: 'none', opacity: 0.92, style: { ...look.brand.style, fontSize: B.size, anchor: 'left' }, name: 'Brand' }, 'V7');
+  }
+
+  // Subtitles
+  const burn = opts.subtitles ?? portrait;
+  if (burn && opts.cues?.length) {
+    importSubtitles(p, opts.cues, { track: 'S1', y: r3(fy(S.subtitles)), style: look.subtitles.style });
+    count += opts.cues.length;
+  }
+
+  return { duration, clips: count, scenes: sceneReport.map((s) => ({ start: s.start, end: s.end, kind: s.kind, id: s.id, made: s.made })), warnings };
+}

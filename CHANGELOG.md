@@ -8,6 +8,16 @@
 - `find_material` lists the narration, subtitles and pictures in a folder; `read_subtitles` reads an SRT with its times.
 - Files and folders whose accented names were saved on a Mac (Unicode NFD, common on OneDrive) now open when typed normally, in every tool that takes a path.
 
+**Stories in scenes ("Τα Ψάρια της Μεσογείου" style)**
+- `make_story` (MCP): a video in scenes from data — per scene an ocean mood, photos, a headline, labels and rings, each appearing on a spoken word. It can open a story straight from a fish-videos project (scenes, each line's voice with word times, subtitles, photos, icon, thumbnail), or work from a narration, its SRT and photos.
+- Built-in look `ocean`: drawn underwater scene with five moods (light rays, specks, bubbles), Commissioner and Literata fonts (Greek included), rounded labels that pop in, serif headlines that rise, the name reveal, a "full video" card and an app card; sound levelled to −14 LUFS.
+- Photos can swim gently (`swim`), be mirrored (`flip`) and cast a shadow; the Inspector has a slider and checkboxes for them.
+- New clip type `ring`: a circle or ellipse on a spot of a photo that follows the photo as it moves; drag it in the preview, change its size, colour and line in the Inspector.
+- `add_clips` / `update_clips` take `word`: the clip starts when that word is spoken.
+- `check_layout` (MCP): finds texts out of the frame, texts on top of each other, labels covering the subject of a photo, photos cut off and text in the Shorts/Reels button area — in words, without pictures.
+- `render_frames` with `sheet: true` returns all the moments in one small picture.
+- A project can set a loudness target (`loudness`, e.g. −14 LUFS) that the export applies.
+
 **Fixes**
 - An export whose starting program was closed midway (for example Claude's session) no longer shows "rendering" forever; its status says it stopped, so it can be started again.
 

@@ -19,6 +19,9 @@ import * as looks from '../core/looks.mjs';
 import { listMaterial, resolvePath } from '../core/paths.mjs';
 import { BUILTIN_LOOKS, lookSummary } from '../shared/looks.js';
 import { buildNarratedVideo } from '../shared/recipes.js';
+import { buildStory } from '../shared/story.js';
+import { describeIssues, layoutIssues, layoutTimes } from '../shared/layout.js';
+import * as stories from '../core/stories.mjs';
 
 const INSTRUCTIONS = `Montaz is a video editor you operate through these tools. A project is a timeline of tracks and clips.
 
@@ -41,7 +44,8 @@ How to work
 9. Subtitle files: export_subtitles (SRT, WebVTT, text); import_subtitles puts an SRT on a "Subtitles" track as editable text clips. Fix wrong words with fix_transcript, whole phrases with rewrite_transcript.
 10. Files: save_project_file writes a .montaz copy (to back up or send); open_project_file opens one as a new project.
 11. The person may be editing by hand in the Montaz window at the same time. Before a big change, get_project again so you work on their latest version.
-12. A narration that already exists (audio + SRT + pictures) becomes a finished video in one call: find_material to locate the files, read the subtitles to choose a hook title, 3–6 keyword labels and when the subject's name is said, then make_narrated_video with a look (list_looks; the person's own look carries their brand and closing card). Check with render_frames, then export_video.`;
+12. A narration that already exists (audio + SRT + pictures) becomes a finished video in one call: find_material to locate the files, read the subtitles to choose a hook title, 3–6 keyword labels and when the subject's name is said, then make_narrated_video with a look (list_looks; the person's own look carries their brand and closing card). Check with render_frames, then export_video.
+13. A story made in scenes (the "Τα Ψάρια της Μεσογείου" kind) — or one from their fish-videos project (fishVideos: root, fish slug, video) — is one make_story call: per scene a mood, photos, a headline, labels and rings, each shown on a spoken word ("at": a word, accents ignored). Then check_layout (words, no pictures, cheap) and render_frames with sheet:true (all moments in one picture). In add_clips / update_clips, "word" starts a clip on a spoken word.`;
 
 const server = new McpServer({ name: 'montaz', version: '0.1.0' }, { instructions: INSTRUCTIONS });
 
@@ -66,6 +70,15 @@ function mutate(ref, label, fn) {
   const result = fn(p);
   store.saveProject(p, { source: 'ai', label });
   return { p, result };
+}
+
+/** The time a word is spoken in a project (transcripts, else its word list from subtitles or a story). */
+function atWord(p, word, after = 0) {
+  const words = m.spokenWords(p);
+  if (!words.length) throw new Error('This project has no word timings (no transcript, subtitles or story). Give start instead of word.');
+  const t = m.wordTime(words, word, after);
+  if (t == null) throw new Error(`"${word}" is not spoken${after ? ` after ${after}s` : ''}.`);
+  return t;
 }
 
 const clipLine = (c) => `${c.id} (${c.type}) ${c.start}→${r2(m.clipEnd(c))}s`;
@@ -174,7 +187,14 @@ const styleShape = z.object({
   color: z.string().optional(),
   stroke: z.string().optional(),
   strokeWidth: z.number().optional(),
-  shadow: z.boolean().optional(),
+  shadow: z.union([z.boolean(), z.literal('soft')]).optional().describe("'soft': wide glow for headlines."),
+  textShadow: z.string().optional(),
+  boxShadow: z.string().optional(),
+  italic: z.boolean().optional(),
+  nowrap: z.boolean().optional(),
+  balance: z.boolean().optional().describe('Even line lengths.'),
+  valign: z.enum(['middle', 'top', 'bottom']).optional().describe('Which edge sits at y.'),
+  anchor: z.enum(['center', 'left', 'right']).optional().describe('Which edge sits at x.'),
   background: z.string().optional().describe('Box colour behind the text.'),
   padding: z.number().optional(),
   radius: z.number().optional(),
@@ -211,7 +231,18 @@ const clipProps = {
   text: z.string().optional(),
   preset: z.enum(Object.keys(m.TEXT_PRESETS)).optional().describe('Text look to start from.'),
   style: styleShape.optional(),
-  anim: z.enum(['none', 'fade', 'pop', 'slide-up', 'typewriter']).optional(),
+  anim: z.enum(['none', 'fade', 'pop', 'slide-up', 'typewriter', 'chip', 'rise']).optional().describe('chip: label rises and grows in; rise: headline rises in. Leave with fadeOut.'),
+  word: z.string().optional().describe('Start when this word is spoken (accents ignored, a prefix is enough); overrides start.'),
+  after: z.number().optional().describe('With word: search from this second.'),
+  swim: z.number().optional().describe('Pictures: gentle swimming, 0.4 is typical.'),
+  flip: z.boolean().optional(),
+  shadow: z.boolean().optional().describe('Pictures: soft drop shadow.'),
+  target: z.string().optional().describe('Rings: the picture clip they sit on (x, y, rx, ry are then fractions of it).'),
+  rx: z.number().optional(),
+  ry: z.number().optional(),
+  color: z.string().optional(),
+  strokeWidth: z.number().optional(),
+  dashed: z.boolean().optional(),
   html: z.string().optional().describe('For type "graphic": HTML/CSS (and optional JS) drawn over the canvas. See server instructions.'),
   name: z.string().optional(),
 };
@@ -220,14 +251,15 @@ tool('add_clips', 'Put clips on the timeline: media from assets, text, or HTML m
   project: projectArg,
   clips: z.array(z.object({
     asset: z.string().optional().describe('Asset id for video/audio/image clips.'),
-    type: z.enum(['text', 'graphic']).optional().describe('For clips without an asset.'),
+    type: z.enum(['text', 'graphic', 'ring']).optional().describe('For clips without an asset. ring: a circle drawn around a spot of a picture.'),
     track: z.string().optional().describe('Default: V1 for video/images, V2 for text/graphics, A1 for audio.'),
     ...clipProps,
   })),
 }, async ({ project, clips }) => {
   const { result } = mutate(project, 'add clips', (p) => clips.map((c) => {
-    const { asset, track, ...rest } = c;
-    if (!asset && !rest.type) throw new Error('Each clip needs an "asset" or a "type" (text or graphic).');
+    const { asset, track, word, after, ...rest } = c;
+    if (!asset && !rest.type) throw new Error('Each clip needs an "asset" or a "type" (text, graphic or ring).');
+    if (word) rest.start = atWord(p, word, after);
     return m.addClip(p, { ...rest, assetId: asset }, track);
   }));
   return text(`Added ${result.length} clip(s):\n` + result.map((c) => '- ' + clipLine(c)).join('\n'));
@@ -237,7 +269,7 @@ tool('update_clips', 'Change properties of existing clips (timing, position, vol
   project: projectArg,
   updates: z.array(z.object({ id: z.string(), track: z.string().optional().describe('Move to another track.'), ...clipProps, start: z.number().optional(), motion: motionShape.nullable().optional() })),
 }, async ({ project, updates }) => {
-  const { result } = mutate(project, 'update clips', (p) => updates.map(({ id, ...patch }) => m.updateClip(p, id, patch)));
+  const { result } = mutate(project, 'update clips', (p) => updates.map(({ id, word, after, ...patch }) => m.updateClip(p, id, word ? { ...patch, start: atWord(p, word, after) } : patch)));
   return text(`Updated ${result.length} clip(s):\n` + result.map((c) => '- ' + clipLine(c)).join('\n'));
 });
 
@@ -545,6 +577,151 @@ tool('make_narrated_video', 'Build a whole video in one step from a narration (a
   return text(`Built "${p.name}" (id: ${p.id}): ${p.width}x${p.height}, ${r2(result.duration)}s, ${result.clips} clips, look "${a.look}".\nScenes: ${scenes}${result.endCard != null ? `\nClosing card from ${r2(result.endCard)}s.` : ''}\n${cues.length} subtitles${cues.length ? ` (first: "${cues[0].text}")` : ''}.${result.warnings.length ? `\nNote: ${result.warnings.join(' ')}` : ''}\n\nNext: render_frames at a few moments (title, a label, the name, the closing card), fix anything off, then export_video.`);
 });
 
+// ---------- stories (scenes as data: swimming photos, labels on spoken words, rings, end cards) ----------
+
+const when = z.union([z.number(), z.string()]).optional();
+const fishShape = z.object({
+  photo: z.union([z.string(), z.number()]).optional().describe('Photo name (without extension), index into the photos, or a path.'),
+  x: z.number().optional(), y: z.number().optional(), width: z.number().optional().describe('Pixels of a 1080-wide (portrait) or 1920-wide frame.'),
+  flip: z.boolean().optional(), swim: z.number().optional(), rotate: z.number().optional(), opacity: z.number().optional(),
+});
+const sceneShape = z.object({
+  id: z.string().optional().describe('Scene id of a fish-videos story (hook, marks, reveal, full, cta…).'),
+  start: z.number().optional(), at: z.string().optional().describe('Or start on a spoken word.'),
+  kind: z.enum(['fish', 'reveal', 'full', 'cta']).optional().describe('fish (default); reveal: the name big with its other name and Latin name; full: "full video on YouTube" card; cta: app card.'),
+  mood: z.enum(['shallow', 'deep', 'warm', 'danger', 'barren']).optional(),
+  photo: z.union([z.string(), z.number()]).optional().describe('One photo, placed the default way.'),
+  fish: z.array(fishShape).optional().describe('Several photos or custom placement.'),
+  headline: z.object({ text: z.string(), at: when, until: when, size: z.number().optional(), x: z.number().optional(), y: z.number().optional() }).optional(),
+  chips: z.array(z.object({ text: z.string(), at: when, until: when, color: z.string().optional().describe('card (dark, default), accent (yellow), danger (red), blue, pink, or any colour.'), x: z.number().optional(), y: z.number().optional(), row: z.number().optional(), size: z.number().optional(), anchor: z.enum(['center', 'left', 'right']).optional() })).optional().describe('Labels; at/until: a spoken word (or seconds).'),
+  rings: z.array(z.object({ x: z.number(), y: z.number(), r: z.number().optional(), rx: z.number().optional(), ry: z.number().optional(), at: when, until: when, on: z.number().optional().describe('Which photo of the scene (0 = first).'), dashed: z.boolean().optional(), color: z.string().optional(), rotate: z.number().optional() })).optional().describe('Circles on spots of the photo, in pixels of the photo scaled to 1200 wide (1200×800 for 3:2).'),
+  name: z.string().optional(), alt: z.string().optional(), latin: z.string().optional(),
+  title: z.string().optional(), channel: z.string().optional(), pill: z.string().optional(), url: z.string().optional(),
+});
+
+tool('make_story', 'Build a narrated story video from scenes described as data (no code): drawn ocean with moods, photos that swim, labels that pop in on the spoken word, rings on spots of the photo, the name reveal, "full video" and app cards, subtitles. Source: a story already narrated in the fish-videos project (its voice clips, word times and subtitles are used as they are), or a narration + SRT. Scenes left out get sensible defaults. Every part is an ordinary clip the person can move and retime in Montaz. Then check_layout, render_frames (sheet), export_video.', {
+  project: z.string().optional().describe('Existing project (its timeline is replaced). Or name/format for a new one; with fishVideos both have defaults.'),
+  name: z.string().optional(),
+  format: z.enum(['9:16', '16:9', '1:1', '4:5']).optional(),
+  look: z.string().default('ocean'),
+  fishVideos: z.object({ root: z.string().describe('The fish-videos folder.'), fish: z.string().describe('Folder name, e.g. two-banded-seabream.'), video: z.enum(['short', 'youtube']).default('short') }).optional(),
+  narration: z.string().optional().describe('Without fishVideos: the narration audio file.'),
+  subtitles: z.string().optional().describe('Without fishVideos: SRT/VTT file (times for scenes and words).'),
+  photos: z.array(z.string()).optional().describe('Without fishVideos: photo files.'),
+  burnSubtitles: z.boolean().optional().describe('Default: yes for vertical, no for landscape.'),
+  scenes: z.array(sceneShape).optional(),
+}, async (a) => {
+  const look = looks.getLook(a.look);
+  if (!look.story) throw new Error(`Look "${a.look}" has no story layout; use "ocean" or a look based on it.`);
+  let st = null;
+  if (a.fishVideos) st = stories.readFishStory(a.fishVideos.root, a.fishVideos.fish, a.fishVideos.video);
+  else if (!a.narration && !a.subtitles) throw new Error('Give fishVideos, or narration and subtitles.');
+  const id = a.project ? store.resolveProjectId(a.project) : store.createProject(a.name || (st ? `${st.name || st.fish} – ${st.video === 'short' ? 'Short' : 'YouTube'}` : 'Story'), a.format || (st && st.video === 'youtube' ? '16:9' : '9:16')).id;
+
+  // Files to bring in
+  const photoFiles = st ? [...st.photos] : (a.photos || []).map((f) => resolvePath(f));
+  const extraPhoto = (ref) => {
+    if (typeof ref !== 'string' || !/[\\/]|\.\w{3,4}$/.test(ref)) return null;
+    const f = resolvePath(ref);
+    if (!fs.existsSync(f)) throw new Error(`No photo "${ref}".`);
+    if (!photoFiles.includes(f)) photoFiles.push(f);
+    return f;
+  };
+  for (const s of a.scenes || []) for (const r of [s.photo, ...(s.fish || []).map((f) => f.photo)]) extraPhoto(r);
+  const lookFile = (f) => (f ? (fs.existsSync(resolvePath(f)) ? resolvePath(f) : null) : null);
+  const icon = lookFile(look.brand?.icon) || st?.icon || null;
+  const backdrop = lookFile(look.backdrop) || st?.backdrop || null;
+  const ambience = lookFile(look.ambience?.file) || st?.ambience || null;
+  const narration = st ? null : a.narration ? resolvePath(a.narration) : null;
+  const files = [...new Set([...(st ? st.lines.map((l) => l.file) : []), narration, ...photoFiles, icon, backdrop, ambience, st?.thumbnail].filter(Boolean))];
+  for (const f of files) if (!fs.existsSync(f)) throw new Error(`Missing file: ${f}`);
+  const imported = await media.importMedia(id, files);
+  const assetOf = new Map(files.map((f, i) => [f, imported[i]]));
+  const idOf = (f) => (f ? assetOf.get(f)?.id : undefined);
+
+  // Timing: words, subtitles, audio, duration
+  let cues;
+  let words;
+  let audio;
+  let duration;
+  let base;
+  if (st) {
+    cues = st.cues;
+    words = st.words;
+    audio = st.lines.map((l) => ({ assetId: idOf(l.file), start: l.start, name: l.text.slice(0, 40) }));
+    duration = st.duration;
+    base = st.scenes;
+  } else {
+    cues = a.subtitles ? subs.parseSubtitles(/-->/.test(a.subtitles) ? a.subtitles : fs.readFileSync(resolvePath(a.subtitles), 'utf8')) : [];
+    words = m.wordsFromCues(cues);
+    const voice = narration ? assetOf.get(narration) : null;
+    audio = voice ? [{ assetId: voice.id, start: 0 }] : [];
+    duration = r2(Math.max(voice?.duration || 0, cues.length ? cues[cues.length - 1].end : 0) + 0.8);
+    base = [];
+  }
+
+  // Scenes: the story's own (by id) with what was asked layered on top, or the ones given by start/word.
+  const photoRef = (ref, i) => {
+    if (ref == null) return photoFiles.length ? idOf(photoFiles[i % photoFiles.length]) : undefined;
+    if (typeof ref === 'number') return idOf(photoFiles[ref]);
+    const ext = extraPhoto(ref);
+    if (ext) return idOf(ext);
+    const want = ref.toLowerCase();
+    const f = photoFiles.find((x) => path.basename(x, path.extname(x)).toLowerCase() === want) || photoFiles.find((x) => path.basename(x).toLowerCase().startsWith(want));
+    if (!f) throw new Error(`No photo called "${ref}". Photos: ${photoFiles.map((x) => path.basename(x, path.extname(x))).join(', ')}.`);
+    return idOf(f);
+  };
+  const kindOf = (sid) => (/^(reveal|name)/.test(sid) ? 'reveal' : sid === 'full' ? 'full' : /^(cta|app|outro)$/.test(sid) ? 'cta' : 'fish');
+  let specs;
+  if (base.length) {
+    const asked = new Map((a.scenes || []).filter((s) => s.id).map((s) => [s.id, s]));
+    for (const sid of asked.keys()) if (!base.some((b) => b.id === sid)) throw new Error(`No scene "${sid}" in this story. Scenes: ${base.map((b) => b.id).join(', ')}.`);
+    let n = 0;
+    specs = base.map((b) => {
+      const s = asked.get(b.id) || {};
+      const kind = s.kind || kindOf(b.id);
+      const d = { id: b.id, start: b.start, end: b.end, lineAt: b.lineAt, kind, mood: s.mood };
+      if (kind === 'reveal') Object.assign(d, { name: st.name, latin: st.latin, alt: stories.otherName(b.text) });
+      if (kind === 'full') d.thumbnail = idOf(st.thumbnail);
+      return { ...d, ...s, start: b.start, end: b.end, kind, fishSpec: s.fish || (kind === 'fish' || kind === 'reveal' ? [{ photo: s.photo ?? (kind === 'reveal' ? 0 : n++) }] : []) };
+    });
+  } else {
+    const list = (a.scenes || [{ start: 0 }]).map((s, i) => {
+      const start = s.start ?? (s.at ? m.wordTime(words, s.at, 0) : i === 0 ? 0 : null);
+      if (start == null) throw new Error(`Scene ${i + 1}: give start, or an "at" word that is spoken.`);
+      return { ...s, start, kind: s.kind || 'fish', fishSpec: s.fish || [{ photo: s.photo ?? i }] };
+    });
+    specs = list.sort((x, y) => x.start - y.start);
+  }
+  // Photos picked by turn (not asked for) go round again when there are fewer photos than scenes.
+  for (const s of specs) if (!s.fish && Array.isArray(s.fishSpec)) for (const f of s.fishSpec) if (typeof f.photo === 'number' && photoFiles.length && f.photo >= photoFiles.length && s.photo == null) f.photo %= photoFiles.length;
+  const scenes = specs.map(({ fishSpec, ...s }) => ({ ...s, fish: (fishSpec || []).map((f) => ({ ...f, assetId: photoRef(f.photo, 0) })).filter((f) => f.assetId) }));
+
+  const { p, result } = mutate(id, 'make story', (p) => {
+    if (!m.timelineWords(p).length) p.words = words;
+    return buildStory(p, {
+      look, duration, words, cues, subtitles: a.burnSubtitles, audio, assets: p.assets, scenes,
+      ambience: ambience ? { assetId: idOf(ambience), duration: assetOf.get(ambience)?.duration || 0 } : null,
+      brand: { text: look.brand?.text || '', icon: idOf(icon) },
+      backdrop: idOf(backdrop),
+    });
+  });
+  const lines = result.scenes.map((s) => `- ${s.id ? s.id + ' ' : ''}${r2(s.start)}–${r2(s.end)}s ${s.kind}${s.made?.length ? ': ' + s.made.join(', ') : ''}`);
+  return text(`Built "${p.name}" (id: ${p.id}): ${p.width}x${p.height}, ${r2(result.duration)}s, ${result.clips} clips, look "${a.look}"${p.loudness ? `, sound to ${p.loudness} LUFS` : ''}.\n${lines.join('\n')}${result.warnings.length ? `\nNotes:\n- ${result.warnings.join('\n- ')}` : ''}\n\nNext: check_layout (no pictures needed), then render_frames with sheet:true at a few moments, then export_video.`);
+});
+
+tool('check_layout', 'Check a video\'s layout without looking at pictures: text running out of the frame, texts on top of each other, labels covering a photo\'s subject (its non-transparent part), photos cut off at the edges, text where Reels/TikTok/Shorts put their buttons. Answers in a few lines.', {
+  project: projectArg,
+  times: z.array(z.number()).optional().describe('Default: every label, ring and photo once settled.'),
+}, async ({ project, times }) => {
+  const id = store.resolveProjectId(project);
+  const p = store.loadProject(id);
+  const ts = times?.length ? times : layoutTimes(p);
+  if (!ts.length) return text('Nothing to check: no text or pictures on the timeline.');
+  const data = await jobs.layoutAt(id, ts);
+  return text(`Checked ${ts.length} moments.\n${describeIssues(layoutIssues(data, { safeBottom: p.height > p.width ? 400 : 0 }))}`);
+}, { readOnlyHint: true });
+
 // ---------- project files ----------
 
 tool('save_project_file', 'Save a copy of a project as one .montaz file (a ZIP with the timeline, the media and the history), to back it up or move it to another computer. The project itself does not change.', {
@@ -622,9 +799,15 @@ tool('generate_sound', 'Create a sound effect or a music bed with ElevenLabs and
 tool('render_frames', 'See the edited video: renders still frames of the timeline at the given times, exactly as the export will look (captions, text and graphics included). Use it to check your work.', {
   project: projectArg,
   times: z.array(z.number()).min(1).max(8).describe('Timeline seconds.'),
-}, async ({ project, times }) => {
+  sheet: z.boolean().default(false).describe('All frames side by side in one smaller picture (about a third of the tokens); good for a first look.'),
+}, async ({ project, times, sheet }) => {
   const id = store.resolveProjectId(project);
-  const frames = await jobs.renderFrames(id, times, { maxSize: 768 });
+  const frames = await jobs.renderFrames(id, times, { maxSize: sheet ? 560 : 768 });
+  if (sheet && frames.length > 1) {
+    const p = store.loadProject(id);
+    const g = await media.gridImages(frames, { width: p.height > p.width ? 270 : 400 });
+    return { content: [{ type: 'text', text: `Frames at ${times.join(', ')}s, left to right${g.rows > 1 ? ', then the next row' : ''}:` }, { type: 'image', data: g.jpeg.toString('base64'), mimeType: 'image/jpeg' }] };
+  }
   const content = [];
   frames.forEach((f, i) => {
     content.push({ type: 'text', text: `Frame at ${times[i]}s:` });

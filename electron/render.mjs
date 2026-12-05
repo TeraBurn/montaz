@@ -46,7 +46,9 @@ function audioPlan(p, projectId, start, end) {
   }
   if (!n) return { inputs: ['-f', 'lavfi', '-t', String(end - start), '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000'], filter: null, map: '1:a' };
   const labels = Array.from({ length: n }, (_, i) => `[a${i}]`).join('');
-  filters.push(n === 1 ? `${labels}apad[aout]` : `${labels}amix=inputs=${n}:normalize=0:dropout_transition=0,alimiter=limit=0.97,apad[aout]`);
+  // An optional loudness target (e.g. -14 LUFS for YouTube) evens out the whole mix.
+  const loud = Number(p.loudness) < 0 ? `,loudnorm=I=${Math.max(-40, Number(p.loudness))}:TP=-1.5:LRA=11,aresample=48000` : '';
+  filters.push(n === 1 ? `${labels}${loud ? loud.slice(1) + ',' : ''}apad[aout]` : `${labels}amix=inputs=${n}:normalize=0:dropout_transition=0${loud},alimiter=limit=0.97,apad[aout]`);
   return { inputs, filter: filters.join(';'), map: '[aout]' };
 }
 
@@ -147,6 +149,17 @@ export async function runJob(job, baseUrl, token) {
         fs.writeFileSync(job.outputs[i], out.toJPEG(82));
       }
       status({ state: 'done', progress: 1, outputs: job.outputs });
+      return;
+    }
+    if (job.type === 'layout') {
+      // Where every visible piece is at each time (boxes in frame pixels), for the layout check.
+      const samples = [];
+      for (const t of job.times) {
+        await wc.executeJavaScript(`window.__montaz.seek(${t}, ${++seq})`);
+        samples.push({ t, items: await wc.executeJavaScript('window.__montaz.layout()') });
+      }
+      fs.writeFileSync(job.output, JSON.stringify({ width: W, height: H, samples }));
+      status({ state: 'done', progress: 1, output: job.output });
       return;
     }
 

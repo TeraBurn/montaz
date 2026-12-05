@@ -3,7 +3,7 @@
 import { useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react';
 import { mediaUrl } from './api';
 import type { Asset, Clip, Project } from './types';
-import { captionLines, transformAt, unit, upper } from '../shared/model.js';
+import { captionLines, findClip, pictureRect, swimAt, transformAt, unit, upper } from '../shared/model.js';
 
 interface Props {
   project: Project;
@@ -15,6 +15,8 @@ interface Props {
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const easeOut = (k: number) => 1 - Math.pow(1 - clamp(k, 0, 1), 3);
+// A strong ease-out (close to cubic-bezier(0.16, 1, 0.3, 1)): fast start, long soft landing.
+const easeSoft = (k: number) => 1 - Math.pow(1 - clamp(k, 0, 1), 4);
 const easeBack = (k: number) => {
   const x = clamp(k, 0, 1);
   return 1 + 2.2 * Math.pow(x - 1, 3) + 1.2 * Math.pow(x - 1, 2);
@@ -172,28 +174,99 @@ function textCss(style: NonNullable<Clip['style']>, u: number, W: number): CSSPr
   const css: CSSProperties = {
     fontFamily: `"${style.fontFamily || 'Inter Variable'}", "Inter Variable", system-ui, sans-serif`,
     fontWeight: style.fontWeight || 700,
+    fontStyle: style.italic ? 'italic' : undefined,
     fontSize: size,
     lineHeight: style.lineHeight || 1.15,
     letterSpacing: style.letterSpacing ? `${style.letterSpacing}em` : undefined,
     color: style.color || '#fff',
     textAlign: style.align || 'center',
-    whiteSpace: 'pre-wrap',
+    whiteSpace: style.nowrap ? 'pre' : 'pre-wrap',
     overflowWrap: 'break-word',
     maxWidth: (style.maxWidth || 0.88) * W,
     width: 'max-content',
   };
+  if (style.balance) (css as any).textWrap = 'balance';
   if (style.stroke && style.strokeWidth) {
     css.WebkitTextStroke = `${style.strokeWidth * u}px ${style.stroke}`;
     (css as any).paintOrder = 'stroke fill';
     css.strokeLinejoin = 'round';
   }
-  if (style.shadow) css.textShadow = `0 ${4 * u}px ${18 * u}px rgba(0,0,0,0.75), 0 ${1 * u}px ${3 * u}px rgba(0,0,0,0.6)`;
+  if (style.shadow === 'soft') css.textShadow = `0 ${6 * u}px ${30 * u}px rgba(0,20,40,0.55)`;
+  else if (style.shadow) css.textShadow = `0 ${4 * u}px ${18 * u}px rgba(0,0,0,0.75), 0 ${1 * u}px ${3 * u}px rgba(0,0,0,0.6)`;
+  if (style.textShadow) css.textShadow = scalePx(style.textShadow, u);
   if (style.background) {
     css.background = style.background;
     css.padding = `${(style.padding ?? 18) * u * 0.6}px ${(style.padding ?? 18) * u}px`;
     css.borderRadius = (style.radius ?? 12) * u;
   }
+  if (style.boxShadow) css.boxShadow = scalePx(style.boxShadow, u);
   return css;
+}
+
+/** "0 10px 30px rgba(…)" in pixels of a 1080-wide frame → the same at this frame's size. */
+const scalePx = (css: string, u: number) => (u === 1 ? css : css.replace(/(-?\d*\.?\d+)px/g, (_, n) => `${Number(n) * u}px`));
+
+// ---------- pictures ----------
+
+/** The CSS transform of a picture clip's canvas-sized box at a moment: its move and scale, plus swimming. */
+function pictureTransform(clip: Clip, local: number, W: number, H: number, u: number, fps: number) {
+  const tr = transformAt(clip, local);
+  const s = swimAt(clip, local, fps);
+  const dx = s ? s.dx * u : 0;
+  const dy = s ? s.dy * u : 0;
+  const rot = (clip.rotation || 0) + (s ? s.rot : 0);
+  const sx = tr.scale * (s ? s.beat : 1) * (clip.flip ? -1 : 1);
+  return { tr, css: `translate(${(tr.x - 0.5) * W + dx}px, ${(tr.y - 0.5) * H + dy}px) rotate(${rot}deg) scale(${sx}, ${tr.scale})` };
+}
+
+/** A ring that draws itself around a spot of a picture (or of the frame, when it has no picture). */
+function RingEl({ project, clip, local, opacity, active, selected }: { project: Project; clip: Clip; local: number; opacity: number; active: boolean; selected: boolean }) {
+  const W = project.width;
+  const H = project.height;
+  const u = unit(project);
+  const host = clip.target ? findClip(project, clip.target)?.clip : null;
+  const asset = host?.assetId ? project.assets[host.assetId] : undefined;
+  let rect = { x: 0, y: 0, w: W, h: H };
+  let transform = 'none';
+  let k = 1;
+  if (host && asset) {
+    rect = pictureRect(asset, host.fit, W, H);
+    const pt = pictureTransform(host, clamp(clip.start + local - host.start, 0, host.duration), W, H, u, project.fps || 30);
+    transform = pt.css;
+    k = pt.tr.scale || 1;
+  }
+  const cx = rect.x + (clip.x ?? 0.5) * rect.w;
+  const cy = rect.y + (clip.y ?? 0.5) * rect.h;
+  const rx = Math.max(1, (clip.rx ?? 0.08) * rect.w);
+  const ry = Math.max(1, (clip.ry ?? clip.rx ?? 0.08) * rect.w);
+  const p = clamp(local / 0.67, 0, 1); // strokes itself in over 20 frames
+  const len = Math.PI * (3 * (rx + ry) - Math.sqrt((3 * rx + ry) * (rx + 3 * ry)));
+  const color = clip.color || '#ffcf4a';
+  const width = ((clip.strokeWidth ?? 8) * u) / k;
+  return (
+    <div style={{ position: 'absolute', inset: 0, transform, pointerEvents: 'none', visibility: active ? 'visible' : 'hidden', opacity }}>
+      <svg width={W} height={H} style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible' }}>
+        <ellipse
+          data-clip-id={clip.id}
+          data-clip-type="ring"
+          cx={cx}
+          cy={cy}
+          rx={rx}
+          ry={ry}
+          transform={clip.rotation ? `rotate(${clip.rotation} ${cx} ${cy})` : undefined}
+          fill="none"
+          stroke={color}
+          strokeWidth={width}
+          strokeLinecap="round"
+          strokeDasharray={clip.dashed ? `${18 * u} ${16 * u}` : `${len} ${len}`}
+          strokeDashoffset={clip.dashed ? -local * 45 * u : len * (1 - p)}
+          opacity={clip.dashed ? p : 1}
+          style={{ filter: `drop-shadow(0 0 ${10 * u}px ${color})`, pointerEvents: 'stroke', cursor: 'move' }}
+        />
+        {selected && <ellipse cx={cx} cy={cy} rx={rx + 10 * u} ry={ry + 10 * u} fill="none" stroke="#2dd4bf" strokeWidth={3 * u} strokeDasharray={`${8 * u} ${8 * u}`} />}
+      </svg>
+    </div>
+  );
 }
 
 // ---------- the stage ----------
@@ -240,16 +313,31 @@ export function Stage({ project, time, playing, render = false, selection }: Pro
         } else if (anim === 'typewriter') {
           const typing = Math.min(clip.duration * 0.6, Math.max(0.3, text.length * 0.045));
           text = text.slice(0, Math.ceil(text.length * clamp(local / typing, 0, 1)));
+        } else if (anim === 'chip') {
+          // A label: rises a little and grows into place (18 frames). It leaves with the clip's fade-out.
+          const k = easeSoft(local / 0.6);
+          dy = (1 - k) * 24 * u;
+          scale *= 0.85 + 0.15 * k;
+          opacity *= k;
+        } else if (anim === 'rise') {
+          // A headline: rises into place (22 frames). It leaves with the clip's fade-out.
+          const k = easeSoft(local / 0.73);
+          dy = (1 - k) * 40 * u;
+          opacity *= k;
         }
+        const ty = style.valign === 'top' ? '0%' : style.valign === 'bottom' ? '-100%' : '-50%';
+        const tx = style.anchor === 'left' ? '0%' : style.anchor === 'right' ? '-100%' : '-50%';
         layers.push(
           <div
             key={clip.id}
             data-clip-id={clip.id}
+            data-clip-type={track.role === 'subtitles' ? 'subtitle' : 'text'}
+            data-name={clip.name}
             style={{
               position: 'absolute',
               left: tr.x * W,
               top: tr.y * H + dy,
-              transform: `translate(-50%, -50%) scale(${scale}) rotate(${clip.rotation || 0}deg)`,
+              transform: `translate(${tx}, ${ty}) scale(${scale}) rotate(${clip.rotation || 0}deg)`,
               opacity,
               visibility: active ? 'visible' : 'hidden',
               outline: selected ? `${3 * u}px solid #2dd4bf` : undefined,
@@ -263,10 +351,48 @@ export function Stage({ project, time, playing, render = false, selection }: Pro
         continue;
       }
 
+      if (clip.type === 'ring') {
+        layers.push(<RingEl key={clip.id} project={project} clip={clip} local={local} opacity={opacity} active={active} selected={!!selected} />);
+        continue;
+      }
+
+      // A cut-out picture shown whole ("contain") is drawn at its own size inside the frame, so its corners,
+      // shadow and the rings on it follow the picture itself.
+      if (clip.type === 'image' && asset && clip.fit === 'contain' && asset.width && asset.height) {
+        const pt = pictureTransform(clip, local, W, H, u, project.fps || 30);
+        const r = pictureRect(asset, 'contain', W, H);
+        const k = pt.tr.scale || 1;
+        layers.push(
+          <div key={clip.id} style={{ position: 'absolute', inset: 0, transform: pt.css, opacity, visibility: active ? 'visible' : 'hidden', pointerEvents: 'none' }}>
+            <img
+              src={mediaUrl(project.id, asset.id)}
+              draggable={false}
+              data-clip-id={clip.id}
+              data-clip-type="picture"
+              data-name={clip.name}
+              style={{
+                position: 'absolute',
+                left: r.x,
+                top: r.y,
+                width: r.w,
+                height: r.h,
+                display: 'block',
+                pointerEvents: 'auto',
+                borderRadius: clip.radius ? (clip.radius * u) / k : undefined,
+                filter: clip.shadow ? `drop-shadow(0 ${(24 * u) / k}px ${(30 * u) / k}px rgba(0,20,35,0.45))` : undefined,
+                outline: selected ? `${(4 * u) / k}px solid #2dd4bf` : undefined,
+              }}
+            />
+          </div>,
+        );
+        continue;
+      }
+
+      const pt = pictureTransform(clip, local, W, H, u, project.fps || 30);
       const wrap: CSSProperties = {
         position: 'absolute',
         inset: 0,
-        transform: `translate(${(tr.x - 0.5) * W}px, ${(tr.y - 0.5) * H}px) scale(${tr.scale}) rotate(${clip.rotation || 0}deg)`,
+        transform: pt.css,
         opacity,
         visibility: active ? 'visible' : 'hidden',
         outline: selected ? `${4 * u}px solid #2dd4bf` : undefined,
@@ -284,7 +410,7 @@ export function Stage({ project, time, playing, render = false, selection }: Pro
         );
       } else if (clip.type === 'image' && asset) {
         layers.push(
-          <div key={clip.id} data-clip-id={clip.id} style={wrap}>
+          <div key={clip.id} data-clip-id={clip.id} data-clip-type="picture" data-name={clip.name} style={wrap}>
             <img src={mediaUrl(project.id, asset.id)} draggable={false} style={fill} />
           </div>,
         );
@@ -421,6 +547,80 @@ async function drawExact(v: HTMLVideoElement) {
     } else if (waited > 3000) return;
     await sleep(4);
   }
+}
+
+// ---------- where things are (for the layout check; export page only) ----------
+
+const alphaBoxes = new Map<string, number[] | null>();
+
+/** The part of a picture that is not transparent, as fractions [x0, y0, x1, y1] of the picture. */
+function opaqueBox(img: HTMLImageElement): number[] | null {
+  if (alphaBoxes.has(img.src)) return alphaBoxes.get(img.src)!;
+  let box: number[] | null = null;
+  try {
+    const n = 128;
+    const a = img.naturalWidth / img.naturalHeight || 1;
+    const w = a >= 1 ? n : Math.max(1, Math.round(n * a));
+    const h = a >= 1 ? Math.max(1, Math.round(n / a)) : n;
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d', { willReadFrequently: true })!;
+    ctx.drawImage(img, 0, 0, w, h);
+    const d = ctx.getImageData(0, 0, w, h).data;
+    let x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++)
+        if (d[(y * w + x) * 4 + 3] > 40) {
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+          if (y < y0) y0 = y;
+          if (y > y1) y1 = y;
+        }
+    box = x1 < 0 ? null : [x0 / w, y0 / h, (x1 + 1) / w, (y1 + 1) / h];
+  } catch {
+    box = null;
+  }
+  alphaBoxes.set(img.src, box);
+  return box;
+}
+
+export interface LayoutItem {
+  id: string;
+  type: string;
+  name: string;
+  box: number[]; // x, y, w, h in frame pixels
+  solid?: number[]; // pictures: the non-transparent part
+}
+
+/** Every visible piece of the current frame with its box: texts, subtitles, pictures (and their solid part), rings. */
+export function layoutBoxes(): LayoutItem[] {
+  const stage = document.getElementById('stage');
+  if (!stage) return [];
+  const s = stage.getBoundingClientRect();
+  const out: LayoutItem[] = [];
+  const shown = (el: Element) => {
+    if (getComputedStyle(el).visibility === 'hidden') return false;
+    let o = 1;
+    for (let e: Element | null = el; e && e !== stage; e = e.parentElement) o *= Number(getComputedStyle(e).opacity);
+    return o > 0.1;
+  };
+  stage.querySelectorAll<HTMLElement>('[data-clip-type], [data-caption]').forEach((el) => {
+    if (!shown(el)) return;
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return;
+    const box = [r.left - s.left, r.top - s.top, r.width, r.height].map((v) => Math.round(v));
+    const type = el.dataset.caption ? 'subtitle' : el.dataset.clipType!;
+    const item: LayoutItem = { id: el.dataset.clipId || 'captions', type, name: el.dataset.name || (type === 'subtitle' ? 'captions' : ''), box };
+    if (type === 'picture') {
+      if (el instanceof HTMLImageElement) {
+        const f = opaqueBox(el);
+        if (f) item.solid = [box[0] + f[0] * box[2], box[1] + f[1] * box[3], (f[2] - f[0]) * box[2], (f[3] - f[1]) * box[3]].map((v) => Math.round(v));
+      } else item.type = 'backdrop'; // a picture that fills the frame
+    }
+    out.push(item);
+  });
+  return out;
 }
 
 /** Resolves when every active video frame is drawn, images are decoded, graphics have drawn and fonts are loaded. */
