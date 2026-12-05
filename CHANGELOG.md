@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 **Ask Claude**
 - A new panel in the editor, **Claude**: ready requests for the open project (check before export, the same video in English, a 16:9 or 9:16 version, remove silences and mistakes, captions, music, export with subtitles, undo Claude's last change) and for a new video (a short from a script, a 15-second ad). A click copies the request with the project's name in it; paste it into Claude. You can keep your own requests there too (`{project}` becomes the project's name).

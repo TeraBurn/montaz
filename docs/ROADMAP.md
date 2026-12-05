@@ -4,6 +4,11 @@ Where Montaz is going. Nothing here is a promise of dates; it is the order we th
 
 The guiding idea: **anything a person can do by hand, Claude can do with a tool, and the other way round**, on the same project file, with every change undoable.
 
+## Done in 0.4.0
+
+- **Ask Claude** panel in the editor: ready requests copied with one click, and your own.
+- Fish-video drawings built in (boat, nets, crab, shrimp, shells…), `check_voice` with stricter limits, `deliver`, stills at every sentence end.
+
 ## Done in 0.3.0
 
 - **Whole videos in one step**: `make_narrated_video` and `make_story` (scenes on the narration, labels on the spoken word, rings, cards with gauges, ready drawings, a Mediterranean map, closing cards), looks you can save.
