@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released yet
+## 0.5.0
 
 **Fish videos come out as in fish-videos** (from rebuilding the sand smelt's Short)
 - Photos keep the size asked for: Montaz measures the visible part of a cut-out photo (its transparent margin does not count), so a fish is made smaller only when its body would really leave the frame.
