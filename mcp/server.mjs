@@ -22,6 +22,9 @@ import { buildNarratedVideo } from '../shared/recipes.js';
 import { buildStory } from '../shared/story.js';
 import { describeIssues, layoutIssues, layoutTimes } from '../shared/layout.js';
 import * as stories from '../core/stories.mjs';
+import { mapFontCss } from '../core/fontdata.mjs';
+import { checkVoice } from '../core/voicecheck.mjs';
+import { SEABEDS } from '../shared/looks.js';
 
 const INSTRUCTIONS = `Montaz is a video editor you operate through these tools: a project is a timeline of tracks and clips. Rarer tools (speech, subtitles, voiceover, versions…) are run through "more".
 
@@ -33,7 +36,7 @@ Conventions
 
 How to work
 1. get_project first; never guess ids. The person may be editing in the Montaz window too: get_project again before big changes.
-2. You cannot see or hear files: look_at_media for footage, more → transcribe / get_transcript for speech. After a visual change, check_layout (cheap, in words), then render_frames with sheet:true (all moments in one picture).
+2. You cannot see or hear files: look_at_media for footage, more → transcribe / get_transcript for speech, more → check_voice to hear a narration's delivery. After a visual change, check_layout (cheap, in words), then render_frames with sheet:true (all moments in one picture).
 3. Batch: add_clips / update_clips take many items. "word" starts a clip when a word is spoken. Text "preset" takes the project's styles (label, label-yellow, headline, name…). Clips with the same group (an end card) belong together: move them together.
 4. A story in scenes (the "Τα Ψάρια της Μεσογείου" kind, or straight from their fish-videos project) is one make_story call. A narration with SRT and pictures: make_story too, or more → make_narrated_video.
 5. Cleaning a recording: more → get_transcript, then cut_ranges (ripple keeps sync) or remove_silences. Captions come from transcripts: more → set_captions.
@@ -615,8 +618,14 @@ const fishShape = z.object({
 const sceneShape = z.object({
   id: z.string().optional().describe('A fish-videos scene id (hook, marks, reveal, full, cta…).'),
   start: z.number().optional(), at: z.string().optional().describe('Or start on a spoken word.'),
-  kind: z.enum(['fish', 'reveal', 'full', 'cta']).optional().describe('reveal: the name; full: full-video card; cta: app card.'),
+  kind: z.enum(['fish', 'reveal', 'full', 'cta', 'map']).optional().describe('reveal: the name; full: full-video card; cta: app card; map: Mediterranean map (ids starting "map" too).'),
   mood: z.enum(['shallow', 'deep', 'warm', 'danger', 'barren']).optional(),
+  seabed: z.string().optional().describe(`Seabed under the water: ${SEABEDS.join(', ')}, or several joined by +.`),
+  map: z.object({
+    labels: z.array(z.union([z.string(), z.object({ text: z.string(), place: z.string().optional(), lon: z.number().optional(), lat: z.number().optional(), kind: z.enum(['sea', 'country', 'pin']).optional(), at: when, until: when })])).optional().describe('Place names (Greek: seas, countries, islands, cities, straits) or lon/lat.'),
+    route: z.object({ points: z.array(z.union([z.string(), z.array(z.number())])), at: when, until: when, color: z.string().optional() }).optional().describe('A line drawn from place to place.'),
+    camera: z.array(z.object({ at: when, place: z.string().optional(), lon: z.number().optional(), lat: z.number().optional(), zoom: z.number().optional() })).optional().describe('Default: wide, then moves in on the places. zoom 1 = 60° of longitude.'),
+  }).optional(),
   photo: z.union([z.string(), z.number()]).optional().describe('One photo, default place.'),
   fish: z.array(fishShape).optional().describe('Several, or placed.'),
   headline: z.object({ text: z.string(), at: when, until: when, size: z.number().optional(), x: z.number().optional(), y: z.number().optional() }).optional(),
@@ -698,7 +707,7 @@ tool('make_story', 'A whole narrated video from scenes as data: drawn ocean (moo
     if (!f) throw new Error(`No photo called "${ref}". Photos: ${photoFiles.map((x) => path.basename(x, path.extname(x))).join(', ')}.`);
     return idOf(f);
   };
-  const kindOf = (sid) => (/^(reveal|name)/.test(sid) ? 'reveal' : sid === 'full' ? 'full' : /^(cta|app|outro)$/.test(sid) ? 'cta' : 'fish');
+  const kindOf = (sid) => (/^(reveal|name)/.test(sid) ? 'reveal' : /^map/.test(sid) ? 'map' : sid === 'full' ? 'full' : /^(cta|app|outro)$/.test(sid) ? 'cta' : 'fish');
   let specs;
   if (base.length) {
     const asked = new Map((a.scenes || []).filter((s) => s.id).map((s) => [s.id, s]));
@@ -706,7 +715,7 @@ tool('make_story', 'A whole narrated video from scenes as data: drawn ocean (moo
     let n = 0;
     specs = base.map((b) => {
       const s = asked.get(b.id) || {};
-      const kind = s.kind || kindOf(b.id);
+      const kind = s.kind || (s.map ? 'map' : kindOf(b.id));
       const d = { id: b.id, start: b.start, end: b.end, lineAt: b.lineAt, kind, mood: s.mood };
       if (kind === 'reveal') Object.assign(d, { name: st.name, latin: st.latin, alt: stories.otherName(b.text) });
       if (kind === 'full') d.thumbnail = idOf(st.thumbnail);
@@ -716,7 +725,8 @@ tool('make_story', 'A whole narrated video from scenes as data: drawn ocean (moo
     const list = (a.scenes || [{ start: 0 }]).map((s, i) => {
       const start = s.start ?? (s.at ? m.wordTime(words, s.at, 0) : i === 0 ? 0 : null);
       if (start == null) throw new Error(`Scene ${i + 1}: give start, or an "at" word that is spoken.`);
-      return { ...s, start, kind: s.kind || 'fish', fishSpec: s.fish || [{ photo: s.photo ?? i }] };
+      const kind = s.kind || (s.id ? kindOf(s.id) : s.map ? 'map' : 'fish');
+      return { ...s, start, kind, fishSpec: s.fish || (kind === 'map' ? (s.photo != null ? [{ photo: s.photo }] : []) : [{ photo: s.photo ?? i }]) };
     });
     specs = list.sort((x, y) => x.start - y.start);
   }
@@ -731,11 +741,16 @@ tool('make_story', 'A whole narrated video from scenes as data: drawn ocean (moo
       ambience: ambience ? { assetId: idOf(ambience), duration: assetOf.get(ambience)?.duration || 0 } : null,
       brand: { text: look.brand?.text || '', icon: idOf(icon) },
       backdrop: idOf(backdrop),
+      mapFontCss: scenes.some((s) => s.kind === 'map') ? mapFontCss() : '',
     });
   });
   const lines = result.scenes.map((s) => `- ${s.id ? s.id + ' ' : ''}${r2(s.start)}–${r2(s.end)}s ${s.kind}${s.made?.length ? ': ' + s.made.join(', ') : ''}`);
-  return text(`Built "${p.name}" (id: ${p.id}): ${p.width}x${p.height}, ${r2(result.duration)}s, ${result.clips} clips, look "${a.look}"${p.loudness ? `, sound to ${p.loudness} LUFS` : ''}.\n${lines.join('\n')}${result.warnings.length ? `\nNotes:\n- ${result.warnings.join('\n- ')}` : ''}\n\nNext: check_layout (no pictures needed), then render_frames with sheet:true at a few moments, then export_video.`);
+  return text(`Built "${p.name}" (id: ${p.id}): ${p.width}x${p.height}, ${r2(result.duration)}s, ${result.clips} clips, look "${a.look}"${p.loudness ? `, sound to ${p.loudness} LUFS` : ''}.\n${lines.join('\n')}${result.warnings.length ? `\nNotes:\n- ${result.warnings.join('\n- ')}` : ''}\n\nNext: check_layout (no pictures needed), more → check_voice for a new voice, then render_frames with sheet:true at a few moments, then export_video.`);
 });
+
+tool('check_voice', 'Listen to the voice (track A1) the way a narrated video is checked before it goes out: statements whose pitch goes up at the end (sound like questions), pauses where the text has no punctuation (sound like cuts), commas and full stops read straight through, clicks or breaths after the voice stops, sentences louder or quieter than the rest, pace. Uses transcripts or the subtitles for the text. Answers in a few lines.', {
+  project: projectArg,
+}, async ({ project }) => text(await checkVoice(store.resolveProjectId(project))), { readOnlyHint: true });
 
 tool('check_layout', 'Check a video\'s layout without looking at pictures: text running out of the frame, texts on top of each other, labels covering a photo\'s subject (its non-transparent part), photos cut off at the edges, text where Reels/TikTok/Shorts put their buttons. Answers in a few lines.', {
   project: projectArg,
@@ -854,13 +869,13 @@ const describeJob = (st) => {
 tool('export_video', 'Render the project to an MP4 file. Returns when finished, or after about 45 seconds with a job id to follow with export_status.', {
   project: projectArg,
   output: z.string().optional().describe('Absolute path of the .mp4 to write. Default: the workspace\'s exports folder.'),
-  quality: z.enum(['draft', 'standard', 'high']).default('standard').describe('draft: half size and fast, for a quick look.'),
+  quality: z.enum(['draft', 'standard', 'high', '4k']).default('standard').describe('draft: half size and fast, for a quick look. 4k: drawn at 2160 px on the short side (slower).'),
   subtitles: z.boolean().default(false).describe('Also write an .srt with the same name next to the video (for YouTube and players).'),
 }, async ({ project, output, quality, subtitles }) => {
   const id = store.resolveProjectId(project);
   const p = store.loadProject(id);
   const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
-  const out = output || path.join(workspaceDir(), 'exports', `${id}-${stamp}${quality === 'draft' ? '-draft' : ''}.mp4`);
+  const out = output || path.join(workspaceDir(), 'exports', `${id}-${stamp}${quality === 'draft' ? '-draft' : quality === '4k' ? '-4k' : ''}.mp4`);
   if (!/\.mp4$/i.test(out) || !path.isAbsolute(out)) throw new Error('output must be an absolute path ending in .mp4');
   if (subtitles) {
     const srt = subs.formatSubtitles(p, 'srt');
@@ -869,7 +884,7 @@ tool('export_video', 'Render the project to an MP4 file. Returns when finished, 
       fs.writeFileSync(out.replace(/\.mp4$/i, '.srt'), srt);
     }
   }
-  const q = { draft: { crf: 26, preset: 'veryfast', scale: 0.5 }, standard: { crf: 19, preset: 'medium' }, high: { crf: 16, preset: 'slow' } }[quality];
+  const q = m.exportSettings(quality, p);
   const { id: jobId, done } = jobs.startJob({ type: 'video', projectId: id, output: out, fps: p.fps, ...q });
   exportJobs.set(jobId, done);
   return text(describeJob(await jobs.waitJob(jobId, done, 45)));
@@ -895,7 +910,7 @@ tool('restore_version', 'Go back to a saved version (undo). The current state is
 if (extra.size) {
   // By topic, names only: the first call with a name gives its description and parameters.
   const TOPICS = [
-    ['Speech', 'transcribe, get_transcript, fix_transcript, rewrite_transcript, cut_ranges, remove_silences, set_captions (burned-in captions)'],
+    ['Speech', 'check_voice (pitch at sentence ends, pauses against punctuation, clicks, levels), transcribe, get_transcript, fix_transcript, rewrite_transcript, cut_ranges, remove_silences, set_captions (burned-in captions)'],
     ['Subtitle files', 'read_subtitles, import_subtitles, export_subtitles, find_material (narration, SRT, photos in a folder)'],
     ['Whole videos', 'make_narrated_video (narration + SRT + pictures), list_looks, save_look'],
     ['ElevenLabs', 'list_voices, generate_voiceover, generate_sound (effects, music)'],

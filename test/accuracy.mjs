@@ -34,13 +34,18 @@ model.addClip(p, { assetId: a.id, start: 0, in: 0, duration: 1 });          // f
 model.addClip(p, { assetId: a.id, start: 1, in: 2, duration: 0.5 });        // frames 60..74
 model.addClip(p, { assetId: a.id, start: 1.5, in: 0.5, duration: 1, speed: 2 }); // frames 15,17,19…
 store.saveProject(p);
-const output = path.join(tmp, 'out.mp4');
-const st = await jobs.startJob({ type: 'video', projectId: p.id, output, audio: false }).done;
-if (st.state !== 'done') throw new Error(JSON.stringify(st));
-const got = (await levels(output)).map(nearest);
 const want = [];
 for (let f = 0; f < 75; f++) want.push(f < 30 ? f : f < 45 ? 60 + (f - 30) : 15 + (f - 45) * 2);
-let wrong = 0;
-got.forEach((g, f) => { if (g !== want[f]) { wrong++; if (wrong <= 12) console.log(`  frame ${f}: shows source frame ${g}, expected ${want[f]}`); } });
-console.log(`${got.length} frames exported in ${st.seconds}s, ${wrong} wrong`);
-process.exit(wrong || got.length !== 75 ? 1 : 0);
+let failed = false;
+// Once in one piece, once drawn in three parts by three processes and joined: both must show the same frames.
+for (const workers of [1, 3]) {
+  const output = path.join(tmp, `out-${workers}.mp4`);
+  const st = await jobs.startJob({ type: 'video', projectId: p.id, output, audio: false, workers }).done;
+  if (st.state !== 'done') throw new Error(JSON.stringify(st));
+  const got = (await levels(output)).map(nearest);
+  let wrong = 0;
+  got.forEach((g, f) => { if (g !== want[f]) { wrong++; if (wrong <= 12) console.log(`  frame ${f}: shows source frame ${g}, expected ${want[f]}`); } });
+  console.log(`${got.length} frames exported in ${st.seconds}s by ${st.workers} process(es), ${wrong} wrong`);
+  if (wrong || got.length !== 75) failed = true;
+}
+process.exit(failed ? 1 : 0);

@@ -129,9 +129,18 @@ function apply(t){
   for(var i=0;i<as.length;i++){try{as[i].pause();as[i].currentTime=t*1000;}catch(e){}}
   if(typeof window.onFrame==='function'){try{window.onFrame(t,dur);}catch(e){console.error(e);}}
 }
+var painted=0;
 window.addEventListener('message',function(e){var m=e.data;if(!m||m.type!=='montaz:seek')return;dur=m.duration;apply(m.t);
-  requestAnimationFrame(function(){parent.postMessage({type:'montaz:ack',id:${JSON.stringify(id)},seq:m.seq},'*');});});
-function ready(){apply(0);parent.postMessage({type:'montaz:ready',id:${JSON.stringify(id)}},'*');}
+  var ack=function(){painted++;parent.postMessage({type:'montaz:ack',id:${JSON.stringify(id)},seq:m.seq},'*');};
+  // The frame's very first picture can take a few frames to reach the screen (a new process, a big SVG): wait for it.
+  if(painted)requestAnimationFrame(ack);else requestAnimationFrame(function(){requestAnimationFrame(function(){requestAnimationFrame(ack);});});});
+// A frame made before the page was laid out can run its scripts at size 0 (the exporter's first frame): drawings
+// sized from innerWidth then stay empty. Start such a frame once more, now that it has a size (window.name survives).
+var w0=innerWidth;
+function ready(){if(!w0&&window.name!=='montaz-again'){if(!innerWidth){requestAnimationFrame(ready);return;}window.name='montaz-again';location.reload();return;}
+  var go=function(){apply(0);parent.postMessage({type:'montaz:ready',id:${JSON.stringify(id)}},'*');};
+  // Embedded fonts (maps, titles) must be in before the first frame is measured and drawn.
+  if(document.fonts&&document.fonts.ready)document.fonts.ready.then(go,go);else go();}
 if(document.readyState==='complete')ready();else window.addEventListener('load',ready);
 })();</` + `script>`;
 
@@ -643,7 +652,6 @@ export async function settle() {
   });
   await Promise.all(waits);
   await document.fonts.ready;
-  await frame();
   await frame();
   return true;
 }

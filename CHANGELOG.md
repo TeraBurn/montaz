@@ -16,7 +16,7 @@
 - Dragging several selected clips on the timeline moves them together.
 
 **Fewer tokens for Claude**
-- The MCP server lists its 14 main tools in full and reaches the other 25 through one tool, `more` (it shows a tool's parameters on request). What every message carries went from about 43,000 to about 18,000 characters. `MONTAZ_ALL_TOOLS=1` lists every tool in full.
+- The MCP server lists its 14 main tools in full and reaches the other 26 through one tool, `more` (it shows a tool's parameters on request). What every message carries went from about 43,000 to about 18,000 characters. `MONTAZ_ALL_TOOLS=1` lists every tool in full.
 - `add_clips` / `update_clips` take a project's text styles by name (`preset: "label-yellow"`); a misspelt style field is now reported instead of ignored.
 
 **Stories in scenes ("Τα Ψάρια της Μεσογείου" style)**
@@ -28,6 +28,14 @@
 - `check_layout` (MCP): finds texts out of the frame, texts on top of each other, labels covering the subject of a photo, photos cut off and text in the Shorts/Reels button area — in words, without pictures.
 - `render_frames` with `sheet: true` returns all the moments in one small picture.
 - A project can set a loudness target (`loudness`, e.g. −14 LUFS) that the export applies.
+- A map of the Mediterranean as a scene (`map`): coastlines and borders from Natural Earth (public domain) drawn in the look's colours; seas, countries, islands, cities and straits by their Greek names appear on their spoken words; a route draws itself from place to place; the camera starts wide and moves in. Fonts travel inside the graphic, so it looks the same in the app and in the export.
+- A seabed under the water (`seabed`): sand, rocks, a Posidonia meadow or bushy algae whose blades sway.
+- `check_voice` (MCP): hears the narration the way the fish videos are checked — statements whose pitch goes up at the end, pauses where the text has no punctuation, punctuation read straight through, clicks or breaths after the voice stops, sentences louder or quieter than the rest, and the pace.
+
+**Export**
+- New quality "4K": the frames are drawn at 2160 px on the short side (2160×3840 for a Short, 3840×2160 for YouTube), so text and graphics are sharp, not enlarged afterwards.
+- Faster: the next frame is drawn while the encoder takes the previous one (simple videos export about a quarter faster). On machines with 12 or more cores, long videos are drawn in parts by several processes at once and joined without encoding again (`workers` in the export job); the frame-accuracy test checks both ways.
+- A motion graphic that started before the page had its size (the first frames of an export) is started again once it has one: the first scene of an export no longer misses its light rays.
 
 **Fixes**
 - An export whose starting program was closed midway (for example Claude's session) no longer shows "rendering" forever; its status says it stopped, so it can be started again.

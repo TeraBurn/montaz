@@ -7,7 +7,7 @@ import { SHORTCUTS } from './Editor';
 import { UpdatePill, UpdateQuestion, UpdatesSection } from './Updates';
 import { startUpdatePolling } from './update-state';
 import { Field, Icon, Modal, fmt, useT } from './ui';
-import { FORMATS } from '../shared/model.js';
+import { exportSettings, FORMATS } from '../shared/model.js';
 
 function Home() {
   const t = useT();
@@ -196,7 +196,7 @@ function ExportDialog({ close }: { close: () => void }) {
         output = await api.native<string>('pickSavePath', { defaultPath: `${project.name}.mp4` });
         if (!output) return;
       }
-      const q: Record<string, any> = { draft: { crf: 26, preset: 'veryfast', scale: 0.5 }, standard: { crf: 19, preset: 'medium' }, high: { crf: 16, preset: 'slow' } }[quality]!;
+      const q = exportSettings(quality, project);
       const r = await api.exportVideo(project.id, { output, subtitles: withSrt, ...q });
       setJobId(r.jobId);
       setJob({ state: 'starting', progress: 0, output: r.output });
@@ -211,6 +211,7 @@ function ExportDialog({ close }: { close: () => void }) {
     }
   };
   const running = job && job.state !== 'done' && job.state !== 'error' && job.state !== 'cancelled';
+  const sizeOf = (k: number) => `${Math.max(2, Math.round((project.width * k) / 2) * 2)}×${Math.max(2, Math.round((project.height * k) / 2) * 2)}`;
   const cancel = () => {
     if (running) api.cancelJob(jobId).catch(() => {});
     close();
@@ -223,9 +224,10 @@ function ExportDialog({ close }: { close: () => void }) {
             <option value="draft">{t('Draft (half size, fast)')}</option>
             <option value="standard">{t('Standard')}</option>
             <option value="high">{t('High')}</option>
+            <option value="4k">{t('4K (drawn at 4K, slower)')}</option>
           </select>
         </Field>
-        <p className="hint">{project.width}×{project.height} · {project.fps} fps · MP4 (H.264 + AAC)</p>
+        <p className="hint">{sizeOf(exportSettings(quality, project).scale || 1)} · {project.fps} fps · MP4 (H.264 + AAC)</p>
         {hasWords && <label className="check"><input type="checkbox" checked={withSrt} onChange={(e) => setWithSrt(e.target.checked)} /> {t('Also save subtitles (.srt) next to the video')}</label>}
         <footer><button onClick={close}>{t('Cancel')}</button><button className="primary" onClick={start}><Icon name="download" /> {t('Start export')}</button></footer>
       </>}

@@ -4,10 +4,12 @@ import { BrowserWindow } from 'electron';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { assetPath, loadProject } from '../core/project.mjs';
 import { ffmpegPath } from '../core/media.mjs';
 import { clipEnd, projectDuration } from '../shared/model.js';
+import { cancelJob, readStatus, startJob } from '../core/render-client.mjs';
 
 const even = (n) => Math.max(2, Math.round(n / 2) * 2);
 
@@ -52,29 +54,33 @@ function audioPlan(p, projectId, start, end) {
   return { inputs, filter: filters.join(';'), map: '[aout]' };
 }
 
-export async function runJob(job, baseUrl, token) {
-  const status = (s) => fs.writeFileSync(job.statusFile, JSON.stringify({ id: job.id, type: job.type, output: job.output, ...s }));
-  const p = loadProject(job.projectId);
-  const W = p.width;
-  const H = p.height;
-  status({ state: 'preparing', progress: 0 });
 
-  // The page is the stage plus a thin strip below it. The strip's colour encodes a frame counter, so a captured
-  // picture can be proven to belong to the frame that was asked for (the compositor may still hold an older one).
-  const STRIP = 4;
+// The page is the stage plus a thin strip below it. The strip's colour encodes a frame counter, so a captured
+// picture can be proven to belong to the frame that was asked for (the compositor may still hold an older one).
+const STRIP = 4;
+
+/**
+ * An offscreen window showing the stage, drawn `scale` times larger than the project's size. The page keeps its
+ * layout (CSS pixels are the project's pixels) and the browser draws text, shapes and pictures at the higher
+ * resolution, so 4K is really drawn in 4K, not stretched afterwards.
+ */
+async function openStage({ W, H, scale, baseUrl, token, projectId }) {
+  const ww = Math.round(W * scale);
+  const wh = Math.round((H + STRIP) * scale);
   const win = new BrowserWindow({
     show: false,
-    width: W,
-    height: H + STRIP,
+    width: ww,
+    height: wh,
     useContentSize: true,
     frame: false,
     enableLargerThanScreen: true,
-    webPreferences: { offscreen: true, backgroundThrottling: false },
+    // An in-memory session of its own: the zoom used for 4K must not stick to the editor's window.
+    webPreferences: { offscreen: true, backgroundThrottling: false, zoomFactor: scale, partition: 'montaz-render' },
   });
   const wc = win.webContents;
   wc.setAudioMuted(true);
-  wc.setFrameRate(60);
-  win.setContentSize(W, H + STRIP);
+  wc.setFrameRate(240);
+  win.setContentSize(ww, wh);
 
   let waiter = null;
   wc.on('paint', (_e, _dirty, image) => {
@@ -87,7 +93,8 @@ export async function runJob(job, baseUrl, token) {
     if (e.level === 'error' || e.level === 3) console.log('[page]', e.message);
   });
 
-  await wc.loadURL(`${baseUrl}/?token=${token}&render=1&project=${encodeURIComponent(job.projectId)}`);
+  await wc.loadURL(`${baseUrl}/?token=${token}&render=1&project=${encodeURIComponent(projectId)}`);
+  if (scale !== 1) wc.setZoomFactor(scale);
   await wc.executeJavaScript(`new Promise((res, rej) => { const t0 = Date.now(); const t = () => (window.__montaz && window.__montaz.ready) ? res(true) : (Date.now() - t0 > 30000 ? rej(new Error('The render page did not start.')) : setTimeout(t, 30)); t(); })`);
 
   const nextPaint = () =>
@@ -139,82 +146,205 @@ export async function runJob(job, baseUrl, token) {
     return { image: stage, size: { width: size.width, height: stageH } };
   };
 
+  return {
+    wc,
+    grab,
+    unverified: () => unverified,
+    close: () => {
+      if (!win.isDestroyed()) win.destroy();
+    },
+  };
+}
+
+/**
+ * How many processes draw at once. One export keeps about six cores busy (drawing, copying, encoding), so a part
+ * of its own pays off only on bigger machines: 1 up to 11 cores, then one more per 6 cores, at most 4 (2 for 4K).
+ */
+export function workersFor(totalFrames, scale = 1, requested) {
+  if (requested) return Math.max(1, Math.min(8, Math.floor(requested), Math.ceil(totalFrames / 30)));
+  if (totalFrames < 240) return 1;
+  const cores = os.cpus()?.length || 2;
+  return Math.max(1, Math.min(scale > 1.5 ? 2 : 4, Math.floor(cores / 6), Math.floor(totalFrames / 120)));
+}
+
+/** Frames [from, to) of the export into a video-only file. */
+async function renderChunk({ stage, from, to, start, fps, outW, outH, job, file, onFrame, stop }) {
+  let ff = null;
+  let fferr = '';
+  let ffClosed = false;
+  let closed = null;
+  let fw = 0;
+  let fh = 0;
+  for (let f = from; f < to; f++) {
+    if (stop.error) break;
+    const frame = await stage.grab(start + f / fps);
+    if (!ff) {
+      fw = frame.size.width;
+      fh = frame.size.height;
+      const args = ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'bgra', '-s', `${fw}x${fh}`, '-r', String(fps), '-i', 'pipe:0'];
+      if (fw !== outW || fh !== outH) args.push('-vf', `scale=${outW}:${outH}:flags=lanczos`);
+      args.push('-c:v', 'libx264', '-preset', job.preset || 'medium', '-crf', String(job.crf ?? 18), '-pix_fmt', 'yuv420p', '-r', String(fps), '-frames:v', String(to - from), file);
+      ff = spawn(ffmpegPath(), args, { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
+      ff.stderr.on('data', (d) => (fferr = (fferr + d).slice(-2000)));
+      closed = new Promise((res) => ff.on('close', (code) => ((ffClosed = true), res(code))));
+      ff.stdin.on('error', () => {});
+      stop.kill.push(() => ff.kill());
+    }
+    if (ffClosed) break;
+    let buf = frame.image.toBitmap();
+    if (frame.size.width !== fw || frame.size.height !== fh) buf = frame.image.resize({ width: fw, height: fh }).toBitmap();
+    try {
+      // The next frame is drawn while FFmpeg takes this one; wait only when three frames are queued.
+      ff.stdin.write(buf);
+      if (ff.stdin.writableLength > 3 * buf.length) await Promise.race([once(ff.stdin, 'drain'), closed]);
+    } catch {
+      break; // FFmpeg went away; its own message is reported below
+    }
+    onFrame();
+  }
+  if (!ff) return;
+  ff.stdin.end();
+  const code = await closed;
+  if (code !== 0 && !stop.error) throw new Error(`FFmpeg failed while encoding (code ${code}, frames ${fw}x${fh}): ${fferr.slice(-600)}`);
+}
+
+export async function runJob(job, baseUrl, token) {
+  const status = (s) => fs.writeFileSync(job.statusFile, JSON.stringify({ id: job.id, type: job.type, output: job.output, ...s }));
+  const p = loadProject(job.projectId);
+  const W = p.width;
+  const H = p.height;
+  status({ state: 'preparing', progress: 0 });
+  const open = (scale) => openStage({ W, H, scale, baseUrl, token, projectId: job.projectId });
+
+  if (job.type === 'frames' || job.type === 'layout') {
+    const stage = await open(1);
+    try {
+      if (job.type === 'frames') {
+        for (let i = 0; i < job.times.length; i++) {
+          const { image, size } = await stage.grab(job.times[i]);
+          const max = job.maxSize || 720;
+          const k = Math.min(1, max / Math.max(size.width, size.height));
+          const out = k < 1 ? image.resize({ width: Math.round(size.width * k), quality: 'good' }) : image;
+          fs.writeFileSync(job.outputs[i], out.toJPEG(82));
+        }
+        status({ state: 'done', progress: 1, outputs: job.outputs });
+      } else {
+        // Where every visible piece is at each time (boxes in frame pixels), for the layout check.
+        const samples = [];
+        let seq = 1000;
+        for (const t of job.times) {
+          await stage.wc.executeJavaScript(`window.__montaz.seek(${t}, ${++seq})`);
+          samples.push({ t, items: await stage.wc.executeJavaScript('window.__montaz.layout()') });
+        }
+        fs.writeFileSync(job.output, JSON.stringify({ width: W, height: H, samples }));
+        status({ state: 'done', progress: 1, output: job.output });
+      }
+    } finally {
+      stage.close();
+    }
+    return;
+  }
+
+  const stop = { error: null, kill: [] };
+
+  if (job.type === 'chunk') {
+    // One part of a bigger export, started by the export's own process: frames [from, to) into a video-only file.
+    // It stops by itself if that process goes away (the export was cancelled).
+    const watch = setInterval(() => {
+      try {
+        process.kill(job.parentPid, 0);
+      } catch (e) {
+        if (e.code !== 'EPERM') {
+          stop.error = new Error('The export that started this part has stopped.');
+          stop.kill.forEach((k) => k());
+        }
+      }
+    }, 1000);
+    const stage = await open(job.scale || 1);
+    let done = 0;
+    try {
+      await renderChunk({ stage, from: job.from, to: job.to, start: job.start, fps: job.fps, outW: job.outW, outH: job.outH, job, file: job.output, stop, onFrame: () => ++done % 5 === 0 && status({ state: 'rendering', frame: done, total: job.to - job.from }) });
+      if (stop.error) throw stop.error;
+      status({ state: 'done', progress: 1, frame: done, total: job.to - job.from, unverifiedFrames: stage.unverified() || undefined });
+    } finally {
+      clearInterval(watch);
+      stage.close();
+    }
+    return;
+  }
+
+  const fps = job.fps || p.fps || 30;
+  const duration = projectDuration(p);
+  if (duration <= 0) throw new Error('The timeline is empty, so there is nothing to export.');
+  const start = Math.max(0, job.start || 0);
+  const end = Math.min(duration, job.end || duration);
+  const total = Math.max(1, Math.round((end - start) * fps));
+  const scale = Math.min(4, Math.max(0.25, Number(job.scale) || 1));
+  const outW = even(W * scale);
+  const outH = even(H * scale);
+
+  // Long videos are drawn in parts at the same time, each by its own Montaz process (one process hands over
+  // its frames one at a time, so more windows in one process would not be faster). The parts are joined without
+  // encoding again, and the sound is mixed over the whole.
+  const n = workersFor(total, scale, job.workers);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'montaz-export-'));
+  const parts = Array.from({ length: n }, (_, i) => ({ from: Math.round((total * i) / n), to: Math.round((total * (i + 1)) / n), file: path.join(tmp, `part${i}.mp4`) }));
+  const t0 = Date.now();
+  let mine = 0;
+  let others = [];
+  let stage = null;
+  let unverified = 0;
+  const progress = () => {
+    const done = mine + others.reduce((s, o) => s + (readStatus(o.id).frame || 0), 0);
+    const elapsed = (Date.now() - t0) / 1000;
+    status({ state: 'rendering', progress: Math.min(1, done / total), frame: done, total, eta: done ? Math.round((elapsed / done) * (total - done)) : null, workers: n });
+  };
+  const ticker = setInterval(progress, 700);
   try {
-    if (job.type === 'frames') {
-      for (let i = 0; i < job.times.length; i++) {
-        const { image, size } = await grab(job.times[i]);
-        const max = job.maxSize || 720;
-        const k = Math.min(1, max / Math.max(size.width, size.height));
-        const out = k < 1 ? image.resize({ width: Math.round(size.width * k), quality: 'good' }) : image;
-        fs.writeFileSync(job.outputs[i], out.toJPEG(82));
-      }
-      status({ state: 'done', progress: 1, outputs: job.outputs });
-      return;
+    if (n > 1) {
+      others = parts.slice(1).map((part) => ({ part, ...startJob({ type: 'chunk', projectId: job.projectId, output: part.file, from: part.from, to: part.to, start, fps, outW, outH, scale, crf: job.crf, preset: job.preset, parentPid: process.pid }) }));
     }
-    if (job.type === 'layout') {
-      // Where every visible piece is at each time (boxes in frame pixels), for the layout check.
-      const samples = [];
-      for (const t of job.times) {
-        await wc.executeJavaScript(`window.__montaz.seek(${t}, ${++seq})`);
-        samples.push({ t, items: await wc.executeJavaScript('window.__montaz.layout()') });
-      }
-      fs.writeFileSync(job.output, JSON.stringify({ width: W, height: H, samples }));
-      status({ state: 'done', progress: 1, output: job.output });
-      return;
-    }
+    stage = await open(scale);
+    const results = await Promise.all([
+      renderChunk({ stage, ...parts[0], start, fps, outW, outH, job, stop, onFrame: () => mine++ }).catch((e) => {
+        stop.error = stop.error || e;
+      }),
+      ...others.map((o) =>
+        o.done.then((st) => {
+          if (st.state !== 'done') stop.error = stop.error || new Error(st.error || `A part of the export stopped (${st.state}).`);
+          return st;
+        }),
+      ),
+    ]);
+    if (stop.error) throw stop.error;
+    unverified = stage.unverified() + results.slice(1).reduce((s, st) => s + (st?.unverifiedFrames || 0), 0);
+    stage.close();
+    clearInterval(ticker);
 
-    const fps = job.fps || p.fps || 30;
-    const duration = projectDuration(p);
-    if (duration <= 0) throw new Error('The timeline is empty, so there is nothing to export.');
-    const start = Math.max(0, job.start || 0);
-    const end = Math.min(duration, job.end || duration);
-    const total = Math.max(1, Math.round((end - start) * fps));
-    const scale = job.scale || 1;
-    const outW = even(W * scale);
-    const outH = even(H * scale);
-
-    const first = await grab(start);
-    const { width: fw, height: fh } = first.size;
+    status({ state: 'rendering', progress: 1, frame: total, total, eta: 0, workers: n, step: 'sound' });
+    const list = path.join(tmp, 'parts.txt');
+    fs.writeFileSync(list, parts.map((x) => `file '${x.file.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'));
     const audio = job.audio === false ? null : audioPlan(p, job.projectId, start, end);
     fs.mkdirSync(path.dirname(job.output), { recursive: true });
-    const args = ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'bgra', '-s', `${fw}x${fh}`, '-r', String(fps), '-i', 'pipe:0'];
+    const args = ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list];
     if (audio) args.push(...audio.inputs);
-    const vf = fw !== outW || fh !== outH ? `[0:v]scale=${outW}:${outH}:flags=lanczos[vout]` : null;
-    const fc = [vf, audio && audio.filter].filter(Boolean).join(';');
-    if (fc) args.push('-filter_complex', fc);
-    args.push('-map', vf ? '[vout]' : '0:v');
+    if (audio?.filter) args.push('-filter_complex', audio.filter);
+    args.push('-map', '0:v');
     if (audio) args.push('-map', audio.map, '-c:a', 'aac', '-b:a', '192k', '-ar', '48000');
-    args.push('-c:v', 'libx264', '-preset', job.preset || 'medium', '-crf', String(job.crf ?? 18), '-pix_fmt', 'yuv420p', '-r', String(fps), '-t', String(total / fps), '-movflags', '+faststart', job.output);
-
-    const ff = spawn(ffmpegPath(), args, { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
+    args.push('-c:v', 'copy', '-t', String(total / fps), '-movflags', '+faststart', job.output);
+    const ff = spawn(ffmpegPath(), args, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
     let fferr = '';
     ff.stderr.on('data', (d) => (fferr = (fferr + d).slice(-2000)));
-    let ffClosed = false;
-    const closed = new Promise((res) => ff.on('close', (code) => ((ffClosed = true), res(code))));
-    ff.stdin.on('error', () => {});
-
-    const t0 = Date.now();
-    for (let f = 0; f < total; f++) {
-      const frame = f === 0 ? first : await grab(start + f / fps);
-      if (ffClosed) break;
-      let buf = frame.image.toBitmap();
-      if (frame.size.width !== fw || frame.size.height !== fh) buf = frame.image.resize({ width: fw, height: fh }).toBitmap();
-      try {
-        if (!ff.stdin.write(buf)) await Promise.race([once(ff.stdin, 'drain'), closed]);
-      } catch {
-        break; // FFmpeg went away; its own message is reported below
-      }
-      if (f % 5 === 0 || f === total - 1) {
-        const elapsed = (Date.now() - t0) / 1000;
-        status({ state: 'rendering', progress: (f + 1) / total, frame: f + 1, total, eta: Math.round((elapsed / (f + 1)) * (total - f - 1)) });
-      }
-    }
-    ff.stdin.end();
-    const code = await closed;
-    if (code !== 0) throw new Error(`FFmpeg failed while encoding (code ${code}, first frame ${fw}x${fh}): ${fferr.slice(-600)}`);
+    const [code] = await once(ff, 'close');
+    if (code !== 0) throw new Error(`FFmpeg failed while joining the parts and mixing the sound (code ${code}): ${fferr.slice(-600)}`);
     const size = fs.statSync(job.output).size;
-    status({ state: 'done', progress: 1, frame: total, total, duration: total / fps, width: outW, height: outH, bytes: size, seconds: Math.round((Date.now() - t0) / 100) / 10, unverifiedFrames: unverified || undefined });
+    status({ state: 'done', progress: 1, frame: total, total, duration: total / fps, width: outW, height: outH, bytes: size, seconds: Math.round((Date.now() - t0) / 100) / 10, workers: n, unverifiedFrames: unverified || undefined });
   } finally {
-    if (!win.isDestroyed()) win.destroy();
+    clearInterval(ticker);
+    if (stage) stage.close();
+    if (others.length) {
+      for (const o of others) cancelJob(o.id);
+    }
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
 }

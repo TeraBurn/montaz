@@ -126,6 +126,17 @@ export function projectDuration(p) {
   return r3(d);
 }
 
+/**
+ * Encoder settings for an export quality. "4k" draws the frames at 2160 px on the short side (3840×2160, or
+ * 2160×3840 for vertical), so text and graphics are sharp at that size, not enlarged afterwards.
+ */
+export function exportSettings(quality, p) {
+  if (quality === 'draft') return { crf: 26, preset: 'veryfast', scale: 0.5 };
+  if (quality === 'high') return { crf: 16, preset: 'slow' };
+  if (quality === '4k') return { crf: 18, preset: 'medium', scale: r3(2160 / Math.min(p.width, p.height)) };
+  return { crf: 19, preset: 'medium' };
+}
+
 export function allClips(p) {
   const out = [];
   for (const t of p.tracks) for (const c of t.clips) out.push({ track: t, clip: c });

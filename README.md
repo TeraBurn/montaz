@@ -17,7 +17,7 @@ Windows · macOS · MIT licence · <a href="#ελληνικά">Ελληνικά 
 
 You describe the video. Claude imports your footage, looks at it, writes and records a voiceover with ElevenLabs, cuts the picture to the narration, adds captions, titles, motion graphics and music, checks the rendered frames and exports an MP4. You watch every change appear live in the app, and you can take over at any moment: drag clips, trim, retype a caption, change a colour, without waiting for Claude.
 
-- **Claude edits through MCP**: 39 tools for cutting, titles, captions, subtitle files, graphics, voice, music, whole videos from a story, layout checks, project files and export. Only the 14 main ones are listed in full (the rest are one call away), so each message stays small. Claude *sees* the footage and its own result before it says it is done.
+- **Claude edits through MCP**: 40 tools for cutting, titles, captions, subtitle files, graphics, voice, music, whole videos from a story, layout checks, project files and export. Only the 14 main ones are listed in full (the rest are one call away), so each message stays small. Claude *sees* the footage and its own result before it says it is done.
 - **You edit by hand** in a normal timeline: split, trim, move, duplicate, keyboard shortcuts, undo. Every change, yours or Claude's, is a version you can go back to.
 - **Captions and subtitles**: word-by-word captions in 10 styles (highlight, box, pop, reveal, karaoke, classic subtitles…), corrected by double-clicking a line; **SRT / WebVTT / text** export, and SRT import as editable subtitles.
 - **ElevenLabs** with your own key: voiceover with word timings, transcription, sound effects, music.
@@ -87,7 +87,7 @@ The key stays in `~/.montaz/config.json` on your computer and is never shown to 
 | Motion graphics | HTML/CSS written by Claude (or you), scrubbed in sync with the timeline, sandboxed |
 | Sound | ElevenLabs voice, effects and music; volume, fades, speed |
 | Projects | Autosave; History with every version; `.montaz` files to save, send and open; double-click a `.montaz` file to open it |
-| Export | Frame-exact MP4 (H.264 + AAC), draft/standard/high |
+| Export | Frame-exact MP4 (H.264 + AAC), draft/standard/high/4K (drawn at 4K) |
 
 Full walkthrough: **[User guide](docs/USER-GUIDE.md)** · Greek: **[Οδηγός χρήσης](docs/el/ODIGOS.md)**.
 
@@ -107,7 +107,7 @@ What is planned and where help is most welcome: [Roadmap](docs/ROADMAP.md).
 
 The project model and every timeline operation are pure functions in `shared/`, used by the UI, the local server and the MCP server alike. Layout, commands and the things that are easy to get wrong: [CLAUDE.md](CLAUDE.md). Tests: `npm test`, `node test/accuracy.mjs`, `node test/mcp.mjs`, `node test/files.mjs`, `node test/elevenlabs.mjs`. Installers: `npm run dist:win` / `npm run dist:mac`, or Actions → CI → Run workflow.
 
-The exporter renders the same React stage as the preview in an offscreen window and verifies every captured frame, so what you see is what you get. FFmpeg is a separate program under its own licence.
+The exporter renders the same React stage as the preview in an offscreen window and verifies every captured frame, so what you see is what you get. FFmpeg is a separate program under its own licence. The Mediterranean map is drawn from [Natural Earth](https://www.naturalearthdata.com/) data (public domain).
 
 ---
 

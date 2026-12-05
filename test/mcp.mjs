@@ -152,12 +152,12 @@ const story = await call('make_story', {
   fishVideos: { root: fv, fish: 'rainbow-wrasse', video: 'short' },
   scenes: [
     { id: 'hook', headline: { text: 'Αλλάζει φύλο!' } },
-    { id: 'marks', mood: 'warm', chips: [{ text: 'μαύρη κηλίδα', at: 'κηλιδα', until: 'πορτοκαλι' }, { text: 'πορτοκαλί λωρίδα', at: 'πορτοκαλι', color: 'accent' }], rings: [{ x: 600, y: 400, r: 120, at: 'μαυρη' }] },
+    { id: 'marks', mood: 'warm', seabed: 'posidonia+rocks', chips: [{ text: 'μαύρη κηλίδα', at: 'κηλιδα', until: 'πορτοκαλι' }, { text: 'πορτοκαλί λωρίδα', at: 'πορτοκαλι', color: 'accent' }], rings: [{ x: 600, y: 400, r: 120, at: 'μαυρη' }] },
   ],
 });
 if (!/Built "Ιστορία γύλου".*1080x1920, 9s/.test(story.txt) || !/marks 2–5s fish: 1 photo, 2 labels, 1 ring/.test(story.txt) || !/reveal .*name/.test(story.txt) || /Notes:/.test(story.txt)) throw new Error('make_story result unexpected');
 const sp = await call('get_project', { project: 'Ιστορία γύλου' });
-for (const want of ['Αλλάζει φύλο!', 'μαύρη κηλίδα', 'ή αλλιώς ιουλίδα', 'Coris julis', 'Τα Ψάρια', 'example.org', '| ring']) if (!sp.txt.includes(want)) throw new Error(`story lacks "${want}"`);
+for (const want of ['Αλλάζει φύλο!', 'μαύρη κηλίδα', 'ή αλλιώς ιουλίδα', 'Coris julis', 'Τα Ψάρια', 'example.org', '| ring', 'Ocean (warm, posidonia+rocks)']) if (!sp.txt.includes(want)) throw new Error(`story lacks "${want}"`);
 const lay = await call('check_layout', { project: 'Ιστορία γύλου' });
 if (!/Checked \d+ moments/.test(lay.txt) || /overlap|covers/.test(lay.txt)) throw new Error('check_layout found labels on top of each other or on the fish');
 const sheet = await call('render_frames', { project: 'Ιστορία γύλου', times: [1, 3.5, 5.5, 8], sheet: true });
@@ -182,6 +182,17 @@ const plain = await call('make_story', {
   scenes: [{ start: 0, headline: { text: 'Γεια!' } }, { at: 'ειναι', chips: [{ text: 'πολύχρωμος', at: 'πολυχρωμος' }] }],
 });
 if (!/Built "Απλή ιστορία"/.test(plain.txt) || !/1 label/.test(plain.txt)) throw new Error('make_story from a narration failed');
+// A map of the Mediterranean: places by Greek name on their words, a route, and a place it does not know.
+const mapped = await call('make_story', {
+  project: 'Απλή ιστορία', look: 'Ωκεανός', narration: voiceFile, subtitles: path.join(typed, 'Γύλος – Short υπότιτλοι.srt'), photos: [path.join(typed, 'gylos-0.png')],
+  scenes: [{ start: 0 }, { at: 'ειναι', id: 'map', map: { labels: ['Μεσόγειος', { text: 'Κρήτη', at: 'πολυχρωμος' }, 'Ατλαντίδα'], route: { points: ['Γιβραλτάρ', 'Σικελία', 'Κρήτη'] } } }],
+});
+if (!/map: map, 2 places, route/.test(mapped.txt) || !/No place called "Ατλαντίδα"/.test(mapped.txt)) throw new Error(`make_story map scene unexpected:\n${mapped.txt}`);
+const mapSheet = await call('render_frames', { project: 'Απλή ιστορία', times: [4.4], sheet: true });
+fs.writeFileSync(path.join(process.env.MONTAZ_TEST_OUT || tmp, 'mcp-map.jpg'), Buffer.from(mapSheet.imgs[0].data, 'base64'));
+// The voice check hears the narration (here plain tones) against the subtitles' punctuation.
+const voice = await call('check_voice', { project: 'Ιστορία γύλου' });
+if (!/^Voice: [\d.]+s in \d+ sentences?, \d+ words/.test(voice.txt)) throw new Error(`check_voice result unexpected:\n${voice.txt}`);
 
 await client.close();
 console.log('\nMCP test finished.');

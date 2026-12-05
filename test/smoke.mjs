@@ -81,4 +81,40 @@ const exported = await probe(output);
 ok(exported.width === 1080 && exported.height === 1920, `size ${exported.width}x${exported.height}`);
 ok(Math.abs(exported.duration - 4.7) < 0.15, `duration ${exported.duration}s`);
 ok(exported.hasAudio, 'has sound');
+
+console.log('6. 4K settings, map places, voice check');
+const k4 = model.exportSettings('4k', { width: 1080, height: 1920 });
+ok(k4.scale === 2 && model.exportSettings('draft', p).scale === 0.5, '4K draws a 1080×1920 project at 2× (2160×3840)');
+const maps = await import('../shared/maps.js');
+const crete = maps.resolveLabel({ text: 'κρητη' });
+ok(crete.kind === 'pin' && Math.abs(crete.lonlat[0] - 24.9) < 0.5, 'a place by name, accents and case ignored');
+ok(/No place called "Ατλαντίδα"/.test(maps.resolveLabel({ text: 'Ατλαντίδα' }).error || ''), 'an unknown place is an error with the list');
+const cam = maps.fitCamera([maps.findPlace('Γιβραλτάρ')[1], maps.findPlace('Κρήτη')[1]], 9 / 16);
+ok(cam.lon > 5 && cam.lon < 15 && cam.zoom > 0.2, `camera fitted between Gibraltar and Crete: ${JSON.stringify(cam)}`);
+const looks = await import('../shared/looks.js');
+ok(/posidonia|blades/.test(looks.oceanBackHtml('shallow', 'posidonia+rocks')) && looks.oceanBackHtml('shallow', 'posidonia+rocks').length > looks.oceanBackHtml('shallow').length, 'ocean with a Posidonia seabed');
+const vc = await import('../core/voicecheck.mjs');
+// Tones with a few harmonics stand in for a voice: the first sentence falls at its end, the second rises,
+// there is a gap where the text has no comma, and a short click after the voice stops.
+const R = vc.RATE;
+const voiceBuf = new Float32Array(R * 6);
+let vph = 0;
+const voiceTone = (a, b, f0, f1, amp = 0.2) => {
+  for (let i = Math.round(a * R); i < Math.round(b * R); i++) {
+    const k = Math.max(0, Math.min(1, (i / R - (b - 0.4)) / 0.4));
+    vph += (2 * Math.PI * (f0 + (f1 - f0) * k)) / R;
+    voiceBuf[i] = amp * (Math.sin(vph) + 0.5 * Math.sin(2 * vph) + 0.3 * Math.sin(3 * vph));
+  }
+};
+voiceTone(0.2, 1.8, 180, 120);
+voiceTone(2.3, 3.6, 160, 160);
+voiceTone(4.0, 5.0, 160, 230);
+voiceTone(5.3, 5.36, 300, 300, 0.3);
+const vwords = [['Ένα', 0.2], ['δύο', 0.7], ['τρία.', 1.2], ['Τέσσερα', 2.3], ['πέντε', 3.0], ['έξι', 4.0], ['εφτά.', 4.5]].map(([text, t]) => ({ text, t }));
+const heard = vc.analyzeVoice({ samples: voiceBuf, words: vwords, clips: [{ start: 0, end: 2, name: 'one' }, { start: 2.2, end: 5.5, name: 'two' }] });
+ok(heard.issues.rising.length === 1 && heard.issues.rising[0].t === 2.3, `the rising statement is found (${JSON.stringify(heard.issues.rising)})`);
+ok(heard.issues.pauses.length === 1 && heard.issues.pauses[0].word === 'πέντε', 'the pause without a comma is found');
+ok(heard.issues.bursts.length === 1, 'the click after the voice is found');
+ok(/Endings that go UP/.test(vc.describeVoice(heard, 'test')), 'the report names the problem');
+
 console.log(`\nAll good. Output in ${out} (job ${id})`);

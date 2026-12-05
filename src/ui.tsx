@@ -142,6 +142,7 @@ const el: Record<string, string> = {
   'Export video': 'Εξαγωγή βίντεο',
   Quality: 'Ποιότητα',
   'Draft (half size, fast)': 'Πρόχειρο (μισό μέγεθος, γρήγορο)',
+  '4K (drawn at 4K, slower)': '4K (σχεδιασμένο σε 4K, πιο αργό)',
   Standard: 'Κανονική',
   High: 'Υψηλή',
   'Start export': 'Έναρξη εξαγωγής',

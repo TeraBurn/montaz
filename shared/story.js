@@ -8,6 +8,7 @@
 import { addClip, ensureTrack, pictureRect, wordTime } from './model.js';
 import { importSubtitles } from './subtitles.js';
 import { dimHtml, OCEAN_FRONT_HTML, oceanBackHtml } from './looks.js';
+import { findPlace, fitCamera, mapHtml, resolveLabel } from './maps.js';
 
 const r3 = (n) => Math.round(n * 1000) / 1000;
 const FADE = 0.5; // scenes cross-fade over 15 frames
@@ -41,7 +42,10 @@ const luminance = (hex) => {
  *   ambience    { assetId, duration } a quiet loop under the voice (look.ambience.volume)
  *   brand       { icon?: assetId, text? }   backdrop: assetId (full-frame photo for the end cards)
  *   assets      the project's assets (sizes of photos)
- *   scenes      [{ start, end, kind?: fish|reveal|full|cta, mood?, fish?: [{ assetId, x?, y?, width?, flip?, swim?, rotate? }],
+ *   mapFontCss  @font-face rules (data: URLs) for the map's labels
+ *   scenes      [{ start, end, kind?: fish|reveal|full|cta|map, mood?, seabed?: 'posidonia+rocks'…,
+ *                 map?: { labels?: [name | { text, place?, lon?, lat?, kind?, at?, until? }], route?: { points: [name | [lon, lat]], at?, until?, color? },
+ *                         camera?: [{ at?, place? | lon, lat, zoom? }] }, fish?: [{ assetId, x?, y?, width?, flip?, swim?, rotate? }],
  *                 headline?: { text, at?, until?, size?, y? }, chips?: [{ text, at?, until?, color?, x?, y?, row?, size? }],
  *                 rings?: [{ x, y, r?, rx?, ry?, at?, until?, on?, dashed?, color?, rotate? }],
  *                 name?, alt?, altAt?, latin?, thumbnail?: assetId, title?, channel?, pill?, url? }]
@@ -130,15 +134,18 @@ export function buildStory(p, opts) {
   p.styles = lookStyles(look);
   const presetOf = (c) => ({ accent: 'label-yellow', yellow: 'label-yellow', danger: 'label-red', red: 'label-red', card: 'label', white: 'label-white' })[c || 'card'] || (p.styles['label-' + c] ? 'label-' + c : undefined);
 
-  // Background: one drawn ocean per run of scenes with the same mood; the water's front layer over the pictures.
+  // Background: one drawn ocean per run of scenes with the same mood and seabed; the water's front layer over the pictures.
   const oceanScenes = scenes.filter((s) => s.kind === 'fish' || s.kind === 'reveal');
+  const bedOf = (s) => (Array.isArray(s.seabed) ? s.seabed.join('+') : s.seabed || '');
+  const waterOf = (s) => `${s.mood || 'shallow'}|${bedOf(s)}`;
   for (let i = 0; i < oceanScenes.length; ) {
     const mood = oceanScenes[i].mood || 'shallow';
+    const bed = bedOf(oceanScenes[i]);
     let j = i;
-    while (j + 1 < oceanScenes.length && (oceanScenes[j + 1].mood || 'shallow') === mood && oceanScenes[j + 1].i === oceanScenes[j].i + 1) j++;
+    while (j + 1 < oceanScenes.length && waterOf(oceanScenes[j + 1]) === waterOf(oceanScenes[i]) && oceanScenes[j + 1].i === oceanScenes[j].i + 1) j++;
     const a = span(oceanScenes[i]);
     const b = span(oceanScenes[j]);
-    add({ type: 'graphic', html: oceanBackHtml(mood), start: a.start, duration: r3(b.end - a.start), fadeIn: a.fadeIn, name: `Ocean (${mood})` }, 'V1');
+    add({ type: 'graphic', html: oceanBackHtml(mood, bed), start: a.start, duration: r3(b.end - a.start), fadeIn: a.fadeIn, name: `Ocean (${mood}${bed ? ', ' + bed : ''})` }, 'V1');
     add({ type: 'graphic', html: OCEAN_FRONT_HTML, start: a.start, duration: r3(b.end - a.start), fadeIn: a.fadeIn, fadeOut: b.fadeOut, name: 'Bubbles' }, 'V4');
     i = j + 1;
   }
@@ -173,6 +180,56 @@ export function buildStory(p, opts) {
       },
       'V2',
     );
+  };
+
+  // A map of the Mediterranean: places that appear on their words, a route that draws itself, a camera that moves in.
+  // Times inside the map are seconds from the map clip's start (the scene's start).
+  const mapScene = (s, sp) => {
+    const spec = s.map || {};
+    const local = (v, fallback, what) => r3(Math.max(0, timeOf(s, v, sp.start + fallback, what) - sp.start));
+    const until = (v, what) => {
+      if (v == null) return null;
+      const u = timeOf(s, v, null, what + ' (until)', s.start);
+      return u == null ? null : r3(u - sp.start);
+    };
+    const labels = [];
+    (spec.labels || []).forEach((l0) => {
+      const l = typeof l0 === 'string' ? { text: l0 } : l0;
+      const r = resolveLabel(l);
+      if (r.error) return warnings.push(`Map in scene ${s.i + 1}: ${r.error}`);
+      labels.push({ text: r.text, lonlat: r.lonlat, kind: r.kind, t: local(l.at, 0.6 + labels.length * 0.5, `place "${r.text}"`), until: until(l.until, `place "${r.text}"`) });
+    });
+    let route = null;
+    if (spec.route?.points?.length) {
+      const points = [];
+      for (const pt of spec.route.points) {
+        if (Array.isArray(pt)) points.push(pt);
+        else {
+          const f = findPlace(pt);
+          if (f) points.push([f[1][0], f[1][1]]);
+          else warnings.push(`Map in scene ${s.i + 1}: no place called "${pt}" on the route; give [lon, lat].`);
+        }
+      }
+      if (points.length > 1) {
+        const t0 = local(spec.route.at, 0.8, 'route');
+        const t1 = until(spec.route.until, 'route');
+        route = { points, t0, t1: t1 != null && t1 > t0 ? t1 : r3(t0 + Math.min(3, Math.max(1.2, (s.end - s.start) * 0.5))), color: spec.route.color ? colors[spec.route.color] || spec.route.color : colors.accent };
+      }
+    }
+    const pts = [...labels.map((l) => l.lonlat), ...(route?.points || [])];
+    const fit = fitCamera(pts, W / H);
+    let camera;
+    if (spec.camera?.length) {
+      camera = spec.camera.map((k, n) => {
+        const f = k.place ? findPlace(k.place) : null;
+        if (k.place && !f) warnings.push(`Map in scene ${s.i + 1}: no place called "${k.place}" for the camera.`);
+        const [lon, lat] = f ? f[1] : [k.lon ?? fit.lon, k.lat ?? fit.lat];
+        return { t: n === 0 && k.at == null ? 0 : local(k.at, 0, 'camera'), lon, lat, zoom: k.zoom ?? fit.zoom };
+      });
+      camera.sort((a, b) => a.t - b.t);
+    } else camera = pts.length ? [{ t: 0, lon: fit.lon, lat: fit.lat, zoom: r3(fit.zoom / 2.2) }, { t: 1.6, ...fit }] : [{ t: 0, ...fit }];
+    const html = mapHtml({ camera, labels, routes: route ? [route] : [], fontCss: opts.mapFontCss || '', colors: colors.accent ? { accent: colors.accent } : {} });
+    return { html, labels: labels.length, route: !!route };
   };
 
   const sceneReport = [];
@@ -244,6 +301,14 @@ export function buildStory(p, opts) {
       continue;
     }
     group = null;
+
+    if (s.kind === 'map') {
+      const m = mapScene(s, sp);
+      if (m) {
+        add({ type: 'graphic', html: m.html, start: sp.start, duration: r3(sp.end - sp.start), fadeIn: sp.fadeIn, fadeOut: sp.fadeOut, name: 'Map' }, 'V1');
+        made.push(`map${m.labels ? `, ${m.labels} place${m.labels > 1 ? 's' : ''}` : ''}${m.route ? ', route' : ''}`);
+      }
+    }
 
     // Fish and reveal scenes: the photos
     const fishes = (s.fish || []).map((f) => placeFish(s, f, s.kind === 'reveal' ? { y: S.reveal.fish, width: S.fish.width } : S.fish));
