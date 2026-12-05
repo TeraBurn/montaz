@@ -51,5 +51,7 @@ export function publicConfig() {
     defaultVoiceName: c.defaultVoiceName || '',
     ttsModel: c.ttsModel || 'eleven_multilingual_v2',
     language: c.language || '',
+    // null until the user answers the one-time question; nothing is checked automatically before a yes.
+    autoUpdate: typeof c.autoUpdate === 'boolean' ? c.autoUpdate : null,
   };
 }

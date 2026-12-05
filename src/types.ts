@@ -126,4 +126,18 @@ export interface Config {
   defaultVoiceName: string;
   ttsModel: string;
   language: string;
+  autoUpdate: boolean | null;
+}
+
+export interface UpdateStatus {
+  state: 'idle' | 'checking' | 'none' | 'available' | 'downloading' | 'ready' | 'error';
+  current: string;
+  latest: string;
+  percent: number;
+  notes: string;
+  url: string;
+  installable: boolean;
+  error: string;
+  checkedAt: number;
+  automatic: boolean;
 }

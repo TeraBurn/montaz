@@ -102,6 +102,8 @@ jobs:
             release/*.exe
             release/*.zip
             release/*.dmg
+            release/*.yml
+            release/*.blockmap
           if-no-files-found: error
           retention-days: 14
 
@@ -135,6 +137,8 @@ jobs:
 
           **macOS** (Apple Silicon)
           - `Montaz-…-mac-arm64.dmg`: drag Montaz to Applications. The first time, right-click → Open.
+
+          Already have Montaz installed on Windows? Settings → Updates → *Download and install* updates it in place (projects and settings are kept).
 
           These builds are not code-signed yet, so Windows SmartScreen and some antivirus programs may warn. See the [code signing policy](https://github.com/TeraBurn/montaz#code-signing-policy) and the [privacy policy](https://github.com/TeraBurn/montaz/blob/main/PRIVACY.md).
 

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { api, ApiError, listen } from './api';
-import type { Config, Project, ProjectInfo } from './types';
+import type { Config, Project, ProjectInfo, UpdateStatus } from './types';
 import { projectDuration } from '../shared/model.js';
 
 export interface State {
@@ -20,6 +20,7 @@ export interface State {
   canRedo: boolean;
   saveState: 'saved' | 'saving' | 'dirty';
   dialog: '' | 'export' | 'settings' | 'new' | 'connect' | 'keys';
+  update: UpdateStatus | null;
 }
 
 let state: State = {
@@ -39,6 +40,7 @@ let state: State = {
   canRedo: false,
   saveState: 'saved',
   dialog: '',
+  update: null,
 };
 
 const listeners = new Set<() => void>();

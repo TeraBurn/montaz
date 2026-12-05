@@ -4,6 +4,7 @@ import { Stage } from './Stage';
 import { closeProject, edit, fail, getState, pause, play, pushHistory, redo, replaceProject, seek, setState, toast, togglePlay, undo, useStore } from './store';
 import { exportSubtitles, importSubtitlesFile, openProjectFile, saveCopy, saveNow, showProjectFolder } from './files';
 import { Timeline, deleteSelection, splitAtPlayhead } from './Timeline';
+import { UpdatePill } from './Updates';
 import type { Asset, Clip, Project } from './types';
 import { Color, Field, Icon, Num, Slider, fmt, useT } from './ui';
 import { CAPTION_PRESETS, CAPTION_PRESET_NOTES, FONTS, FORMATS, TEXT_PRESETS, addClip, captionLines, duplicateClips, findClip, formatOf, projectDuration, rewriteWords, setFormat, updateClip } from '../shared/model.js';
@@ -616,6 +617,7 @@ export function Editor() {
         <b className="pname">{project.name}</b>
         <span className="dim" title={t('Every change is saved automatically.')}>{saveState === 'saved' ? '✓ ' + t('Saved') : t('Saving…')}</span>
         <span className="grow" />
+        <UpdatePill />
         <button onClick={() => setState({ dialog: 'connect' })}><Icon name="plug" /> {t('Connect Claude')}</button>
         <button className="icon" onClick={() => setState({ dialog: 'settings' })} title={t('Settings')}><Icon name="gear" /></button>
         <button className="primary" onClick={() => (projectDuration(project) > 0 ? setState({ dialog: 'export' }) : toast(t('The timeline is empty.')))}><Icon name="download" /> {t('Export')}</button>

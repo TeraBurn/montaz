@@ -4,6 +4,8 @@ import { Editor } from './Editor';
 import { fail, flushSave, openProject, refresh, setState, startEvents, toast, useStore } from './store';
 import { openProjectFile } from './files';
 import { SHORTCUTS } from './Editor';
+import { UpdatePill, UpdateQuestion, UpdatesSection } from './Updates';
+import { startUpdatePolling } from './update-state';
 import { Field, Icon, Modal, fmt, useT } from './ui';
 import { FORMATS } from '../shared/model.js';
 
@@ -28,6 +30,7 @@ function Home() {
         <span className="logo"><i />Montaz</span>
         <span className="dim">{t('AI-first video editor')}</span>
         <span className="grow" />
+        <UpdatePill />
         <button onClick={() => api.setConfig({ language: lang === 'el' ? 'en' : 'el' }).then(() => setState({ lang: lang === 'el' ? 'en' : 'el' }))}>{lang === 'el' ? 'EN' : 'ΕΛ'}</button>
         <button onClick={() => setState({ dialog: 'connect' })}><Icon name="plug" /> {t('Connect Claude')}</button>
         <button onClick={() => setState({ dialog: 'settings' })}><Icon name="gear" /> {t('Settings')}</button>
@@ -45,6 +48,7 @@ function Home() {
             {native.includes('openPath') && <button className="link" onClick={() => api.native('openPath', { path: config.workspace }).catch(fail)}>{t('Show')}</button>}
           </p>
         )}
+        <UpdateQuestion />
         {!projects.length && <p className="empty">{t('No projects yet. Create your first one, or ask Claude to create it.')}</p>}
         <div className="grid">
           {projects.map((p) => (
@@ -138,6 +142,7 @@ function Settings({ close }: { close: () => void }) {
         }}>{t('Change…')}</button>}
       </div>
       <p className="hint">{t('Each project is a folder there (project.json, media, versions). To move a project to another computer use File → Save a copy as…')}</p>
+      <UpdatesSection />
       <footer><button onClick={close}>{t('Cancel')}</button><button className="primary" onClick={save}>{t('Save')}</button></footer>
     </Modal>
   );
@@ -266,7 +271,7 @@ export function App() {
   const note = useStore((s) => s.toast);
   const ready = useStore((s) => !!s.config);
   useEffect(() => {
-    refresh().catch(fail);
+    refresh().then(startUpdatePolling).catch(fail);
     const stop = startEvents();
     const onLeave = () => void flushSave();
     window.addEventListener('beforeunload', onLeave);

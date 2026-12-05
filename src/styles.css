@@ -170,6 +170,13 @@ textarea.code { min-height: 180px; white-space: pre; }
 .progress i { display: block; height: 100%; background: var(--accent); transition: width 0.3s; }
 .toast { position: fixed; left: 50%; bottom: 300px; transform: translateX(-50%); background: #fff; color: #000; padding: 9px 16px; border-radius: 9px; font-weight: 500; z-index: 60; max-width: 70vw; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5); }
 .toast.error { background: #7f1d1d; color: #fff; }
+.update-pill { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.ask-updates { display: flex; align-items: center; gap: 10px; padding: 10px 14px; margin: 0 0 14px; border: 1px solid var(--accent); border-radius: 10px; background: var(--panel); }
+.ask-updates span { flex: 1; }
+.updates { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 10px; }
+.updates h3 { margin: 0 0 6px; font-size: 13px; }
+.updates .chips { margin: 8px 0; }
+.updates .progress { margin: 6px 0; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: #2a313d; border-radius: 5px; border: 2px solid var(--panel); }
 ::-webkit-scrollbar-corner { background: transparent; }

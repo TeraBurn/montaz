@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**Updates**
+- Montaz can check GitHub Releases for a new version (at start and every 6 hours). It asks once before checking at all; Settings → Updates has the switch and a "Check now" button.
+- Windows installer builds update in place: "Download and install", then "Restart to update". No uninstall, projects and settings kept; the download is checked against the SHA-512 in the release before it runs. Portable zip and macOS builds open the download page instead.
+
 **Project files**
 - File menu: New, Open project file, Open project folder, Save (Ctrl+S, keeps a named version), Save a copy as `.montaz` (with or without media), subtitles in and out, Show project folder, keyboard shortcuts.
 - `.montaz` files open as new projects; double-clicking one in Explorer/Finder opens it in Montaz.

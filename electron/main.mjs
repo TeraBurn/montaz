@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer } from '../server/index.mjs';
+import { createUpdater } from './updater.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const renderArg = process.argv.find((a) => a.startsWith('--montaz-render='));
@@ -63,8 +64,10 @@ if (renderArg) {
   app.quit();
 } else {
   let win = null;
+  const updater = createUpdater();
 
   const native = {
+    ...updater.native,
     pickFiles: async () => {
       const r = await dialog.showOpenDialog(win, {
         title: 'Import media',
@@ -158,6 +161,6 @@ if (renderArg) {
       win.focus();
     }
   });
-  app.whenReady().then(createWindow);
+  app.whenReady().then(createWindow).then(() => updater.start());
   app.on('window-all-closed', () => app.quit());
 }

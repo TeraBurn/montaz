@@ -124,6 +124,15 @@ Needs an ElevenLabs key (Settings). **Voice** panel: pick a voice and model, typ
 
 **Export** (Ctrl+E): Draft (half size, fast), Standard or High. MP4 with H.264 video and AAC sound, exactly frame by frame as the preview. Exports go to the place you choose (by default `~/Montaz/exports`). When it is done: *Show in folder* or *Play video*.
 
+## Updates
+
+The first time it opens, Montaz asks whether it may look for new versions. If you say yes, it checks its [GitHub releases page](https://github.com/TeraBurn/montaz/releases) when it starts and every 6 hours. When there is one, a **New version** button appears in the top bar. It opens **Settings → Updates**:
+
+- **Windows (installed with Montaz-Setup):** *Download and install*, then *Restart to update*. Montaz closes, installs the new version in the same place and opens again. No uninstall, and your projects, settings and ElevenLabs key are kept. If you do not restart, the update installs the next time you close Montaz.
+- **Windows zip, macOS:** *Open the download page*. Download the new version and replace the old one (macOS: drag it to Applications again).
+
+*Check now* asks GitHub straight away. You can switch automatic checks off; Montaz then never contacts GitHub by itself. The check sends nothing about you or your projects: it only reads the public release list. The downloaded installer is checked against the SHA-512 checksum published with the release, and is thrown away if it does not match.
+
 ## Troubleshooting
 
 **"Windows protected your PC" (SmartScreen).** The installer is not code-signed yet. Click *More info → Run anyway*. Signing is on its way ([code signing policy](../README.md#code-signing-policy)).
