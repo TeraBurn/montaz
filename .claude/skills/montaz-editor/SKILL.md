@@ -1,6 +1,6 @@
 ---
 name: montaz-editor
-description: Edit a video in Montaz with the montaz MCP tools — build a short from a script, footage and an ElevenLabs voiceover; clean up a recording (silences, mistakes); add captions, titles, motion graphics, music; reformat for other platforms; export. Use whenever the user asks to make, edit, caption, repurpose or export a video.
+description: Edit a video in Montaz with the montaz MCP tools — build a short from a script, footage and an ElevenLabs voiceover; clean up a recording(a fish too big for its spot is made smaller so its tail stays in the frame; make_story notes it),  (silences, mistakes); add captions, titles, motion graphics, music; reformat for other platforms; export. Use whenever the user asks to make, edit, caption, repurpose or export a video.
 ---
 
 # Editing videos in Montaz

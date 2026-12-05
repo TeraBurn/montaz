@@ -212,7 +212,7 @@ console.log('\n8. stories: words in time, swimming, rings, the layout check');
   const photo = all.find((c) => c.assetId === 'ph');
   const ring = all.find((c) => c.type === 'ring');
   const chip = all.find((c) => c.text === 'δύο λωρίδες');
-  ok(photo.fit === 'contain' && photo.swim > 0 && Math.abs(photo.scale - 960 / 1080) < 0.002 && photo.end !== 0, 'the photo is 960 px wide and swims');
+  ok(photo.fit === 'contain' && photo.swim > 0 && Math.abs(photo.scale - 900 / 1080) < 0.002 && photo.end !== 0, 'the photo is 900 px wide (the whole fish in the frame) and swims');
   ok(ring.target === photo.id && Math.abs(ring.x - 280 / 1200) < 0.001 && Math.abs(ring.ry - 180 / 1200) < 0.001, 'the ring sits on the photo, in 1200-wide photo pixels');
   ok(Math.abs(chip.start - model.wordTime(words, 'δυο')) < 0.001 && chip.anim === 'chip' && chip.style.background === look.colors.accent, 'the label pops in on its word, in the accent colour');
   ok(Math.abs(model.clipEnd(photo) - 3.5) < 0.001 && photo.fadeOut === 0.5, 'a scene runs half a second into the next and fades out under it');

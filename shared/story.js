@@ -156,10 +156,29 @@ export function buildStory(p, opts) {
     for (let t = 0; t < duration; t += opts.ambience.duration) add({ assetId: opts.ambience.assetId, start: r3(t), duration: r3(Math.min(opts.ambience.duration, duration - t)), volume: look.ambience?.volume ?? 0.16, name: 'Sea' }, 'A2');
   }
 
+  // The whole fish stays in the frame, tail included, with room for its swimming, tilt and shadow: a photo that
+  // would reach an edge is made smaller (it keeps its place).
+  const EDGE = 60;
+  const fitWidth = (s, f, want, cx, cy, rect) => {
+    const swim = f.swim ?? 0.4;
+    const aspect = rect.w / rect.h;
+    const ang = ((Math.abs(f.rotate || 0) + 1.6 * swim) * Math.PI) / 180;
+    const [c, sn] = [Math.cos(ang), Math.sin(ang)];
+    const m = EDGE + 14 * swim;
+    const roomX = Math.min(cx, refW - cx) - m;
+    const roomY = Math.min(cy, refH - cy) - m - 10 * swim;
+    const beat = 1 + 0.012 * swim;
+    const max = Math.max(80, Math.min((2 * roomX) / (c + sn / aspect), (2 * roomY) / (sn + c / aspect)) / beat);
+    if (want <= max) return want;
+    if (f.width != null) warnings.push(`Scene ${s.i + 1}: a photo was made smaller (${Math.round(want)} → ${Math.round(max)} px) so the whole fish stays in the frame.`);
+    return Math.floor(max);
+  };
   const placeFish = (s, f, defaults) => {
     const asset = opts.assets[f.assetId];
     const rect = pictureRect(asset, 'contain', W, H);
-    const width = (f.width ?? defaults.width) * (W / refW);
+    const cx = fx(f.x ?? refW / 2) * refW;
+    const cy = fy(f.y ?? defaults.y) * refH;
+    const width = fitWidth(s, f, f.width ?? defaults.width, cx, cy, { w: rect.w * (refW / W), h: rect.h * (refW / W) }) * (W / refW);
     const sp = span(s);
     return add(
       {

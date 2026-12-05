@@ -29,6 +29,7 @@
 - `render_frames` with `sheet: true` returns all the moments in one small picture.
 - A project can set a loudness target (`loudness`, e.g. −14 LUFS) that the export applies.
 - A map of the Mediterranean as a scene (`map`): coastlines and borders from Natural Earth (public domain) drawn in the look's colours; seas, countries, islands, cities and straits by their Greek names appear on their spoken words; a route draws itself from place to place; the camera starts wide and moves in. Fonts travel inside the graphic, so it looks the same in the app and in the export.
+- The whole fish stays in the frame, tail included: a photo that would reach an edge (with its swimming, tilt and shadow) is made a little smaller in place, and a Short's fish is 900 px wide instead of 960.
 - A seabed under the water (`seabed`): sand, rocks, a Posidonia meadow or bushy algae whose blades sway.
 - `check_voice` (MCP): hears the narration the way the fish videos are checked — statements whose pitch goes up at the end, pauses where the text has no punctuation, punctuation read straight through, clicks or breaths after the voice stops, sentences louder or quieter than the rest, and the pace.
 

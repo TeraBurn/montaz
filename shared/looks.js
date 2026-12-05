@@ -69,7 +69,7 @@ export const BUILTIN_LOOKS = {
     },
     // Positions in pixels of a 1080×1920 (portrait) or 1920×1080 (landscape) frame.
     story: {
-      portrait: { headline: 290, chips: 330, chipRow: 105, fish: { y: 820, width: 960 }, reveal: { fish: 860, name: 290, alt: 480, latin: 1180 }, subtitles: 1450, safeBottom: 400, brand: { x: 60, y: 150, icon: 76, size: 32 }, full: { top: 300, card: 960 }, cta: { top: 330, scale: 0.95 } },
+      portrait: { headline: 290, chips: 330, chipRow: 105, fish: { y: 820, width: 900 }, reveal: { fish: 860, name: 290, alt: 480, latin: 1180 }, subtitles: 1450, safeBottom: 400, brand: { x: 60, y: 150, icon: 76, size: 32 }, full: { top: 300, card: 960 }, cta: { top: 330, scale: 0.95 } },
       landscape: { headline: 120, chips: 150, chipRow: 95, fish: { y: 600, width: 1100 }, reveal: { fish: 600, name: 110, alt: 290, latin: 930 }, subtitles: 1016, safeBottom: 0, brand: { x: 48, y: 40, icon: 64, size: 26, right: true }, full: { top: 90, card: 1000 }, cta: { top: 120, scale: 0.85 } },
     },
     layout: {
