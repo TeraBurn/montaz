@@ -120,9 +120,18 @@ Needs an ElevenLabs key (Settings). **Voice** panel: pick a voice and model, typ
 - Good requests are specific about the goal and the style: length, format, tone, language, what to keep. Claude looks at your footage (contact sheets) and at its own result (rendered frames).
 - Teach Claude your style once in `.claude/skills/montaz-editor/SKILL.md` (fonts, colours, caption style, pacing).
 
+## Whole videos, other languages, checks
+
+These are things you ask Claude for; the result is an ordinary project you can change by hand.
+
+- **A whole video in one step.** Give a narration (or a script and an ElevenLabs key), its subtitles and a few pictures: *"Make a Short from the narration and photos in this folder."* You get scenes with a background, pictures that move gently, labels that appear on the spoken word, a title and a closing card. Your brand, colours and closing card can be saved as a *look* and used every time.
+- **The same video in another language.** *"Make this video in English too, same voice."* Claude translates the sentences and the texts on screen, tells you how many ElevenLabs characters the new voice needs, and after your yes builds a new project next to the original (for example "My video (EN)").
+- **Checks.** *"Check the layout"* finds texts out of the frame, on top of each other or under the Shorts buttons. *"Check the voice"* finds cuts, clicks and statements that sound like questions. *"Show me the frame at the end of every sentence"* gives small sheets to look over before you export.
+- **Is Claude connected?** The **Connect Claude** button shows a green dot and *Claude connected* while a Claude session is using Montaz; hover it for the last thing it did. **Settings** shows under the ElevenLabs key whether the key works and how many characters are left this month.
+
 ## Export
 
-**Export** (Ctrl+E): Draft (half size, fast), Standard or High. MP4 with H.264 video and AAC sound, exactly frame by frame as the preview. Exports go to the place you choose (by default `~/Montaz/exports`). When it is done: *Show in folder* or *Play video*.
+**Export** (Ctrl+E): Draft (half size, fast), Standard, High or 4K. MP4 with H.264 video and AAC sound, exactly frame by frame as the preview. Exports go to the place you choose (by default `~/Montaz/exports`). When it is done: *Show in folder* or *Play video*.
 
 ## Updates
 

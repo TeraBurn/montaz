@@ -15,13 +15,30 @@ Windows · macOS · MIT licence · <a href="#ελληνικά">Ελληνικά 
 
 ---
 
+<p align="center"><img src="docs/img/editor.jpg" width="820" alt="The Montaz editor: preview, timeline with subtitles, labels and titles, and the inspector"></p>
+
 You describe the video. Claude imports your footage, looks at it, writes and records a voiceover with ElevenLabs, cuts the picture to the narration, adds captions, titles, motion graphics and music, checks the rendered frames and exports an MP4. You watch every change appear live in the app, and you can take over at any moment: drag clips, trim, retype a caption, change a colour, without waiting for Claude.
 
-- **Claude edits through MCP**: 40 tools for cutting, titles, captions, subtitle files, graphics, voice, music, whole videos from a story, layout checks, project files and export. Only the 14 main ones are listed in full (the rest are one call away), so each message stays small. Claude *sees* the footage and its own result before it says it is done.
+- **Claude edits through MCP**: 42 tools for cutting, titles, captions, subtitle files, graphics, voice, music, whole videos from a story, translation, voice and layout checks, project files and export. Only the main ones are listed in full (the rest are one call away), so each message stays small. Claude *sees* the footage and its own result before it says it is done.
+- **A whole video in one step**: give a narration (or a script), its subtitles and a few pictures, and get a finished Short or YouTube video in scenes: background, pictures that move gently, labels that appear on the spoken word, rings, cards, a map, a closing card. Every piece is an ordinary clip you can drag afterwards.
+- **The same video in another language**: Claude translates it, ElevenLabs reads it again with the same voice, and a new project gets the same scenes on the new words.
 - **You edit by hand** in a normal timeline: split, trim, move, duplicate, keyboard shortcuts, undo. Every change, yours or Claude's, is a version you can go back to.
 - **Captions and subtitles**: word-by-word captions in 10 styles (highlight, box, pop, reveal, karaoke, classic subtitles…), corrected by double-clicking a line; **SRT / WebVTT / text** export, and SRT import as editable subtitles.
 - **ElevenLabs** with your own key: voiceover with word timings, transcription, sound effects, music.
 - **Your files, on your computer**: projects are plain folders; **File → Save a copy as…** packs one into a single `.montaz` file you can back up, email or open on another computer. No account, no telemetry, no cloud ([privacy](PRIVACY.md)).
+
+<p align="center"><img src="docs/img/story.jpg" width="820" alt="Four moments of a Short made in one step: headline, labels and a ring on the spoken word, the name reveal, the closing card"><br><sub>A Short made with one request (from the channel “Τα Ψάρια της Μεσογείου”): headline, labels and a ring on the spoken word, the name, the closing card.</sub></p>
+
+## New in 0.3
+
+- Whole videos from a story (`make_story`, `make_narrated_video`), with a built-in underwater look, a Mediterranean map, cards with gauges and ready drawings.
+- The same video in another language with the same voice (`translate_story`).
+- Checks before you publish: `check_layout` (texts out of frame or on top of each other), `check_voice` (sentences that sound like questions, cuts, clicks), stills at the end of every sentence.
+- The app shows when Claude is connected and what it did last; Settings shows whether the ElevenLabs key works and how many characters are left.
+- Easier hand editing: click what you see, drag and resize texts, photos and rings, one-click text styles.
+- True 4K export, and updates from inside the app (Settings → Updates).
+
+Everything: [CHANGELOG](CHANGELOG.md).
 
 ## Download and install
 
@@ -55,6 +72,21 @@ cd montaz; npm install; npm start
 
 > Make a 30-second vertical video about the dusky grouper from the clips in `D:\Footage\grouper`. Greek narration, captions, a title at the start, calm music.
 
+The **Connect Claude** button turns into a green dot and *Claude connected* while Claude is working with Montaz.
+
+### Things to ask
+
+| You want | Say something like |
+|---|---|
+| A short from a script | *Make a 40-second vertical video from this script: … Use the photos in `D:\Photos\product`. Female voice, calm, captions, my logo at the end.* |
+| An ad | *A 15-second 9:16 ad for our new coffee blend: three photos from `D:\Shop\coffee`, one line of text per photo, price at the end, upbeat music.* |
+| Clean up a recording | *Remove the silences and my mistakes from `talk.mp4`, add captions in the highlight style.* |
+| Another format | *Make a 16:9 version of this project for YouTube and a 1:1 for Instagram.* |
+| Another language | *Make this video in English too, same voice.* (Claude tells you how many ElevenLabs characters it needs first.) |
+| Subtitles | *Export the subtitles as SRT* · *Import `subs.srt` and burn it in.* |
+| A check | *Look at the frames at the end of every sentence and fix anything that overlaps.* |
+| Undo | *Go back to the version before the music.* |
+
 To use Montaz from any folder:
 
 ```powershell
@@ -85,8 +117,12 @@ The key stays in `~/.montaz/config.json` on your computer and is never shown to 
 | Subtitle files | Export SRT, WebVTT, plain text; import SRT/VTT as editable clips; optional `.srt` next to every export |
 | Clean-up | Remove silences, cut mistakes from the transcript |
 | Motion graphics | HTML/CSS written by Claude (or you), scrubbed in sync with the timeline, sandboxed |
+| Whole videos | A story in scenes from a narration, subtitles and pictures; looks you can save (your brand, colours, closing card); a map, cards, gauges, ready drawings |
+| Languages | The same video again in another language, with the same voice |
+| Checks | Layout (texts out of frame, overlaps), voice (cuts, question-like endings, clicks, loudness), stills per sentence |
 | Sound | ElevenLabs voice, effects and music; volume, fades, speed |
 | Projects | Autosave; History with every version; `.montaz` files to save, send and open; double-click a `.montaz` file to open it |
+| Updates | Settings → Updates: download and install the new version in place (Windows installer) |
 | Export | Frame-exact MP4 (H.264 + AAC), draft/standard/high/4K (drawn at 4K) |
 
 Full walkthrough: **[User guide](docs/USER-GUIDE.md)** · Greek: **[Οδηγός χρήσης](docs/el/ODIGOS.md)**.
@@ -117,7 +153,16 @@ The exporter renders the same React stage as the preview in an offscreen window 
 
 **Κατέβασμα:** από τα [Releases](https://github.com/TeraBurn/montaz/releases). Στα Windows το `Montaz-Setup-…-x64.exe` (διπλό κλικ, χωρίς δικαιώματα διαχειριστή) ή το zip χωρίς εγκατάσταση. Στο Mac το `.dmg` (Apple Silicon). Επειδή δεν έχει ακόμη ψηφιακή υπογραφή, τα Windows δείχνουν μπλε προειδοποίηση: «Περισσότερες πληροφορίες» → «Εκτέλεση οπωσδήποτε». Στο Mac, την πρώτη φορά: δεξί κλικ → «Άνοιγμα».
 
-**Τι νέο υπάρχει:**
+**Τι νέο υπάρχει στην 0.3:**
+- **Ολόκληρο βίντεο με ένα αίτημα:** από αφήγηση, υπότιτλους και φωτογραφίες βγαίνει έτοιμο Short ή βίντεο YouTube σε σκηνές, με ετικέτες που εμφανίζονται πάνω στη λέξη, κύκλους, κάρτες, χάρτη και κάρτα τέλους. Όλα μένουν κανονικά κλιπ που τα αλλάζεις με το χέρι.
+- **Το ίδιο βίντεο σε άλλη γλώσσα:** το Claude μεταφράζει, το ElevenLabs το διαβάζει με την ίδια φωνή, και φτιάχνεται νέο project με τις ίδιες σκηνές.
+- **Έλεγχοι πριν ανεβάσεις:** διάταξη (κείμενα εκτός κάδρου ή το ένα πάνω στο άλλο), φωνή (κοψίματα, προτάσεις που ακούγονται σαν ερώτηση), καρέ στο τέλος κάθε πρότασης.
+- **Ποιος είναι συνδεδεμένος:** πράσινη κουκκίδα όταν συνδεθεί το Claude· στις Ρυθμίσεις φαίνεται αν δουλεύει το κλειδί ElevenLabs και πόσοι χαρακτήρες μένουν.
+- **Ενημερώσεις μέσα από την εφαρμογή** (Ρυθμίσεις → Ενημερώσεις) και εξαγωγή σε πραγματικό 4K.
+
+**Τι να ζητήσεις από το Claude:** «Φτιάξε ένα κάθετο βίντεο 40 δευτερολέπτων από αυτό το κείμενο, με τις φωτογραφίες του φακέλου…», «Βγάλε τις παύσεις και τα λάθη από το talk.mp4 και βάλε υπότιτλους», «Κάν' το και στα αγγλικά με την ίδια φωνή», «Φτιάξε και εκδοχή 16:9 για το YouTube», «Γύρνα στην έκδοση πριν τη μουσική».
+
+**Υπάρχουν επίσης:**
 - **Αρχείο → Αποθήκευση αντιγράφου ως…** φτιάχνει ένα αρχείο `.montaz` με όλο το project (και τα βίντεο). Το στέλνεις, το κρατάς backup, το ανοίγεις σε άλλον υπολογιστή με **Αρχείο → Άνοιγμα** ή με διπλό κλικ.
 - Τα projects αποθηκεύονται **αυτόματα** στον φάκελο `~/Montaz` (αλλάζει από τις Ρυθμίσεις). Το **Ctrl+S** κρατά και μια έκδοση στο Ιστορικό.
 - **Υπότιτλοι**: 10 στυλ, διόρθωση λέξεων με διπλό κλικ στη γραμμή, εξαγωγή **SRT / VTT / κειμένου**, εισαγωγή SRT ως υπότιτλους που διορθώνονται με το χέρι, και `.srt` δίπλα σε κάθε εξαγωγή βίντεο αν το θέλεις.

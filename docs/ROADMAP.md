@@ -4,6 +4,15 @@ Where Montaz is going. Nothing here is a promise of dates; it is the order we th
 
 The guiding idea: **anything a person can do by hand, Claude can do with a tool, and the other way round**, on the same project file, with every change undoable.
 
+## Done in 0.3.0
+
+- **Whole videos in one step**: `make_narrated_video` and `make_story` (scenes on the narration, labels on the spoken word, rings, cards with gauges, ready drawings, a Mediterranean map, closing cards), looks you can save.
+- **The same video in another language** with the same voice: `translate_story`.
+- **Checks**: `check_layout`, `check_voice`, stills at the end of every sentence; `deliver` writes videos, subtitles and texts into one folder.
+- **Who is connected**: Claude in the top bar, ElevenLabs (key, characters left) in Settings.
+- Hand editing: click what you see, drag and resize on the picture, one-click text styles, end cards as one block.
+- True 4K export; sound levelled to −14 LUFS in stories; a smaller tool list for Claude.
+
 ## Done in 0.2.0
 
 - **Updates inside the app**: Settings → Updates, "Download and install", "Restart to update" (Windows installer); asked once before Montaz ever checks GitHub.
@@ -26,7 +35,7 @@ The guiding idea: **anything a person can do by hand, Claude can do with a tool,
 **Captions and subtitles**
 - Caption styles that change per section of the video (like a style clip on the timeline).
 - Emphasis on keywords (colour, size, emoji) chosen by Claude or by hand.
-- One-step translation: transcript → translated SRT → subtitles, keeping the timing.
+- Translated subtitles only (no new voice): transcript → translated SRT → subtitles, keeping the timing.
 - Burn-in for an imported SRT with the caption styles (not only as text clips).
 
 **Sound**
