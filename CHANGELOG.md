@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+**Fish videos made in Montaz, handed over as before**
+- The drawings the fish videos reuse from story to story are built in (`make_story` scenes, `draw`): a fishing boat that rocks on the surface, a trawl net (it can drift across), a longline whose hooks appear as it is laid, a handline, a hand net that dips, a crab, a shrimp, a lens with plankton, a shrimp or a worm, a falling population curve, a bar for a life span, swaying reeds, and mussels, oysters and venus clams that can crack open. Same shapes, colours and motion as in fish-videos; the crab, shrimp, lens, curve and bar also fit in a card.
+- `check_voice` now measures exactly as fish-videos' `pick-take.mjs --rise` and `gaps.mjs`: the end of a statement must fall (−6 to −18 semitones; above −4 needs another take); a yes/no question must rise by 5 or more, while «Πώς…;», «Τι…;» fall like statements; a cut is 0.25 s of silence between words with no punctuation, or more pauses in a sentence than it has marks; a comma, «·» or «:» needs 0.1 s of silence and a stop, «;», «!» or «?» 0.2 s. A sentence clip is measured whole, as there. On the greater weever's YouTube video both list the same three sentences with the same numbers.
+- `deliver` (MCP, via `more`): the Short and the YouTube project go into `<folder>\<fish>\` as fish-videos' `deliver.mjs` leaves them — "Δράκαινα – Short.mp4", "Δράκαινα – YouTube.mp4" (4K), "… υπότιτλοι.srt", the two text files from fish-videos with the YouTube chapters from the timeline, and `Φωνή\` with the narration as MP3 at −16 LUFS (whole, and by section for YouTube) and its text. It refuses while `check_voice` finds a cut or punctuation read straight through. fish-videos is only read.
+- A story for YouTube keeps its subtitles with the project (not on the picture), for the .srt and for `check_voice`.
+- `render_frames` with `times: "sentences"`: a still at the end of every sentence, in sheets of twelve, as fish-videos' `stills.mjs`.
+
 ## 0.3.0
 
 **A whole video in one step**

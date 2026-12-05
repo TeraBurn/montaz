@@ -233,6 +233,20 @@ if (!/Export finished: .*Παράδοση[\\/]Απλή ιστορία \(draft\) 
 // The voice check hears the narration (here plain tones) against the subtitles' punctuation.
 const voice = await call('check_voice', { project: 'Ιστορία γύλου' });
 if (!/^Voice: [\d.]+s in \d+ sentences?, \d+ words/.test(voice.txt)) throw new Error(`check_voice result unexpected:\n${voice.txt}`);
+// A still at the end of every sentence (fish-videos' stills.mjs), in sheets.
+const ends = await call('render_frames', { project: 'Ιστορία γύλου', times: 'sentences' });
+if (!/^\d+ sentence ends\. Frames at /.test(ends.txt) || !ends.imgs.length) throw new Error(`render_frames sentences unexpected:\n${ends.txt}`);
+// deliver: nothing while the voice check lists a cut or a run-through; else the files as fish-videos' deliver.mjs leaves them.
+const handed = await call('deliver', { projects: ['Ιστορία γύλου'], folder: path.join(tmp, 'Ψάρια Μεσογείου – Βίντεο'), quality: 'draft', __expectError: true });
+if (/Cuts:|read straight through/.test(voice.txt)) {
+  if (!/^Not delivered/.test(handed.txt) || fs.existsSync(path.join(tmp, 'Ψάρια Μεσογείου – Βίντεο'))) throw new Error(`deliver should refuse with these voice faults:\n${handed.txt}`);
+} else {
+  const job = handed.txt.match(/jobId "([^"]+)"/);
+  const done = job ? await call('export_status', { jobId: job[1], wait: 55 }) : handed;
+  const dir = handed.txt.match(/^Delivering "([^"]+)" into (.+)$/m);
+  for (const f of [`${dir?.[1]} – Short.mp4`, `${dir?.[1]} – Short υπότιτλοι.srt`, `Φωνή/${dir?.[1]} – αφήγηση Short.mp3`, 'Φωνή/Κείμενο αφήγησης Short.txt'])
+    if (!dir || !fs.existsSync(path.join(dir[2], f))) throw new Error(`deliver did not write "${f}":\n${handed.txt}\n${done.txt}`);
+}
 
 // The same story in English: read again sentence by sentence with the original's voice, the same scenes on the new words.
 const enScenes = [

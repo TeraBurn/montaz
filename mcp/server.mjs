@@ -25,6 +25,7 @@ import * as stories from '../core/stories.mjs';
 import { mapFontCss } from '../core/fontdata.mjs';
 import { DRAW_KINDS, needsFonts } from '../shared/gfx.js';
 import { checkVoice } from '../core/voicecheck.mjs';
+import * as deliver from '../core/deliver.mjs';
 import { layoutVoice, spoken } from '../core/translate.mjs';
 import { readConfig } from '../core/config.mjs';
 import * as presence from '../core/presence.mjs';
@@ -42,7 +43,7 @@ How to work
 1. get_project first; never guess ids. The person may be editing in the Montaz window too: get_project again before big changes.
 2. You cannot see or hear files: look_at_media for footage, more → transcribe / get_transcript for speech, more → check_voice to hear a narration's delivery. After a visual change, check_layout (cheap, in words), then render_frames with sheet:true (all moments in one picture).
 3. Batch: add_clips / update_clips take many items. "word" starts a clip when a word is spoken. Text "preset" takes the project's styles (label, label-yellow, headline, name…). Clips with the same group (an end card) belong together: move them together.
-4. A story in scenes (the "Τα Ψάρια της Μεσογείου" kind, or straight from their fish-videos project) is one make_story call. A narration with SRT and pictures: make_story too, or more → make_narrated_video.
+4. A story in scenes (the "Τα Ψάρια της Μεσογείου" kind, or from their fish-videos project) is one make_story call; a narration with SRT and pictures too (or more → make_narrated_video). Finished fish videos: more → deliver.
 5. Cleaning a recording: more → get_transcript, then cut_ranges (ripple keeps sync) or remove_silences. Captions come from transcripts: more → set_captions.
 6. Motion graphics: a "graphic" clip with "html" (canvas-sized transparent frame; vw/vh units; CSS animations with fill-mode both, or window.onFrame = (t, duration) => {}). No timers or requestAnimationFrame loops.
 7. Every change is a version marked "AI" (more → restore_version undoes it). Tell the person what you changed.
@@ -52,7 +53,7 @@ const server = new McpServer({ name: 'montaz', version: '0.1.0' }, { instruction
 
 const text = (s) => ({ content: [{ type: 'text', text: String(s) }] });
 const r2 = (n) => Math.round(n * 100) / 100;
-const projectArg = z.string().optional().describe('Project id or name. Omit for the most recently changed project.');
+const projectArg = z.string().optional().describe('Id or name; default: the last changed.');
 
 // The tools every message carries in full. The others are reached through "more" (one line each in its description,
 // their parameters on request), which keeps each message small. MONTAZ_ALL_TOOLS=1 lists every tool in full.
@@ -639,13 +640,13 @@ const sceneShape = z.object({
   tint: z.any().optional().describe('Darker water {color, opacity, at}.'),
   surface: z.any().optional().describe('Surface at y px.'),
   panels: z.array(z.any()).optional().describe('Cards {x, y, w, h, at, big, small, gauge}.'),
-  draw: z.array(z.any()).optional().describe(`{kind: ${DRAW_KINDS.join('|')}, at, until…}.`),
+  draw: z.array(z.any()).optional().describe(`{kind (${DRAW_KINDS.join(' ')}), at, until…}`),
   glows: z.array(z.any()).optional().describe('Glow {points: [[x, y]…] as rings, at}.'),
   name: z.string().optional(), alt: z.string().optional(), latin: z.string().optional(),
   title: z.string().optional(), channel: z.string().optional(), pill: z.string().optional(), url: z.string().optional(),
 });
 
-tool('make_story', 'A whole narrated video from scenes as data: drawn ocean (moods), photos that swim, labels and rings on spoken words, the name reveal, "full video" and app cards, subtitles. From a fish-videos story (its voice, word times, subtitles) or a narration + SRT. Scenes left out get defaults; every part stays an editable clip. Then check_layout, render_frames sheet, export_video.', {
+tool('make_story', 'A whole narrated video from scenes as data: drawn ocean (moods), photos that swim, labels and rings on spoken words, the name reveal, "full video" and app cards, subtitles. From a fish-videos story (voice, word times, subtitles) or a narration + SRT. Scenes left out get defaults; every part stays an editable clip.', {
   project: z.string().optional().describe('Existing project (timeline replaced), or give name/format.'),
   name: z.string().optional(),
   format: z.enum(['9:16', '16:9', '1:1', '4:5']).optional(),
@@ -951,23 +952,40 @@ tool('generate_sound', 'Create a sound effect or a music bed with ElevenLabs and
 
 tool('render_frames', 'See the edited video: renders still frames of the timeline at the given times, exactly as the export will look (captions, text and graphics included). Use it to check your work.', {
   project: projectArg,
-  times: z.array(z.number()).min(1).max(8).describe('Timeline seconds.'),
+  times: z.union([z.array(z.number()).min(1).max(8), z.literal('sentences')]).describe('Timeline seconds, or "sentences": the end of every voice clip, in sheets.'),
   sheet: z.boolean().default(false).describe('All frames side by side in one smaller picture (about a third of the tokens); good for a first look.'),
 }, async ({ project, times, sheet }) => {
   const id = store.resolveProjectId(project);
-  const frames = await jobs.renderFrames(id, times, { maxSize: sheet ? 560 : 768 });
+  const p = store.loadProject(id);
+  // As fish-videos' stills.mjs: 4 frames before the end of every sentence (one voice clip each), in sheets of 12.
+  const all = times === 'sentences' ? sentenceEnds(p) : times;
+  if (!all.length) throw new Error('No voice clips on track A1 to take sentences from: give times.');
+  if (times === 'sentences') sheet = true;
+  const frames = await jobs.renderFrames(id, all, { maxSize: sheet ? 560 : 768 });
   if (sheet && frames.length > 1) {
-    const p = store.loadProject(id);
-    const g = await media.gridImages(frames, { width: p.height > p.width ? 270 : 400 });
-    return { content: [{ type: 'text', text: `Frames at ${times.join(', ')}s, left to right${g.rows > 1 ? ', then the next row' : ''}:` }, { type: 'image', data: g.jpeg.toString('base64'), mimeType: 'image/jpeg' }] };
+    const content = [];
+    for (let i = 0; i < frames.length; i += 12) {
+      const part = all.slice(i, i + 12);
+      const g = await media.gridImages(frames.slice(i, i + 12), { width: p.height > p.width ? 270 : 400 });
+      content.push({ type: 'text', text: `${i ? '' : times === 'sentences' ? `${all.length} sentence ends. ` : ''}Frames at ${part.join(', ')}s, left to right${g.rows > 1 ? ', then the next row' : ''}:` });
+      content.push({ type: 'image', data: g.jpeg.toString('base64'), mimeType: 'image/jpeg' });
+    }
+    return { content };
   }
   const content = [];
   frames.forEach((f, i) => {
-    content.push({ type: 'text', text: `Frame at ${times[i]}s:` });
+    content.push({ type: 'text', text: `Frame at ${all[i]}s:` });
     content.push({ type: 'image', data: f.toString('base64'), mimeType: 'image/jpeg' });
   });
   return { content };
 }, { readOnlyHint: true });
+
+/** The end of every voice clip on A1, 4 frames early (where fish-videos takes its stills). */
+function sentenceEnds(p) {
+  const track = p.tracks.find((t) => t.id === 'A1') || p.tracks.find((t) => t.kind === 'audio');
+  const back = 4 / (p.fps || 30);
+  return [...new Set((track?.clips || []).filter((c) => c.duration > back * 2).map((c) => r2(c.start + c.duration - back)))].sort((a, b) => a - b);
+}
 
 const exportJobs = new Map();
 const describeJob = (st) => {
@@ -1012,6 +1030,39 @@ tool('export_video', 'Render the project to an MP4 file. Returns when finished, 
   return text(describeJob(await jobs.waitJob(jobId, done, 45)));
 });
 
+tool('deliver', 'Hand finished videos over as fish-videos does: into <folder>\\<name>\\ "<name> – Short.mp4", "<name> – YouTube.mp4" (4K), their "… υπότιτλοι.srt", the texts from fish-videos with the YouTube chapters, and Φωνή\\ (narration MP3s at −16 LUFS, whole and by section, and the text). Refuses while check_voice finds cuts or punctuation read through. Replaces an earlier delivery.', {
+  projects: z.array(z.string()).min(1).max(2).describe('The Short and/or the YouTube project.'),
+  folder: z.string().describe('Absolute folder; one named after the video is made inside.'),
+  name: z.string().optional().describe('Name on the files (default: the fish name).'),
+  quality: z.enum(['draft', 'high', '4k']).optional().describe('Default: high for the Short, 4k for YouTube.'),
+}, async ({ projects, folder, name, quality }) => {
+  if (!path.isAbsolute(folder)) throw new Error('folder must be an absolute path.');
+  const list = projects.map((ref) => {
+    const id = store.resolveProjectId(ref);
+    return { id, p: store.loadProject(id) };
+  });
+  const labels = list.map((x) => deliver.labelOf(x.p));
+  if (new Set(labels).size !== labels.length) throw new Error(`Give one Short (portrait) and one YouTube (landscape) project, not two of a kind (${labels.join(', ')}).`);
+  const blocked = [];
+  for (const x of list) {
+    const g = await deliver.voiceGate(x.id);
+    if (g.blocked) blocked.push(`${x.p.name}:\n${g.report}`);
+  }
+  if (blocked.length) throw new Error(`Not delivered: the voice stops where it should not, or runs through punctuation. Fix it first (another take, or « — » for a run-on comma), then deliver again.\n\n${blocked.join('\n\n')}`);
+  const nm = deliver.deliveryName(list, name);
+  const dir = deliver.deliveryDir(folder, nm);
+  const { files, chapters, notes, video } = await deliver.deliverFiles(list, dir, nm);
+  const started = list.map((x) => {
+    const label = deliver.labelOf(x.p);
+    const q = m.exportSettings(quality || (label === 'YouTube' ? '4k' : 'high'), x.p);
+    const { id: jobId, done } = jobs.startJob({ type: 'video', projectId: x.id, output: video[label], fps: x.p.fps, ...q });
+    exportJobs.set(jobId, done);
+    return `- ${path.basename(video[label])}: export_status with jobId "${jobId}"`;
+  });
+  const rel = (f) => path.relative(dir, f);
+  return text(`Delivering "${nm}" into ${dir}\nWritten:\n${files.map((f) => `- ${rel(f)}`).join('\n')}\nRendering:\n${started.join('\n')}${chapters.length ? `\nYouTube chapters:\n${chapters.join('\n')}` : ''}${notes.length ? `\nNotes:\n- ${notes.join('\n- ')}` : ''}`);
+});
+
 tool('export_status', 'Follow a running export.', { jobId: z.string(), wait: z.number().default(40).describe('Seconds to wait for it to finish before answering.') }, async ({ jobId, wait }) => {
   return text(describeJob(await jobs.waitJob(jobId, exportJobs.get(jobId) || null, Math.min(55, wait))));
 }, { readOnlyHint: true });
@@ -1034,7 +1085,7 @@ if (extra.size) {
   const TOPICS = [
     ['Speech', 'check_voice (pitch at sentence ends, pauses, clicks, levels), transcribe, get_transcript, fix_transcript, rewrite_transcript, cut_ranges, remove_silences, set_captions (burned-in captions)'],
     ['Subtitle files', 'read_subtitles, import_subtitles, export_subtitles, find_material (narration, SRT, photos in a folder)'],
-    ['Whole videos', 'make_narrated_video (narration + SRT + pictures), translate_story (another language), list_looks, save_look'],
+    ['Whole videos', 'make_narrated_video (narration + SRT + pictures), translate_story (another language), deliver (fish-videos handover), list_looks, save_look'],
     ['ElevenLabs', 'list_voices, generate_voiceover, generate_sound (effects, music)'],
     ['Clips and tracks', 'split_clip, duplicate_clips, update_track'],
     ['Projects', 'duplicate_project, save_project_file, open_project_file (.montaz), list_versions, restore_version (undo)'],

@@ -106,16 +106,27 @@ const voiceTone = (a, b, f0, f1, amp = 0.2) => {
     voiceBuf[i] = amp * (Math.sin(vph) + 0.5 * Math.sin(2 * vph) + 0.3 * Math.sin(3 * vph));
   }
 };
-voiceTone(0.2, 1.8, 180, 120);
+voiceTone(0.2, 1.8, 200, 90);
 voiceTone(2.3, 3.6, 160, 160);
 voiceTone(4.0, 5.0, 160, 230);
 voiceTone(5.3, 5.36, 300, 300, 0.3);
 const vwords = [['Ένα', 0.2], ['δύο', 0.7], ['τρία.', 1.2], ['Τέσσερα', 2.3], ['πέντε', 3.0], ['έξι', 4.0], ['εφτά.', 4.5]].map(([text, t]) => ({ text, t }));
 const heard = vc.analyzeVoice({ samples: voiceBuf, words: vwords, clips: [{ start: 0, end: 2, name: 'one' }, { start: 2.2, end: 5.5, name: 'two' }] });
-ok(heard.issues.rising.length === 1 && heard.issues.rising[0].t === 2.3, `the rising statement is found (${JSON.stringify(heard.issues.rising)})`);
+ok(heard.issues.rising.length === 1 && heard.issues.rising[0].t === 2.2, `the rising statement is found, measured over its whole clip as fish-videos does (${JSON.stringify(heard.issues.rising)})`);
 ok(heard.issues.pauses.length === 1 && heard.issues.pauses[0].word === 'πέντε', 'the pause without a comma is found');
 ok(heard.issues.bursts.length === 1, 'the click after the voice is found');
 ok(/Endings that go UP/.test(vc.describeVoice(heard, 'test')), 'the report names the problem');
+// The fish-videos limits (gaps.mjs, pick-take.mjs): a comma and a «·» read straight through, a yes/no question that
+// falls, a question with a question word that falls like a statement (fine), a lone dash as a pause mark.
+voiceBuf.fill(0);
+voiceTone(0.2, 1.7, 160, 160);
+voiceTone(2.2, 3.4, 200, 90);
+voiceTone(4.0, 5.2, 200, 90);
+const vw2 = [['Ψάρι,', 0.2], ['θάλασσα·', 0.6], ['βυθός', 1.0], ['—', 1.05], ['άμμος.', 1.3], ['Το', 2.2], ['ήξερες;', 2.6], ['Τι', 4.0], ['τρώει;', 4.4]].map(([text, t]) => ({ text, t }));
+const h2 = vc.analyzeVoice({ samples: voiceBuf, words: vw2, clips: [{ start: 0, end: 1.9, name: 'a' }, { start: 2.1, end: 3.6, name: 'b' }, { start: 3.9, end: 5.4, name: 'c' }] });
+ok(h2.issues.through.length === 2 && h2.issues.through.every((x) => x.mark === 'comma'), `a comma and a «·» read through are found (the dash is a pause mark, not checked) (${JSON.stringify(h2.issues.through)})`);
+ok(h2.issues.questions.length === 1 && /ήξερες/.test(h2.issues.questions[0].text), `a yes/no question must rise; «Τι τρώει;» may fall (${JSON.stringify(h2.issues.questions)})`);
+ok(vc.blocksDelivery(h2) === 2 && vc.blocksDelivery({ issues: { pauses: [], through: [] } }) === 0, 'cuts and run-throughs block delivery');
 
 console.log('7. drawn pieces: cards, gauges, tint, surface, school, glow');
 const gfx = await import('../shared/gfx.js');

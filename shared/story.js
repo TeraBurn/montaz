@@ -9,9 +9,9 @@ import { addClip, ensureTrack, pictureRect, wordTime } from './model.js';
 import { importSubtitles } from './subtitles.js';
 import { dimHtml, OCEAN_FRONT_HTML, oceanBackHtml } from './looks.js';
 import { findPlace, fitCamera, mapHtml, resolveLabel } from './maps.js';
-import { DRAW_KINDS, drawHtml, gaugeSize, makeCtx, panelHtml, tintHtml } from './gfx.js';
+import { DRAW_KINDS, GAUGE_KINDS, drawHtml, gaugeSize, makeCtx, panelHtml, tintHtml } from './gfx.js';
 
-const GAUGES = ['thermometer', 'timer', 'redlist', 'months'];
+const GAUGES = GAUGE_KINDS;
 
 const r3 = (n) => Math.round(n * 1000) / 1000;
 const FADE = 0.5; // scenes cross-fade over 15 frames
@@ -283,7 +283,7 @@ export function buildStory(p, opts) {
   /** A drawn piece's own times (litAt, markAt, a gauge's at) as seconds from its clip's start. */
   const localTimes = (s, g, start, what) => {
     const out = { ...g };
-    for (const k of ['litAt', 'markAt']) if (g[k] != null) out[k] = words2local(s, g[k], start, 0.8, `${what} (${k})`);
+    for (const k of ['litAt', 'markAt', 'crackAt', 'dipAt', 'moveUntil']) if (g[k] != null) out[k] = words2local(s, g[k], start, 0.8, `${what} (${k})`);
     return out;
   };
   const drawPiece = (s, g, n, behindDefault) => {
@@ -529,7 +529,11 @@ export function buildStory(p, opts) {
   if (burn && opts.cues?.length) {
     importSubtitles(p, opts.cues, { track: 'S1', y: r3(fy(S.subtitles)), style: look.subtitles.style });
     count += opts.cues.length;
-  }
+    delete p.cues;
+  } else if (opts.cues?.length) {
+    // Not on the picture (YouTube): kept with the project for the .srt next to the video and for check_voice.
+    p.cues = opts.cues.map((c) => ({ start: r3(c.start), end: r3(c.end), text: String(c.text) }));
+  } else delete p.cues;
 
   return { duration, clips: count, scenes: sceneReport.map((s) => ({ start: s.start, end: s.end, kind: s.kind, id: s.id, made: s.made })), warnings };
 }

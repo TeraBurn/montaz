@@ -35,12 +35,20 @@ export function readFishStory(root, fish, video = 'short') {
     return full;
   };
 
+  // Section titles (YouTube chapters, the voice's sections) come from the script.
+  let script = {};
+  try {
+    script = JSON.parse(fs.readFileSync(path.join(base, 'fish', fish, `script-${video}.json`), 'utf8'));
+  } catch {
+    /* optional */
+  }
+  const titleOf = (id) => (script.scenes || []).find((x) => x.id === id)?.title || '';
   const scenes = [];
   const lines = [];
   const words = [];
   for (const s of tl.scenes) {
     const start = s.from / fps;
-    scenes.push({ id: s.id, start: r3(start), end: r3((s.from + s.durationInFrames) / fps), lineAt: r3(start + (s.lines[0]?.from || 0) / fps), text: s.lines.map((l) => l.text).join(' ') });
+    scenes.push({ id: s.id, start: r3(start), end: r3((s.from + s.durationInFrames) / fps), lineAt: r3(start + (s.lines[0]?.from || 0) / fps), text: s.lines.map((l) => l.text).join(' '), title: titleOf(s.id) });
     for (const l of s.lines) {
       const t0 = (s.from + l.from) / fps;
       lines.push({ file: inside(l.src), start: r3(t0), duration: r3(l.durationInFrames / fps), text: l.text, scene: s.id });
@@ -68,12 +76,7 @@ export function readFishStory(root, fish, video = 'short') {
     /* names are optional */
   }
   // The script says which ElevenLabs voice read it (a second-language version uses the same voice).
-  let voice = null;
-  try {
-    voice = JSON.parse(fs.readFileSync(path.join(base, 'fish', fish, `script-${video}.json`), 'utf8')).voice || null;
-  } catch {
-    /* optional */
-  }
+  const voice = script.voice || null;
   const pick = (f) => (exists(f) ? f : null);
   return {
     fish,
@@ -93,6 +96,7 @@ export function readFishStory(root, fish, video = 'short') {
     latin: data.scientific_name || '',
     names: data.name && typeof data.name === 'object' ? data.name : {},
     voice: voice?.id ? { id: String(voice.id), name: voice.name || '' } : null,
+    texts: { youtube: pick(path.join(base, 'fish', fish, 'texts', 'YouTube.md')), short: pick(path.join(base, 'fish', fish, 'texts', 'Short.md')) },
   };
 }
 

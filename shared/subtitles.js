@@ -28,13 +28,16 @@ function subtitleTextClips(p) {
   return out.sort((a, b) => a.start - b.start);
 }
 
+/** Subtitles kept with a story whose subtitles are not on the picture (make_story for YouTube). */
+const storedCues = (p) => (Array.isArray(p.cues) ? p.cues : []).filter((c) => c && Number.isFinite(c.start) && Number.isFinite(c.end) && c.end > c.start && String(c.text || '').trim()).map((c) => ({ start: r3(c.start), end: r3(c.end), text: String(c.text).trim() }));
+
 /**
  * The project's subtitles as cues { start, end, text }.
  * source: 'auto' (transcript, else subtitle clips) · 'transcript' · 'clips'.
  */
 export function subtitleCues(p, { maxChars = 42, lines = 2, source = 'auto' } = {}) {
   const words = source === 'clips' ? [] : timelineWords(p);
-  if (!words.length) return source === 'transcript' ? [] : subtitleTextClips(p);
+  if (!words.length) return source === 'transcript' ? [] : subtitleTextClips(p).length ? subtitleTextClips(p) : storedCues(p);
   const groups = captionLines(p, words, { mode: 'plain', maxWords: 40, maxChars: maxChars * lines });
   return groups.map((g, i) => {
     const next = groups[i + 1];
