@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 **Updates**
 - Montaz can check GitHub Releases for a new version (at start and every 6 hours). It asks once before checking at all; Settings → Updates has the switch and a "Check now" button.

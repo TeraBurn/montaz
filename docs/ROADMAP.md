@@ -4,8 +4,9 @@ Where Montaz is going. Nothing here is a promise of dates; it is the order we th
 
 The guiding idea: **anything a person can do by hand, Claude can do with a tool, and the other way round**, on the same project file, with every change undoable.
 
-## Done in the next release (unreleased)
+## Done in 0.2.0
 
+- **Updates inside the app**: Settings → Updates, "Download and install", "Restart to update" (Windows installer); asked once before Montaz ever checks GitHub.
 - Project files: **File → Save a copy as…** (`.montaz`, with or without media), **Open** a `.montaz` file or a project folder, double-click to open, configurable projects folder, Ctrl+S keeps a named version.
 - Subtitles: **SRT / WebVTT / text** export, SRT/VTT **import** as editable subtitle clips, optional `.srt` next to every export.
 - Captions: 5 new styles (boxed, pop, reveal, neon, classic subtitle), highlight as colour or box, word pop, **correct a caption line by double-clicking it**.
