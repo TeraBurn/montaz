@@ -7,11 +7,13 @@ description: Edit a video in Montaz with the montaz MCP tools — build a short 
 
 You edit through the `montaz` MCP tools. The user watches the result in the Montaz app, live.
 
+The main tools are listed directly (projects, media, clips, `make_story`, `check_layout`, `render_frames`, export). The rest (`transcribe`, `get_transcript`, `cut_ranges`, `set_captions`, subtitle files, `generate_voiceover`, `generate_sound`, `make_narrated_video`, looks, versions…) run through `more`: `more {tool:"generate_voiceover"}` shows its parameters, then `more {tool:"generate_voiceover", args:{…}}` runs it. Below, every tool name works either way.
+
 ## Always
 
 1. `get_project` before touching anything (or `list_projects` / `create_project`). Use real ids, never guessed ones.
 2. Look before you decide: `look_at_media` for footage, `get_transcript` for speech.
-3. After visual changes, `render_frames` at 2–4 telling moments and actually check them: is text readable and inside the frame, are captions clear of faces and of other text, does the picture fill the canvas?
+3. After visual changes, `check_layout` first (it answers in words and costs little), then `render_frames` with `sheet: true` at 2–8 telling moments and actually check them: is text readable and inside the frame, are captions clear of faces and of other text, does the picture fill the canvas?
 4. Finish with a short summary of what changed, in the user's language. Every change is a version marked AI in History; say so once if the user seems unsure.
 5. Do not spend ElevenLabs credits twice: never repeat `generate_voiceover` / `generate_sound` for the same text unless asked. Ask before generating more than about a minute of voice or music.
 
@@ -41,7 +43,8 @@ For their fish Shorts and videos: drawn ocean (moods `shallow`, `deep`, `warm`, 
 2. `make_story` with `look` (their saved one, else `ocean`) and only what differs per scene id: `mood`, `photo` or `fish` (several, with x/y/width), `headline`, `chips` (`at`/`until` words; `color` accent for the key fact, blue/pink/danger), `rings` (x, y, r or rx/ry in a 1200-wide photo; `at` a word). Scene ids `reveal…`, `full`, `cta` get the name reveal, the "full video" card and the app card by themselves.
 3. `check_layout` — it answers in words (texts out of frame, on top of each other, covering the fish, in the Shorts button area). Fix with `update_clips` (or re-run make_story) until it says "No layout problems found".
 4. `render_frames` with `sheet: true` at 4–8 moments: one small picture for all of them, about a third of the tokens. Then `export_video`.
-The person can then change everything in the app: drag fish and rings, change label text and colour, timing on the timeline.
+Small changes afterwards: `update_clips` with `preset` to restyle a text with the project's own styles (`label`, `label-yellow`, `label-red`, `label-blue`, `label-pink`, `label-white`, `headline`, `name`, `latin`; get_project lists them), `word` to retime on a spoken word. The end cards are groups (`group=full`, `group=cta` in get_project): move all their clips by the same amount.
+The person can then change everything in the app: drag fish, rings and texts (corner handle to resize), restyle with one click, change a card's texts in one place, timing on the timeline.
 
 ### Clean up a talking recording
 1. `transcribe`, then `get_transcript`.
@@ -56,7 +59,7 @@ The person can then change everything in the app: drag fish and rings, change la
 A clip of type `graphic` with `html`. The frame is the canvas, transparent. Rules:
 - Size with `vw` / `vh` so it works in every format.
 - Animate with CSS animations, with `both` fill mode; they are scrubbed by the timeline. For anything else define `window.onFrame = (t, duration) => { … }` and set styles from `t`. No `setTimeout`, no `requestAnimationFrame`, no videos.
-- Fonts available without loading: "Inter Variable", "Manrope Variable", "Roboto Condensed Variable", "Noto Serif Variable" (all with Greek).
+- Fonts available without loading: "Inter Variable", "Manrope Variable", "Roboto Condensed Variable", "Noto Serif Variable", "Commissioner Variable", "Literata Variable" (all with Greek).
 - Greek text: put `lang="el"` on the element, so that `text-transform: uppercase` drops the accents as Greek capitals should.
 - Keep one idea per graphic, and leave room for captions.
 - Graphics cannot fetch anything (a content security policy blocks requests). Pictures and web fonts by URL still load.

@@ -8,6 +8,17 @@
 - `find_material` lists the narration, subtitles and pictures in a folder; `read_subtitles` reads an SRT with its times.
 - Files and folders whose accented names were saved on a Mac (Unicode NFD, common on OneDrive) now open when typed normally, in every tool that takes a path.
 
+**Editing by hand**
+- In the preview, a click picks what you see: texts, photos and rings come before the water, the background and darkening layers that cover the whole frame (Alt+click goes one layer deeper). Texts are dragged like photos and rings.
+- A corner handle on the selected text, photo or ring makes it bigger or smaller. Double-click a text to change its words (the Inspector’s text box gets the cursor).
+- A video made with make_story keeps its look's text styles: one-click buttons (dark, yellow, red, blue, pink, white label, headline, name, Latin name) in the Inspector and in the Text panel.
+- The end cards (app card, "full video" card) are one block: one click picks the whole card, it moves together on the picture and on the timeline, and the Inspector shows all its texts, its start and length in one place. Double-click picks one part; "Break apart" ungroups it.
+- Dragging several selected clips on the timeline moves them together.
+
+**Fewer tokens for Claude**
+- The MCP server lists its 14 main tools in full and reaches the other 25 through one tool, `more` (it shows a tool's parameters on request). What every message carries went from about 43,000 to about 18,000 characters. `MONTAZ_ALL_TOOLS=1` lists every tool in full.
+- `add_clips` / `update_clips` take a project's text styles by name (`preset: "label-yellow"`); a misspelt style field is now reported instead of ignored.
+
 **Stories in scenes ("Τα Ψάρια της Μεσογείου" style)**
 - `make_story` (MCP): a video in scenes from data — per scene an ocean mood, photos, a headline, labels and rings, each appearing on a spoken word. It can open a story straight from a fish-videos project (scenes, each line's voice with word times, subtitles, photos, icon, thumbnail), or work from a narration, its SRT and photos.
 - Built-in look `ocean`: drawn underwater scene with five moods (light rays, specks, bubbles), Commissioner and Literata fonts (Greek included), rounded labels that pop in, serif headlines that rise, the name reveal, a "full video" card and an app card; sound levelled to −14 LUFS.

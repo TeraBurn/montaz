@@ -24,8 +24,11 @@ const server = packaged
   : { command: process.execPath, args: [path.join(root, 'mcp', 'server.mjs')], env };
 if (packaged) console.log('Testing the packaged app:', server.command);
 await client.connect(new StdioClientTransport(server));
+let listed = new Set();
+// Tools that are not listed in full are run through "more", the way Claude reaches them.
 const call = async (name, args = {}) => {
-  const r = await client.callTool({ name, arguments: args });
+  const direct = listed.has(name) || name === 'more';
+  const r = await client.callTool(direct ? { name, arguments: args } : { name: 'more', arguments: { tool: name, args } });
   const txt = r.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n');
   const imgs = r.content.filter((c) => c.type === 'image');
   console.log(`\n> ${name}${r.isError ? '  [ERROR]' : ''}\n${txt.split('\n').slice(0, 14).join('\n')}${imgs.length ? `\n[${imgs.length} image(s), ${imgs.map((i) => Math.round(i.data.length * 0.75 / 1024) + ' KB').join(', ')}]` : ''}`);
@@ -34,7 +37,18 @@ const call = async (name, args = {}) => {
 };
 
 const tools = await client.listTools();
-console.log(`${tools.tools.length} tools: ${tools.tools.map((t) => t.name).join(', ')}`);
+listed = new Set(tools.tools.map((t) => t.name));
+console.log(`${tools.tools.length} tools: ${[...listed].join(', ')}`);
+// What every message carries: the listed tools and the instructions. Keep it small (it was ~43,000 characters).
+const carried = JSON.stringify(tools.tools).length + (client.getInstructions() || '').length;
+console.log(`Tool list + instructions: ${carried} characters`);
+if (!packaged && (carried > 20000 || tools.tools.length > 16)) throw new Error(`The tool list grew to ${carried} characters / ${tools.tools.length} tools`);
+if (!packaged) {
+  const help = await call('more', { tool: 'save_look' });
+  if (!/args:\n- name: string/.test(help.txt) || !/- base\?/.test(help.txt)) throw new Error('more without args should list the parameters');
+  const bad = await call('more', { tool: 'split_clip', args: { at: 'x' }, __expectError: true });
+  if (!/Wrong args/.test(bad.txt)) throw new Error('more should check the args');
+}
 await call('create_project', { name: 'Ψάρια της Μεσογείου', format: '9:16' });
 const imp = await call('import_media', { paths: [clip] });
 const asset = imp.txt.match(/- (a\w+) \|/)[1];
@@ -151,6 +165,17 @@ if (sheet.imgs.length !== 1) throw new Error('render_frames sheet should give on
 fs.writeFileSync(path.join(process.env.MONTAZ_TEST_OUT || tmp, 'mcp-story-sheet.jpg'), Buffer.from(sheet.imgs[0].data, 'base64'));
 const onWord = await call('add_clips', { project: 'Ιστορία γύλου', clips: [{ type: 'text', text: 'λωρίδα', word: 'λωριδα', duration: 1, track: 'V6' }] });
 if (!/ 4\.4→/.test(onWord.txt)) throw new Error('add_clips with a word did not start on the word (4.4s)');
+// The look's text styles came with the project: a label in the look's yellow by name, on a word.
+if (!/TEXT STYLES \(use as preset\): label, label-yellow/.test(sp.txt) || !/group=cta/.test(sp.txt) || !/style=label-yellow/.test(sp.txt)) throw new Error('story lacks its styles, presets or card group');
+const yel = await call('add_clips', { project: 'Ιστορία γύλου', clips: [{ type: 'text', text: 'κίτρινη', preset: 'label-yellow', word: 'κηλιδα', duration: 1, track: 'V6' }] });
+const yid = yel.txt.match(/- (\w+) \(text\)/)[1];
+const after = await call('get_project', { project: 'Ιστορία γύλου' });
+if (!new RegExp(`${yid} \\| text .*style=label-yellow`).test(after.txt)) throw new Error('preset label-yellow was not applied');
+await call('update_clips', { project: 'Ιστορία γύλου', updates: [{ id: yid, preset: 'headline' }] });
+const typo = await call('update_clips', { project: 'Ιστορία γύλου', updates: [{ id: yid, style: { fontSzie: 40 } }], __expectError: true });
+if (!/fontSzie/.test(typo.txt)) throw new Error('a misspelt style field should be named in the error');
+const nope = await call('add_clips', { project: 'Ιστορία γύλου', clips: [{ type: 'text', text: 'x', preset: 'nope' }], __expectError: true });
+if (!/Unknown text style "nope".*label-yellow/.test(nope.txt)) throw new Error('an unknown preset should list the styles');
 // Without the fish-videos project: a narration and its subtitles, scenes started by a spoken word.
 const plain = await call('make_story', {
   name: 'Απλή ιστορία', look: 'Ωκεανός', narration: voiceFile, subtitles: path.join(typed, 'Γύλος – Short υπότιτλοι.srt'), photos: [0, 1].map((i) => path.join(typed, `gylos-${i}.png`)),

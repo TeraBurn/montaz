@@ -68,6 +68,10 @@ export interface Clip {
   color?: string;
   strokeWidth?: number;
   dashed?: boolean;
+  /** Clips with the same group are one block (an end card): moved and timed together. */
+  group?: string;
+  /** The text style it was made with (a project style or a built-in one). */
+  preset?: string;
 }
 
 export interface Track {
@@ -134,6 +138,8 @@ export interface Project {
   words?: { w: string; t: number }[];
   /** Loudness the export brings the sound to, in LUFS (e.g. -14 for YouTube). */
   loudness?: number;
+  /** Text styles from the project's look, by name. */
+  styles?: Record<string, { label?: string; style: TextStyle; anim?: string; opacity?: number }>;
 }
 
 export interface ProjectInfo {

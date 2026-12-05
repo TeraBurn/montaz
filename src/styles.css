@@ -200,3 +200,9 @@ table.keys td:first-child { width: 42%; }
 .cap-presets span { font-size: 16px; padding: 0 4px; border-radius: 4px; }
 .cap-presets i { font-style: normal; font-size: 10px; color: var(--dim); }
 .lines textarea { width: 100%; margin: 2px 0; font: inherit; }
+.size-handle { background: #fff; border: 2px solid #2dd4bf; border-radius: 3px; cursor: nwse-resize; box-sizing: border-box; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }
+.parts { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 8px; }
+.parts button { font-size: 12px; padding: 3px 8px; }
+.styles-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.styles-row button { padding: 4px 6px; border-radius: 6px; line-height: 1.1; }
+.styles-row button.on { outline: 2px solid #2dd4bf; }

@@ -7,9 +7,86 @@ import { Timeline, deleteSelection, splitAtPlayhead } from './Timeline';
 import { UpdatePill } from './Updates';
 import type { Asset, Clip, Project } from './types';
 import { Color, Field, Icon, Num, Slider, fmt, useT } from './ui';
-import { CAPTION_PRESETS, CAPTION_PRESET_NOTES, FONTS, FORMATS, TEXT_PRESETS, addClip, captionLines, duplicateClips, findClip, formatOf, pictureRect, projectDuration, rewriteWords, setFormat, updateClip } from '../shared/model.js';
+import { CAPTION_PRESETS, CAPTION_PRESET_NOTES, FONTS, FORMATS, TEXT_PRESETS, addClip, captionLines, duplicateClips, findClip, formatOf, groupIds, pictureRect, projectDuration, rewriteWords, setFormat, updateClip } from '../shared/model.js';
 
 // ---------- preview ----------
+
+/** Layers that fill the whole frame: a background picture or video, the water, a darkening. */
+function fillsFrame(clip: Clip) {
+  if (clip.type === 'graphic') return true;
+  return (clip.type === 'image' || clip.type === 'video') && (clip.fit || 'cover') === 'cover' && (clip.scale ?? 1) >= 0.98;
+}
+
+/** The clips under a point of the preview, the ones to pick first first. */
+function layersAt(x: number, y: number): string[] {
+  const p = getState().project!;
+  const ids: string[] = [];
+  for (const el of document.elementsFromPoint(x, y)) {
+    const hit = (el as HTMLElement).closest?.<HTMLElement>('#stage [data-clip-id]');
+    const id = hit?.dataset.clipId;
+    if (id && !ids.includes(id)) ids.push(id);
+  }
+  const back = ids.filter((id) => { const f = findClip(p, id); return !f || fillsFrame(f.clip); });
+  return [...ids.filter((id) => !back.includes(id)), ...back];
+}
+
+function focusClipText() {
+  const el = document.getElementById('clip-text') as HTMLTextAreaElement | null;
+  if (el) (el.focus(), el.select());
+}
+
+/** A corner handle on the selected layer: drag it to make the layer bigger or smaller. */
+function SizeHandle({ k, id, time }: { k: number; id: string; time: number }) {
+  const t = useT();
+  const project = useStore((s) => s.project)!;
+  const [box, setBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const found = findClip(project, id);
+  const type = found?.clip.type;
+  const sizable = !!found && (type === 'text' || type === 'ring' || ((type === 'image' || type === 'video') && !fillsFrame(found.clip)));
+  useLayoutEffect(() => {
+    const stage = document.getElementById('stage');
+    const els = stage ? Array.from(stage.querySelectorAll<HTMLElement>(`[data-clip-id="${CSS.escape(id)}"]`)) : [];
+    const el = els.find((x) => getComputedStyle(x).visibility !== 'hidden');
+    if (!stage || !el || !sizable) return setBox(null);
+    const s = stage.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    const next = { x: (r.left - s.left) / k, y: (r.top - s.top) / k, w: r.width / k, h: r.height / k };
+    setBox((b) => (b && Math.abs(b.x - next.x) + Math.abs(b.y - next.y) + Math.abs(b.w - next.w) + Math.abs(b.h - next.h) < 0.5 ? b : next));
+  }, [project, time, k, id, sizable]);
+  if (!box || !found) return null;
+  const size = 16 / k;
+  const onDown = (e: React.PointerEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const c = found.clip;
+    const stage = document.getElementById('stage')!.getBoundingClientRect();
+    const cx = stage.left + (box.x + box.w / 2) * k;
+    const cy = stage.top + (box.y + box.h / 2) * k;
+    const d0 = Math.max(4, Math.hypot(e.clientX - cx, e.clientY - cy));
+    const o = { scale: c.scale ?? 1, rx: c.rx ?? 0.08, ry: c.ry ?? c.rx ?? 0.08 };
+    let moved = false;
+    const move = (ev: PointerEvent) => {
+      const f = Math.max(0.05, Math.hypot(ev.clientX - cx, ev.clientY - cy) / d0);
+      if (!moved) (moved = true, pushHistory());
+      const r3 = (v: number) => Math.round(v * 1000) / 1000;
+      edit((p) => void updateClip(p, c.id, c.type === 'ring' ? { rx: r3(o.rx * f), ry: r3(o.ry * f) } : { scale: r3(o.scale * f) }), { history: false });
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  return (
+    <div
+      className="size-handle"
+      title={t('Drag to resize')}
+      onPointerDown={onDown}
+      style={{ position: 'absolute', left: box.x + box.w - size / 2, top: box.y + box.h - size / 2, width: size, height: size, borderWidth: 2 / k, zIndex: 20 }}
+    />
+  );
+}
 
 function Preview() {
   const project = useStore((s) => s.project)!;
@@ -27,25 +104,44 @@ function Preview() {
   const k = Math.max(0.02, Math.min((size.w - 24) / project.width, (size.h - 24) / project.height));
   const duration = projectDuration(project);
 
-  // Click a layer to select it, drag to move it.
+  // Click a layer to select it, drag to move it. Layers that fill the frame (water, background, darkening) are
+  // picked only where nothing else is; Alt+click goes one layer deeper. A block (an end card) is picked whole;
+  // double-click picks one part of it.
   const onDown = (e: React.PointerEvent) => {
-    const hit = (e.target as HTMLElement).closest<HTMLElement>('[data-clip-id]');
-    if (!hit) return setState({ selection: [] });
-    const id = hit.dataset.clipId!;
-    setState({ selection: [id] });
-    const found = findClip(getState().project, id);
-    if (!found) return;
-    const o = { x: found.clip.x ?? 0.5, y: found.clip.y ?? 0.5 };
+    if (e.button !== 0) return;
+    const ids = layersAt(e.clientX, e.clientY);
+    if (!ids.length) return setState({ selection: [] });
+    const p0 = getState().project!;
+    const sel0 = getState().selection;
+    let id = ids[0];
+    if (e.altKey && sel0.length) id = ids[(ids.indexOf(sel0[0]) + 1) % ids.length];
+    else if (sel0.includes(id) === false) {
+      // Keep a part that was picked by double-click while it is dragged again.
+      const inside = ids.find((x) => sel0.length === 1 && x === sel0[0]);
+      if (inside) id = inside;
+    }
+    const keepPart = sel0.length === 1 && sel0[0] === id;
+    let selection: string[];
+    if (e.shiftKey) selection = sel0.includes(id) ? sel0.filter((x) => x !== id) : [...sel0, id];
+    else if (sel0.includes(id) && sel0.length > 1) selection = sel0;
+    else selection = keepPart ? [id] : groupIds(p0, id);
+    setState({ selection });
+    if (e.shiftKey) return;
+    // In a block, the backdrop and darkening stay put; only its texts and pictures move.
+    const moving = selection.map((sid) => findClip(p0, sid)).filter((f): f is NonNullable<typeof f> => !!f && f.clip.type !== 'audio' && (selection.length === 1 || !fillsFrame(f.clip)));
+    if (!moving.length) return;
+    const single = moving.length === 1 ? moving[0].clip : null;
+    const orig = new Map(moving.map((f) => [f.clip.id, { x: f.clip.x ?? 0.5, y: f.clip.y ?? 0.5 }]));
     // A ring sits on a picture: it moves in that picture's own fractions (its drawn size on the canvas).
     let kx = 1;
     let ky = 1;
-    if (found.clip.type === 'ring' && found.clip.target) {
-      const host = findClip(getState().project, found.clip.target)?.clip;
-      const asset = host?.assetId ? project.assets[host.assetId] : undefined;
+    if (single?.type === 'ring' && single.target) {
+      const host = findClip(p0, single.target)?.clip;
+      const asset = host?.assetId ? p0.assets[host.assetId] : undefined;
       if (host && asset) {
-        const r = pictureRect(asset, host.fit, project.width, project.height);
-        kx = (project.width / r.w) / (host.scale || 1);
-        ky = (project.height / r.h) / (host.scale || 1);
+        const r = pictureRect(asset, host.fit, p0.width, p0.height);
+        kx = ((p0.width / r.w) / (host.scale || 1)) * (host.flip ? -1 : 1);
+        ky = (p0.height / r.h) / (host.scale || 1);
       }
     }
     const x0 = e.clientX;
@@ -59,13 +155,18 @@ function Preview() {
         moved = true;
         pushHistory();
       }
-      let x = o.x + dx * kx * (found.clip.type === 'ring' && found.clip.target && findClip(getState().project, found.clip.target)?.clip.flip ? -1 : 1);
-      let y = o.y + dy * ky;
-      if (!ev.altKey && found.clip.type !== 'ring') {
-        if (Math.abs(x - 0.5) < 0.012) x = 0.5;
-        if (Math.abs(y - 0.5) < 0.012) y = 0.5;
-      }
-      edit((p) => updateClip(p, id, { x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 }), { history: false });
+      edit((p) => {
+        for (const [cid, o] of orig) {
+          const ring = single?.type === 'ring';
+          let x = o.x + dx * (ring ? kx : 1);
+          let y = o.y + dy * (ring ? ky : 1);
+          if (!ev.altKey && single && !ring) {
+            if (Math.abs(x - 0.5) < 0.012) x = 0.5;
+            if (Math.abs(y - 0.5) < 0.012) y = 0.5;
+          }
+          updateClip(p, cid, { x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 });
+        }
+      }, { history: false });
     };
     const up = () => {
       window.removeEventListener('pointermove', move);
@@ -74,13 +175,20 @@ function Preview() {
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
   };
+  const onDouble = (e: React.MouseEvent) => {
+    const ids = layersAt(e.clientX, e.clientY);
+    if (!ids.length) return;
+    setState({ selection: [ids[0]] });
+    if (findClip(getState().project!, ids[0])?.clip.type === 'text') setTimeout(() => focusClipText());
+  };
 
   return (
     <div className="preview">
       <div className="canvas-box" ref={box}>
         <div style={{ width: project.width * k, height: project.height * k }} className="canvas-frame">
-          <div style={{ transform: `scale(${k})`, transformOrigin: '0 0', width: project.width, height: project.height }} onPointerDown={onDown}>
+          <div style={{ transform: `scale(${k})`, transformOrigin: '0 0', width: project.width, height: project.height, position: 'relative' }} onPointerDown={onDown} onDoubleClick={onDouble}>
             <Stage project={project} time={time} playing={playing} selection={selection} />
+            {!playing && selection.length === 1 && <SizeHandle k={k} id={selection[0]} time={time} />}
           </div>
         </div>
       </div>
@@ -181,13 +289,21 @@ const SAMPLE_GRAPHIC = `<style>
 
 function TextPanel() {
   const t = useT();
-  const add = (preset: string, label: string, y: number) => edit((p) => {
-    const c = addClip(p, { type: 'text', text: label, preset, start: getState().time, duration: 3, y }, 'V2');
+  const own = useStore((s) => s.project?.styles);
+  const add = (preset: string, label: string, y: number, track = 'V2') => edit((p) => {
+    const c = addClip(p, { type: 'text', text: label, preset, start: getState().time, duration: 3, y }, track);
     setTimeout(() => setState({ selection: [c.id] }));
   });
+  const ownY = (name: string) => (name.startsWith('label') ? 0.2 : name === 'headline' ? 0.15 : name === 'latin' ? 0.62 : 0.55);
   const names: Record<string, [string, number]> = { title: ['Title', 0.3], subtitle: ['Subtitle', 0.42], label: ['Label', 0.2], lowerThird: ['Lower third', 0.8], serif: ['Serif', 0.3] };
   return (
     <div className="panel-body">
+      {own && Object.keys(own).length > 0 && <>
+        <h4>{t("This video's styles")}</h4>
+        <div className="styles-row">
+          {Object.entries(own).map(([name, st]) => <StyleButton key={name} label={t(st.label || name)} style={st.style} onClick={() => add(name, t(st.label || name), ownY(name), name.startsWith('label') ? 'V6' : 'V5')} />)}
+        </div>
+      </>}
       <h4>{t('Add text')}</h4>
       <div className="presets">
         {Object.keys(TEXT_PRESETS).map((k) => {
@@ -425,9 +541,48 @@ function HistoryPanel({ project }: { project: Project }) {
 
 const ANIM_LABELS: Record<string, string> = { none: 'None', fade: 'Fade', pop: 'Pop', chip: 'Label (rises and grows)', rise: 'Headline (rises)', 'slide-up': 'Slide up', typewriter: 'Typewriter' };
 
+/** A button that shows a text style the way it looks. */
+function StyleButton({ label, style, on, onClick }: { label: string; style: Record<string, any>; on?: boolean; onClick: () => void }) {
+  const boxed = !!style.background;
+  return (
+    <button className={on ? 'on' : ''} onClick={onClick} title={label} style={{ fontFamily: `"${style.fontFamily}"`, fontWeight: style.fontWeight, fontStyle: style.italic ? 'italic' : undefined }}>
+      <span style={{ background: style.background, color: boxed ? style.color : undefined, padding: boxed ? '2px 9px' : 0, borderRadius: boxed ? 999 : 0, display: 'inline-block' }}>{label}</span>
+    </button>
+  );
+}
+
+/** Several clips that make one block (an end card): their texts, and their time as one piece. */
+function BlockInspector({ project, ids }: { project: Project; ids: string[] }) {
+  const t = useT();
+  const clips = ids.map((id) => findClip(project, id)?.clip).filter((c): c is Clip => !!c);
+  const start = Math.min(...clips.map((c) => c.start));
+  const end = Math.max(...clips.map((c) => c.start + c.duration));
+  const texts = clips.filter((c) => c.type === 'text').sort((a, b) => (a.y ?? 0.5) - (b.y ?? 0.5));
+  const r3 = (v: number) => Math.round(v * 1000) / 1000;
+  return (
+    <div className="inspector">
+      <h3>{t('Card')}</h3>
+      <p className="hint">{t('One click picks the whole card: drag it on the picture or on the timeline. Double-click a part to change only that part.')}</p>
+      {texts.map((c) => (
+        <div key={c.id} className="block-text">
+          <label className="hint">{c.name}</label>
+          <textarea rows={(c.text || '').split('\n').length} value={c.text} onChange={(e) => edit((p) => void updateClip(p, c.id, { text: e.target.value }), { key: c.id + 'text' })} />
+        </div>
+      ))}
+      <Field label={t('Start')}><Num value={r3(start)} min={0} onChange={(v) => edit((p) => { for (const c of clips) updateClip(p, c.id, { start: r3(c.start + v - start) }); })} /></Field>
+      <Field label={t('Duration')}><Num value={r3(end - start)} min={0.5} onChange={(v) => edit((p) => { for (const c of clips) updateClip(p, c.id, { duration: r3(Math.max(0.3, start + v - c.start)) }); })} /></Field>
+      <h4>{t('Parts')}</h4>
+      <div className="parts">{clips.map((c) => <button key={c.id} onClick={() => setState({ selection: [c.id] })}>{c.name}</button>)}</div>
+      <button onClick={() => edit((p) => { for (const c of clips) updateClip(p, c.id, { group: '' }); })}>{t('Break apart')}</button>
+    </div>
+  );
+}
+
 function Inspector({ project }: { project: Project }) {
   const t = useT();
   const selection = useStore((s) => s.selection);
+  const g = selection.length > 1 ? findClip(project, selection[0])?.clip.group : undefined;
+  if (g && selection.every((id) => findClip(project, id)?.clip.group === g)) return <BlockInspector project={project} ids={selection} />;
   const found = selection.length === 1 ? findClip(project, selection[0]) : null;
   if (!found) {
     return (
@@ -464,7 +619,18 @@ function Inspector({ project }: { project: Project }) {
     <div className="inspector">
       <h3>{t('Clip')} · <i>{c.type}</i></h3>
       {asset && <p className="hint ellipsis" title={asset.path}>{asset.name}</p>}
-      {c.type === 'text' && <textarea rows={3} value={c.text} onChange={(e) => set({ text: e.target.value }, 'text')} />}
+      {c.type === 'text' && <textarea id="clip-text" rows={3} value={c.text} onChange={(e) => set({ text: e.target.value }, 'text')} />}
+      {c.type === 'text' && project.styles && Object.keys(project.styles).length > 0 && (
+        <div className="styles-row">
+          {Object.entries(project.styles).map(([name, st]) => (
+            <StyleButton key={name} label={t(st.label || name)} style={st.style} on={c.preset === name} onClick={() => {
+              // Between labels the size stays; to a headline or a name the style's own size comes with it.
+              const keep = name.startsWith('label') && (c.preset || '').startsWith('label') ? { fontSize: s.fontSize, padding: s.padding, radius: s.radius } : {};
+              edit((p) => void updateClip(p, c.id, { preset: name, style: keep, ...(st.opacity != null ? { opacity: st.opacity } : {}) }));
+            }} />
+          ))}
+        </div>
+      )}
       <Field label={t('Start')}><Num value={c.start} min={0} onChange={(v) => set({ start: v })} /></Field>
       <Field label={t('Duration')}><Num value={c.duration} min={0.1} onChange={(v) => set({ duration: v })} /></Field>
       {media && <>

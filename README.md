@@ -17,7 +17,7 @@ Windows · macOS · MIT licence · <a href="#ελληνικά">Ελληνικά 
 
 You describe the video. Claude imports your footage, looks at it, writes and records a voiceover with ElevenLabs, cuts the picture to the narration, adds captions, titles, motion graphics and music, checks the rendered frames and exports an MP4. You watch every change appear live in the app, and you can take over at any moment: drag clips, trim, retype a caption, change a colour, without waiting for Claude.
 
-- **Claude edits through MCP**: 32 tools for cutting, titles, captions, subtitle files, graphics, voice, music, project files and export. Claude *sees* the footage and its own result before it says it is done.
+- **Claude edits through MCP**: 39 tools for cutting, titles, captions, subtitle files, graphics, voice, music, whole videos from a story, layout checks, project files and export. Only the 14 main ones are listed in full (the rest are one call away), so each message stays small. Claude *sees* the footage and its own result before it says it is done.
 - **You edit by hand** in a normal timeline: split, trim, move, duplicate, keyboard shortcuts, undo. Every change, yours or Claude's, is a version you can go back to.
 - **Captions and subtitles**: word-by-word captions in 10 styles (highlight, box, pop, reveal, karaoke, classic subtitles…), corrected by double-clicking a line; **SRT / WebVTT / text** export, and SRT import as editable subtitles.
 - **ElevenLabs** with your own key: voiceover with word timings, transcription, sound effects, music.

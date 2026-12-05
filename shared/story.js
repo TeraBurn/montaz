@@ -47,6 +47,30 @@ const luminance = (hex) => {
  *                 name?, alt?, altAt?, latin?, thumbnail?: assetId, title?, channel?, pill?, url? }]
  *               (at / until: seconds, or a word that is spoken in the scene)
  */
+/** A rounded label in one of the look's colours (a colour name of the look, or any CSS colour). */
+export function chipOf(look, c, size = 48) {
+  const colors = look.colors || {};
+  const named = { card: [colors.card, '#ffffff'], accent: [colors.accent, colors.ink], yellow: [colors.accent, colors.ink], danger: [colors.danger, '#ffffff'], red: [colors.danger, '#ffffff'], white: ['#ffffff', colors.ink] };
+  const [bg, fg] = named[c || 'card'] || [colors[c] || c, luminance(colors[c] || c) > 0.6 ? colors.ink : '#ffffff'];
+  return { ...look.chip, fontSize: size, padding: size * 0.6, radius: size * 0.5, background: bg, color: fg };
+}
+
+/** The look's text styles by name, with a label for the app's buttons. */
+export function lookStyles(look) {
+  const st = {
+    label: { label: 'Dark label', style: chipOf(look, 'card'), anim: 'chip' },
+    'label-yellow': { label: 'Yellow label', style: chipOf(look, 'accent'), anim: 'chip' },
+    'label-red': { label: 'Red label', style: chipOf(look, 'danger'), anim: 'chip' },
+    'label-white': { label: 'White label', style: chipOf(look, 'white'), anim: 'chip' },
+  };
+  if (look.colors?.blue) st['label-blue'] = { label: 'Blue label', style: chipOf(look, 'blue'), anim: 'chip' };
+  if (look.colors?.pink) st['label-pink'] = { label: 'Pink label', style: chipOf(look, 'pink'), anim: 'chip' };
+  if (look.title?.style) st.headline = { label: 'Headline', style: look.title.style, anim: 'rise' };
+  if (look.name?.style) st.name = { label: 'Name', style: look.name.style, anim: 'rise' };
+  if (look.name?.latin) st.latin = { label: 'Latin name', style: look.name.latin, anim: 'fade', opacity: 0.85 };
+  return st;
+}
+
 export function buildStory(p, opts) {
   const look = opts.look;
   const W = p.width;
@@ -62,7 +86,8 @@ export function buildStory(p, opts) {
   const words = opts.words || [];
   const warnings = [];
   let count = 0;
-  const add = (clip, track) => (count++, addClip(p, clip, track));
+  let group = null; // the end cards are one block each: moved, timed and changed together
+  const add = (clip, track) => (count++, addClip(p, group ? { ...clip, group } : clip, track));
 
   p.tracks = p.tracks.filter((t) => t.kind === 'audio').map((t) => ({ ...t, clips: [] }));
   for (const [id, name] of STORY_TRACKS) ensureTrack(p, id, 'visual').name = name;
@@ -100,11 +125,10 @@ export function buildStory(p, opts) {
     const end = s.i === last ? sp.end : Math.max(start + 0.3, s.end);
     return { start, duration: r3(end - start), fadeOut: s.i === last ? 0 : Math.min(OUT, r3((end - start) / 2)) };
   };
-  const chipStyle = (c, size) => {
-    const named = { card: [colors.card, '#ffffff'], accent: [colors.accent, colors.ink], yellow: [colors.accent, colors.ink], danger: [colors.danger, '#ffffff'], red: [colors.danger, '#ffffff'], white: ['#ffffff', colors.ink] };
-    const [bg, fg] = named[c || 'card'] || [colors[c] || c, luminance(colors[c] || c) > 0.6 ? colors.ink : '#ffffff'];
-    return { ...look.chip, fontSize: size, padding: size * 0.6, radius: size * 0.5, background: bg, color: fg };
-  };
+  const chipStyle = (c, size) => chipOf(look, c, size);
+  // The look's text styles go with the project, so the app offers them as buttons and add_clips takes them as "preset".
+  p.styles = lookStyles(look);
+  const presetOf = (c) => ({ accent: 'label-yellow', yellow: 'label-yellow', danger: 'label-red', red: 'label-red', card: 'label', white: 'label-white' })[c || 'card'] || (p.styles['label-' + c] ? 'label-' + c : undefined);
 
   // Background: one drawn ocean per run of scenes with the same mood; the water's front layer over the pictures.
   const oceanScenes = scenes.filter((s) => s.kind === 'fish' || s.kind === 'reveal');
@@ -156,6 +180,7 @@ export function buildStory(p, opts) {
     const sp = span(s);
     const made = [];
     cursor = s.start - 0.3;
+    group = s.kind === 'full' || s.kind === 'cta' ? s.id || s.kind : null;
     if (s.kind === 'full' || s.kind === 'cta') {
       // End cards on the brand photo
       if (opts.backdrop) {
@@ -218,25 +243,26 @@ export function buildStory(p, opts) {
       sceneReport.push({ ...s, made: ['app card'] });
       continue;
     }
+    group = null;
 
     // Fish and reveal scenes: the photos
     const fishes = (s.fish || []).map((f) => placeFish(s, f, s.kind === 'reveal' ? { y: S.reveal.fish, width: S.fish.width } : S.fish));
     if (fishes.length) made.push(`${fishes.length} photo${fishes.length > 1 ? 's' : ''}`);
 
     if (s.kind === 'reveal' && s.name) {
-      add({ type: 'text', text: s.name, start: r3(Math.max(sp.start, t0)), duration: r3(sp.end - Math.max(sp.start, t0)), x: 0.5, y: r3(fy(S.reveal.name)), anim: 'rise', style: look.name.style, fadeOut: sp.fadeOut, name: 'Name' }, 'V5');
+      add({ type: 'text', text: s.name, start: r3(Math.max(sp.start, t0)), duration: r3(sp.end - Math.max(sp.start, t0)), x: 0.5, y: r3(fy(S.reveal.name)), anim: 'rise', preset: 'name', style: look.name.style, fadeOut: sp.fadeOut, name: 'Name' }, 'V5');
       if (s.alt) {
         const l = life(s, s.altAt ?? 'αλλιως', null, 'other name');
-        add({ type: 'text', text: s.alt, ...l, x: 0.5, y: r3(fy(S.reveal.alt)), anim: 'chip', style: chipStyle('card', 48), name: 'Other name' }, 'V6');
+        add({ type: 'text', text: s.alt, ...l, x: 0.5, y: r3(fy(S.reveal.alt)), anim: 'chip', preset: 'label', style: chipStyle('card', 48), name: 'Other name' }, 'V6');
       }
-      if (s.latin) add({ type: 'text', text: s.latin, start: r3(Math.max(sp.start, t0) + 0.33), duration: r3(sp.end - Math.max(sp.start, t0) - 0.33), x: 0.5, y: r3(fy(S.reveal.latin)), anim: 'fade', opacity: 0.85, style: look.name.latin, fadeOut: sp.fadeOut, name: 'Latin name' }, 'V6');
+      if (s.latin) add({ type: 'text', text: s.latin, start: r3(Math.max(sp.start, t0) + 0.33), duration: r3(sp.end - Math.max(sp.start, t0) - 0.33), x: 0.5, y: r3(fy(S.reveal.latin)), anim: 'fade', opacity: 0.85, preset: 'latin', style: look.name.latin, fadeOut: sp.fadeOut, name: 'Latin name' }, 'V6');
       made.push('name');
     }
     if (s.headline?.text) {
       const h = s.headline;
       const l = life(s, h.at ?? (s.i === 0 ? 0 : undefined), h.until, 'headline');
       if (s.i === 0 && h.at == null) l.start = 0;
-      add({ type: 'text', text: h.text, ...l, x: r3(fx(h.x ?? refW / 2)), y: r3(fy(h.y ?? S.headline)), anim: s.i === 0 && h.at == null ? 'none' : 'rise', style: { ...look.title.style, ...(h.size ? { fontSize: h.size } : {}) }, name: 'Headline' }, 'V5');
+      add({ type: 'text', text: h.text, ...l, x: r3(fx(h.x ?? refW / 2)), y: r3(fy(h.y ?? S.headline)), anim: s.i === 0 && h.at == null ? 'none' : 'rise', preset: 'headline', style: { ...look.title.style, ...(h.size ? { fontSize: h.size } : {}) }, name: 'Headline' }, 'V5');
       made.push('headline');
     }
     cursor = s.start - 0.3;
@@ -244,7 +270,7 @@ export function buildStory(p, opts) {
       const size = c.size || 48;
       const l = life(s, c.at, c.until, `label "${c.text}"`);
       const y = c.y ?? S.chips + ((c.row || 1) - 1) * S.chipRow;
-      add({ type: 'text', text: c.text, ...l, x: r3(fx(c.x ?? refW / 2)), y: r3(fy(y)), anim: 'chip', style: { ...chipStyle(c.color, size), ...(c.anchor ? { anchor: c.anchor } : {}) }, name: c.text.slice(0, 30) }, (c.row || 1) > 1 || n % 2 ? 'V6' : 'V5');
+      add({ type: 'text', text: c.text, ...l, x: r3(fx(c.x ?? refW / 2)), y: r3(fy(y)), anim: 'chip', preset: presetOf(c.color), style: { ...chipStyle(c.color, size), ...(c.anchor ? { anchor: c.anchor } : {}) }, name: c.text.slice(0, 30) }, (c.row || 1) > 1 || n % 2 ? 'V6' : 'V5');
     });
     if (s.chips?.length) made.push(`${s.chips.length} label${s.chips.length > 1 ? 's' : ''}`);
     cursor = s.start - 0.3; // rings keep their own reading order
@@ -264,6 +290,7 @@ export function buildStory(p, opts) {
     sceneReport.push({ ...s, made });
   }
 
+  group = null;
   // The brand in the corner, the whole time
   if (opts.brand?.text || opts.brand?.icon) {
     const B = S.brand;

@@ -3,7 +3,7 @@ import { thumbUrl, waveUrl } from './api';
 import { edit, getState, pause, pushHistory, redo, seek, setState, undo, useStore } from './store';
 import type { Asset, Clip, Project, Track } from './types';
 import { Icon, fmt, useT } from './ui';
-import { addClip, clipEnd, projectDuration, removeClips, splitClip, updateClip } from '../shared/model.js';
+import { addClip, clipEnd, findClip, groupIds, projectDuration, removeClips, splitClip, updateClip } from '../shared/model.js';
 
 const HEAD = 104; // width of the track labels
 const ROW = 46;
@@ -79,7 +79,7 @@ function Wave({ project, asset, clip, pps }: { project: Project; asset: Asset; c
 
 // ---------- one clip ----------
 
-type Drag = { mode: 'move' | 'left' | 'right'; id: string; x0: number; y0: number; orig: Clip; trackId: string; moved: boolean; snaps: number[] };
+type Drag = { mode: 'move' | 'left' | 'right'; id: string; x0: number; y0: number; orig: Clip; trackId: string; moved: boolean; snaps: number[]; others: Clip[] };
 
 function ClipBox({ project, track, clip, pps, selected, onDown }: { project: Project; track: Track; clip: Clip; pps: number; selected: boolean; onDown: (e: React.PointerEvent, clip: Clip, track: Track, mode: Drag['mode']) => void }) {
   const asset = clip.assetId ? project.assets[clip.assetId] : undefined;
@@ -166,11 +166,14 @@ export function Timeline() {
     e.stopPropagation();
     const sel = getState().selection;
     if (e.shiftKey || e.ctrlKey || e.metaKey) setState({ selection: sel.includes(clip.id) ? sel.filter((i) => i !== clip.id) : [...sel, clip.id] });
-    else if (!sel.includes(clip.id)) setState({ selection: [clip.id] });
+    else if (!sel.includes(clip.id)) setState({ selection: groupIds(getState().project!, clip.id) }); // a card is picked whole
     const p = getState().project!;
+    // Moving one of several selected clips moves them all (an end card, or clips picked with Shift).
+    const together = mode === 'move' ? getState().selection.filter((id) => id !== clip.id) : [];
+    const others = together.map((id) => findClip(p, id)?.clip).filter((c): c is Clip => !!c).map((c) => ({ ...c }));
     const snaps = [0, getState().time];
-    for (const tr of p.tracks) for (const c of tr.clips) if (c.id !== clip.id) snaps.push(c.start, clipEnd(c));
-    drag.current = { mode, id: clip.id, x0: e.clientX, y0: e.clientY, orig: { ...clip }, trackId: track.id, moved: false, snaps };
+    for (const tr of p.tracks) for (const c of tr.clips) if (c.id !== clip.id && !together.includes(c.id)) snaps.push(c.start, clipEnd(c));
+    drag.current = { mode, id: clip.id, x0: e.clientX, y0: e.clientY, orig: { ...clip }, trackId: track.id, moved: false, snaps, others };
     const move = (ev: PointerEvent) => onDrag(ev);
     const up = () => {
       window.removeEventListener('pointermove', move);
@@ -217,8 +220,12 @@ export function Timeline() {
             if (ev.clientY >= rect.top && ev.clientY < rect.bottom) target = r.dataset.track;
           });
           const kind = o.type === 'audio' ? 'audio' : 'visual';
-          const dest = target && p.tracks.find((tr) => tr.id === target && tr.kind === kind) ? target : undefined;
-          updateClip(p, d.id, { start: Math.max(0, start), track: dest });
+          const dest = !d.others.length && target && p.tracks.find((tr) => tr.id === target && tr.kind === kind) ? target : undefined;
+          // Several clips keep their distances; none goes before 0.
+          const earliest = Math.min(o.start, ...d.others.map((c) => c.start));
+          const shift = Math.max(start - o.start, -earliest);
+          updateClip(p, d.id, { start: Math.max(0, o.start + shift), track: dest });
+          for (const c of d.others) updateClip(p, c.id, { start: Math.max(0, c.start + shift) });
         } else if (d.mode === 'left') {
           const end = o.start + o.duration;
           const speed = o.speed || 1;

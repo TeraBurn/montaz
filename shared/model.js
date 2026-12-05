@@ -44,6 +44,30 @@ export const TEXT_PRESETS = {
   serif: { fontFamily: 'Noto Serif Variable', fontWeight: 600, fontSize: 96, color: '#fdf6e3', shadow: true, align: 'center' },
 };
 
+/**
+ * A text style by name: the project's own (from its look: "label", "label-yellow", "headline", "name"…) or a built-in
+ * one. Returns { style, anim? } or null.
+ */
+export function textPreset(p, name) {
+  if (!name) return null;
+  const own = p?.styles?.[name];
+  if (own) return { style: own.style || {}, anim: own.anim, opacity: own.opacity };
+  return TEXT_PRESETS[name] ? { style: TEXT_PRESETS[name] } : null;
+}
+
+export function presetNames(p) {
+  return [...Object.keys(p?.styles || {}), ...Object.keys(TEXT_PRESETS)];
+}
+
+/** The ids of the clips that make one block with this clip (same "group"), the clip itself included. */
+export function groupIds(p, id) {
+  const found = findClip(p, id);
+  if (!found) return [];
+  const g = found.clip.group;
+  if (!g) return [id];
+  return p.tracks.flatMap((t) => t.clips.filter((c) => c.group === g).map((c) => c.id));
+}
+
 export const FONTS = ['Inter Variable', 'Manrope Variable', 'Roboto Condensed Variable', 'Noto Serif Variable', 'Commissioner Variable', 'Literata Variable'];
 
 export function uid(prefix = 'c') {
@@ -182,8 +206,11 @@ export function normalizeClip(p, clip) {
   }
   if (c.type === 'text') {
     c.text = c.text ?? 'Text';
-    c.style = { ...TEXT_PRESETS[c.preset || 'title'], ...(c.style || {}) };
-    c.anim = c.anim || 'fade';
+    const pr = textPreset(p, c.preset || 'title');
+    if (!pr) throw new Error(`Unknown text style "${c.preset}". Styles: ${presetNames(p).join(', ')}.`);
+    c.style = { ...pr.style, ...(c.style || {}) };
+    c.anim = c.anim || pr.anim || 'fade';
+    if (clip.opacity == null && pr.opacity != null) c.opacity = pr.opacity;
   }
   if (c.type === 'ring') {
     // A highlight drawn on a picture: x, y (centre) and rx, ry (radii) are fractions of the picture's width and
@@ -206,7 +233,7 @@ export function addClip(p, clip, trackId) {
   return c;
 }
 
-const CLIP_FIELDS = ['start', 'duration', 'in', 'speed', 'volume', 'muted', 'x', 'y', 'scale', 'rotation', 'opacity', 'fit', 'fadeIn', 'fadeOut', 'motion', 'text', 'anim', 'html', 'name', 'radius', 'crop', 'swim', 'flip', 'shadow', 'target', 'rx', 'ry', 'color', 'strokeWidth', 'dashed'];
+const CLIP_FIELDS = ['start', 'duration', 'in', 'speed', 'volume', 'muted', 'x', 'y', 'scale', 'rotation', 'opacity', 'fit', 'fadeIn', 'fadeOut', 'motion', 'text', 'anim', 'html', 'name', 'radius', 'crop', 'swim', 'flip', 'shadow', 'target', 'rx', 'ry', 'color', 'strokeWidth', 'dashed', 'group'];
 
 export function updateClip(p, id, patch) {
   const found = findClip(p, id);
@@ -215,7 +242,13 @@ export function updateClip(p, id, patch) {
   let { track } = found;
   for (const k of CLIP_FIELDS) if (k in patch && patch[k] !== undefined) clip[k] = patch[k];
   if (patch.style) clip.style = { ...(clip.style || {}), ...patch.style };
-  if (patch.preset && clip.type === 'text') clip.style = { ...TEXT_PRESETS[patch.preset], ...(patch.style || {}) };
+  if (patch.preset && clip.type === 'text') {
+    const pr = textPreset(p, patch.preset);
+    if (!pr) throw new Error(`Unknown text style "${patch.preset}". Styles: ${presetNames(p).join(', ')}.`);
+    clip.style = { ...pr.style, ...(patch.style || {}) };
+    clip.preset = patch.preset;
+    if (pr.anim && patch.anim === undefined) clip.anim = pr.anim;
+  }
   if (patch.motion === null) delete clip.motion;
   clip.start = r3(Math.max(0, clip.start));
   clip.duration = r3(Math.max(0.04, clip.duration));
@@ -616,6 +649,8 @@ export function describeProject(p) {
       if (c.motion) bits.push('motion');
       if (c.fadeIn) bits.push(`fadeIn=${c.fadeIn}`);
       if (c.fadeOut) bits.push(`fadeOut=${c.fadeOut}`);
+      if (c.type === 'text' && c.preset) bits.push(`style=${c.preset}`);
+      if (c.group) bits.push(`group=${c.group}`);
       if (c.name && c.type !== 'text') bits.push(`"${c.name}"`);
       L.push('  - ' + bits.join(' | '));
     }
@@ -634,6 +669,7 @@ export function describeProject(p) {
   }
   L.push('');
   const cap = p.captions || {};
+  if (p.styles && Object.keys(p.styles).length) L.push(`TEXT STYLES (use as preset): ${Object.keys(p.styles).join(', ')}`);
   L.push(`CAPTIONS: ${cap.enabled ? 'on' : 'off'} — preset ${cap.preset}, mode ${cap.mode}, y=${cap.y}, fontSize=${cap.fontSize}, maxWords=${cap.maxWords}`);
   return L.join('\n');
 }

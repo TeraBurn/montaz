@@ -23,29 +23,23 @@ import { buildStory } from '../shared/story.js';
 import { describeIssues, layoutIssues, layoutTimes } from '../shared/layout.js';
 import * as stories from '../core/stories.mjs';
 
-const INSTRUCTIONS = `Montaz is a video editor you operate through these tools. A project is a timeline of tracks and clips.
+const INSTRUCTIONS = `Montaz is a video editor you operate through these tools: a project is a timeline of tracks and clips. Rarer tools (speech, subtitles, voiceover, versions…) are run through "more".
 
 Conventions
-- Times are seconds on the timeline. "in" is the offset into the source file.
-- Positions x,y are the clip's centre as a fraction of the canvas (0.5,0.5 = centre; y=0 is the top). scale 1 = fills the canvas.
-- Text fontSize is in units of 1/1080 of the canvas's shorter side, so it survives a format change.
-- Tracks: visual tracks (V1 main picture, V2+ overlays; higher number = on top) and audio tracks (A1 voice, A2 music). Unknown track ids are created.
-- "project" may be an id or a name; leave it out to use the most recently changed project.
+- Times in seconds on the timeline; "in" is the offset into the source file.
+- x,y: the clip's centre as a fraction of the canvas (0.5,0.5 centre; y=0 top). scale 1 fills the canvas. fontSize is in 1/1080 of the shorter side.
+- Tracks: V1 main picture, V2+ overlays (higher = on top); A1 voice, A2 music. Unknown track ids are created.
+- "project": id or name; omit it for the most recently changed project.
 
 How to work
-1. get_project first. Never guess clip or asset ids.
-2. You cannot hear or see the files by default: use look_at_media to see footage, transcribe + get_transcript to read speech, and render_frames to check your own work. Look at a few frames after any visual change before you say it is done.
-3. Batch edits: add_clips / update_clips take many items in one call.
-4. Captions are derived from transcripts (transcribe, or generate_voiceover which carries word timings). They follow cuts automatically; switch them on with set_captions.
-5. To remove silences or mistakes: get_transcript, decide the time ranges, cut_ranges (ripple keeps everything in sync). remove_silences does the plain silence case.
-6. Motion graphics are HTML: add a clip of type "graphic" with an "html" string. It is shown in a transparent frame of the canvas size. Use vw/vh units, CSS animations (they are scrubbed by the timeline, so use animation-fill-mode: both) or define window.onFrame = (t, duration) => {...}. No timers, no requestAnimationFrame loops.
-7. Every change you make is saved as a version marked "AI"; restore_version undoes it. Tell the user what you changed.
-8. export_video renders the final MP4. It takes a while; poll export_status. subtitles: true also writes an .srt next to it.
-9. Subtitle files: export_subtitles (SRT, WebVTT, text); import_subtitles puts an SRT on a "Subtitles" track as editable text clips. Fix wrong words with fix_transcript, whole phrases with rewrite_transcript.
-10. Files: save_project_file writes a .montaz copy (to back up or send); open_project_file opens one as a new project.
-11. The person may be editing by hand in the Montaz window at the same time. Before a big change, get_project again so you work on their latest version.
-12. A narration that already exists (audio + SRT + pictures) becomes a finished video in one call: find_material to locate the files, read the subtitles to choose a hook title, 3–6 keyword labels and when the subject's name is said, then make_narrated_video with a look (list_looks; the person's own look carries their brand and closing card). Check with render_frames, then export_video.
-13. A story made in scenes (the "Τα Ψάρια της Μεσογείου" kind) — or one from their fish-videos project (fishVideos: root, fish slug, video) — is one make_story call: per scene a mood, photos, a headline, labels and rings, each shown on a spoken word ("at": a word, accents ignored). Then check_layout (words, no pictures, cheap) and render_frames with sheet:true (all moments in one picture). In add_clips / update_clips, "word" starts a clip on a spoken word.`;
+1. get_project first; never guess ids. The person may be editing in the Montaz window too: get_project again before big changes.
+2. You cannot see or hear files: look_at_media for footage, more → transcribe / get_transcript for speech. After a visual change, check_layout (cheap, in words), then render_frames with sheet:true (all moments in one picture).
+3. Batch: add_clips / update_clips take many items. "word" starts a clip when a word is spoken. Text "preset" takes the project's styles (label, label-yellow, headline, name…). Clips with the same group (an end card) belong together: move them together.
+4. A story in scenes (the "Τα Ψάρια της Μεσογείου" kind, or straight from their fish-videos project) is one make_story call. A narration with SRT and pictures: make_story too, or more → make_narrated_video.
+5. Cleaning a recording: more → get_transcript, then cut_ranges (ripple keeps sync) or remove_silences. Captions come from transcripts: more → set_captions.
+6. Motion graphics: a "graphic" clip with "html" (canvas-sized transparent frame; vw/vh units; CSS animations with fill-mode both, or window.onFrame = (t, duration) => {}). No timers or requestAnimationFrame loops.
+7. Every change is a version marked "AI" (more → restore_version undoes it). Tell the person what you changed.
+8. export_video renders the MP4; follow it with export_status.`;
 
 const server = new McpServer({ name: 'montaz', version: '0.1.0' }, { instructions: INSTRUCTIONS });
 
@@ -53,14 +47,31 @@ const text = (s) => ({ content: [{ type: 'text', text: String(s) }] });
 const r2 = (n) => Math.round(n * 100) / 100;
 const projectArg = z.string().optional().describe('Project id or name. Omit for the most recently changed project.');
 
+// The tools every message carries in full. The others are reached through "more" (one line each in its description,
+// their parameters on request), which keeps each message small. MONTAZ_ALL_TOOLS=1 lists every tool in full.
+const CORE = new Set(['list_projects', 'create_project', 'get_project', 'update_project', 'import_media', 'look_at_media', 'add_clips', 'update_clips', 'remove_clips', 'make_story', 'check_layout', 'render_frames', 'export_video', 'export_status']);
+const ALL_TOOLS = process.env.MONTAZ_ALL_TOOLS === '1';
+const extra = new Map();
+
 function tool(name, description, shape, handler, annotations = {}) {
-  server.registerTool(name, { description, inputSchema: shape, annotations }, async (args) => {
+  const run = async (args) => {
     try {
       return await handler(args);
     } catch (e) {
       return { isError: true, content: [{ type: 'text', text: e?.message || String(e) }] };
     }
-  });
+  };
+  if (ALL_TOOLS || CORE.has(name)) server.registerTool(name, { description, inputSchema: shape, annotations }, run);
+  else extra.set(name, { description, shape, run });
+}
+
+/** A tool's parameters in a few lines: name, type, required or default, and the description. */
+function paramsText(name, t) {
+  const js = z.toJSONSchema(z.object(t.shape), { io: 'input', unrepresentable: 'any' });
+  const req = new Set(js.required || []);
+  const typeOf = (p) => (p.enum ? p.enum.map((v) => JSON.stringify(v)).join('|') : p.anyOf ? p.anyOf.map(typeOf).join('|') : p.type === 'array' ? `${typeOf(p.items || {})}[]` : p.type === 'object' && p.properties ? `{${Object.keys(p.properties).join(', ')}}` : p.type || 'any');
+  const lines = Object.entries(js.properties || {}).map(([k, p]) => `- ${k}${req.has(k) ? '' : '?'}: ${typeOf(p)}${p.default !== undefined ? ` = ${JSON.stringify(p.default)}` : ''}${p.description ? ' — ' + p.description : ''}`);
+  return `${name}: ${t.description}\nargs:\n${lines.join('\n') || '(none: use {})'}`;
 }
 
 /** Load → change → save as an AI version. */
@@ -209,43 +220,53 @@ const motionShape = z.object({
   from: z.object({ x: z.number().optional(), y: z.number().optional(), scale: z.number().optional() }).optional(),
   to: z.object({ x: z.number().optional(), y: z.number().optional(), scale: z.number().optional() }).optional(),
   ease: z.enum(['inOut', 'linear']).optional(),
-}).describe('Animate position/scale across the clip (Ken Burns, push-in, pan). Example slow zoom: {from:{scale:1},to:{scale:1.15}}.');
+}).describe('Ken Burns / pan, e.g. {from:{scale:1},to:{scale:1.15}}.');
 
 const clipProps = {
-  start: z.union([z.number(), z.literal('end')]).optional().describe('Timeline second, or "end" (default) to append after the last clip of the track.'),
-  duration: z.number().optional().describe('Seconds on the timeline. Default: rest of the source for video/audio, 4 for images, 3 for text.'),
-  in: z.number().optional().describe('Where in the source file the clip begins (seconds).'),
+  start: z.union([z.number(), z.literal('end')]).optional().describe('Seconds, or "end" (default): after the track’s last clip.'),
+  duration: z.number().optional().describe('Default: rest of the source; 4 images, 3 text.'),
+  in: z.number().optional().describe('Offset into the source.'),
   speed: z.number().optional(),
-  volume: z.number().optional().describe('1 = original. Music under a voice is usually 0.1–0.2.'),
+  volume: z.number().optional().describe('Music under a voice: 0.1–0.2.'),
   muted: z.boolean().optional(),
   x: z.number().optional(),
   y: z.number().optional(),
   scale: z.number().optional(),
   rotation: z.number().optional(),
   opacity: z.number().optional(),
-  fit: z.enum(['cover', 'contain']).optional().describe('cover fills the canvas (crops); contain shows the whole picture.'),
+  fit: z.enum(['cover', 'contain']).optional().describe('contain: whole picture.'),
   radius: z.number().optional().describe('Rounded corners.'),
   fadeIn: z.number().optional().describe('Seconds; fades picture and sound.'),
   fadeOut: z.number().optional(),
   motion: motionShape.optional(),
   text: z.string().optional(),
-  preset: z.enum(Object.keys(m.TEXT_PRESETS)).optional().describe('Text look to start from.'),
-  style: styleShape.optional(),
+  preset: z.string().optional().describe('Text style: one of the project’s (get_project lists them: label, label-yellow, headline, name…) or title, subtitle, label, lowerThird, serif.'),
+  // Listed as one line (it is checked against styleShape when used): the full shape would double this tool's size.
+  style: z.record(z.string(), z.any()).optional().describe('Text style fields: fontFamily (Inter|Manrope|Roboto Condensed|Noto Serif|Commissioner|Literata + " Variable"), fontWeight, fontSize, color, background (box), padding, radius, align, maxWidth (0.88), stroke, strokeWidth, shadow (true|"soft"), textShadow, boxShadow, italic, uppercase, nowrap, balance, valign (top|middle|bottom: edge at y), anchor (left|center|right: edge at x), lineHeight, letterSpacing.'),
   anim: z.enum(['none', 'fade', 'pop', 'slide-up', 'typewriter', 'chip', 'rise']).optional().describe('chip: label rises and grows in; rise: headline rises in. Leave with fadeOut.'),
   word: z.string().optional().describe('Start when this word is spoken (accents ignored, a prefix is enough); overrides start.'),
   after: z.number().optional().describe('With word: search from this second.'),
   swim: z.number().optional().describe('Pictures: gentle swimming, 0.4 is typical.'),
   flip: z.boolean().optional(),
   shadow: z.boolean().optional().describe('Pictures: soft drop shadow.'),
-  target: z.string().optional().describe('Rings: the picture clip they sit on (x, y, rx, ry are then fractions of it).'),
+  target: z.string().optional().describe('Rings: the picture clip they sit on; x, y, rx, ry are fractions of it.'),
   rx: z.number().optional(),
   ry: z.number().optional(),
   color: z.string().optional(),
   strokeWidth: z.number().optional(),
   dashed: z.boolean().optional(),
-  html: z.string().optional().describe('For type "graphic": HTML/CSS (and optional JS) drawn over the canvas. See server instructions.'),
+  html: z.string().optional().describe('type graphic: HTML/CSS drawn over the canvas.'),
   name: z.string().optional(),
 };
+
+function checkStyle(st, where) {
+  if (!st) return st;
+  const r = styleShape.strict().safeParse(st);
+  if (!r.success) throw new Error(where + ' style: ' + r.error.issues.map((x) => (x.path.join('.') || x.keys?.join(', ') || '') + ': ' + x.message).join('; '));
+  return r.data;
+}
+
+const updateShape = z.object({ id: z.string(), track: z.string().optional(), ...clipProps, start: z.number().optional(), motion: motionShape.nullable().optional(), group: z.string().optional() }).strict();
 
 tool('add_clips', 'Put clips on the timeline: media from assets, text, or HTML motion graphics. Several at once, in order.', {
   project: projectArg,
@@ -260,6 +281,7 @@ tool('add_clips', 'Put clips on the timeline: media from assets, text, or HTML m
     const { asset, track, word, after, ...rest } = c;
     if (!asset && !rest.type) throw new Error('Each clip needs an "asset" or a "type" (text, graphic or ring).');
     if (word) rest.start = atWord(p, word, after);
+    rest.style = checkStyle(rest.style, 'Clip');
     return m.addClip(p, { ...rest, assetId: asset }, track);
   }));
   return text(`Added ${result.length} clip(s):\n` + result.map((c) => '- ' + clipLine(c)).join('\n'));
@@ -267,9 +289,14 @@ tool('add_clips', 'Put clips on the timeline: media from assets, text, or HTML m
 
 tool('update_clips', 'Change properties of existing clips (timing, position, volume, text, style, motion, track…). Only the given fields change.', {
   project: projectArg,
-  updates: z.array(z.object({ id: z.string(), track: z.string().optional().describe('Move to another track.'), ...clipProps, start: z.number().optional(), motion: motionShape.nullable().optional() })),
+  updates: z.array(z.object({ id: z.string() }).passthrough()).describe('Each: the clip id and the add_clips fields to change (track moves it, motion null removes it, word restarts it on a spoken word).'),
 }, async ({ project, updates }) => {
-  const { result } = mutate(project, 'update clips', (p) => updates.map(({ id, word, after, ...patch }) => m.updateClip(p, id, word ? { ...patch, start: atWord(p, word, after) } : patch)));
+  const checked = updates.map((u, i) => {
+    const r = updateShape.safeParse(u);
+    if (!r.success) throw new Error(`Update ${i + 1}: ${r.error.issues.map((x) => `${x.path.join('.')}: ${x.message}`).join('; ')}`);
+    return r.data;
+  });
+  const { result } = mutate(project, 'update clips', (p) => checked.map(({ id, word, after, ...patch }) => (patch.style = checkStyle(patch.style, id), m.updateClip(p, id, word ? { ...patch, start: atWord(p, word, after) } : patch))));
   return text(`Updated ${result.length} clip(s):\n` + result.map((c) => '- ' + clipLine(c)).join('\n'));
 });
 
@@ -516,7 +543,7 @@ tool('list_looks', 'List the looks (styles) make_narrated_video can use: built-i
 
 tool('save_look', 'Save a look (style) for make_narrated_video, starting from a built-in look and changing only what differs — typically the brand text and the default closing card. Stored in the workspace\'s looks folder.', {
   name: z.string().describe('Name for the look, e.g. the channel name.'),
-  base: z.string().default('sea').describe('Look to start from: sea, studio or a saved one.'),
+  base: z.string().default('sea').describe('Look to start from: ocean, sea, studio or a saved one.'),
   description: z.string().optional(),
   brand: z.string().optional().describe('Small text shown the whole time in the top corner (channel or series name).'),
   endCard: z.object({ title: z.string().optional(), pill: z.string().optional(), url: z.string().optional() }).optional().describe('Default closing card texts.'),
@@ -581,26 +608,26 @@ tool('make_narrated_video', 'Build a whole video in one step from a narration (a
 
 const when = z.union([z.number(), z.string()]).optional();
 const fishShape = z.object({
-  photo: z.union([z.string(), z.number()]).optional().describe('Photo name (without extension), index into the photos, or a path.'),
-  x: z.number().optional(), y: z.number().optional(), width: z.number().optional().describe('Pixels of a 1080-wide (portrait) or 1920-wide frame.'),
+  photo: z.union([z.string(), z.number()]).optional().describe('Photo name, index or path.'),
+  x: z.number().optional(), y: z.number().optional(), width: z.number().optional().describe('px of a 1080 (or 1920) wide frame.'),
   flip: z.boolean().optional(), swim: z.number().optional(), rotate: z.number().optional(), opacity: z.number().optional(),
 });
 const sceneShape = z.object({
-  id: z.string().optional().describe('Scene id of a fish-videos story (hook, marks, reveal, full, cta…).'),
+  id: z.string().optional().describe('A fish-videos scene id (hook, marks, reveal, full, cta…).'),
   start: z.number().optional(), at: z.string().optional().describe('Or start on a spoken word.'),
-  kind: z.enum(['fish', 'reveal', 'full', 'cta']).optional().describe('fish (default); reveal: the name big with its other name and Latin name; full: "full video on YouTube" card; cta: app card.'),
+  kind: z.enum(['fish', 'reveal', 'full', 'cta']).optional().describe('reveal: the name; full: full-video card; cta: app card.'),
   mood: z.enum(['shallow', 'deep', 'warm', 'danger', 'barren']).optional(),
-  photo: z.union([z.string(), z.number()]).optional().describe('One photo, placed the default way.'),
-  fish: z.array(fishShape).optional().describe('Several photos or custom placement.'),
+  photo: z.union([z.string(), z.number()]).optional().describe('One photo, default place.'),
+  fish: z.array(fishShape).optional().describe('Several, or placed.'),
   headline: z.object({ text: z.string(), at: when, until: when, size: z.number().optional(), x: z.number().optional(), y: z.number().optional() }).optional(),
-  chips: z.array(z.object({ text: z.string(), at: when, until: when, color: z.string().optional().describe('card (dark, default), accent (yellow), danger (red), blue, pink, or any colour.'), x: z.number().optional(), y: z.number().optional(), row: z.number().optional(), size: z.number().optional(), anchor: z.enum(['center', 'left', 'right']).optional() })).optional().describe('Labels; at/until: a spoken word (or seconds).'),
-  rings: z.array(z.object({ x: z.number(), y: z.number(), r: z.number().optional(), rx: z.number().optional(), ry: z.number().optional(), at: when, until: when, on: z.number().optional().describe('Which photo of the scene (0 = first).'), dashed: z.boolean().optional(), color: z.string().optional(), rotate: z.number().optional() })).optional().describe('Circles on spots of the photo, in pixels of the photo scaled to 1200 wide (1200×800 for 3:2).'),
+  chips: z.array(z.object({ text: z.string(), at: when, until: when, color: z.string().optional().describe('card (dark), accent, danger, blue, pink or CSS.'), x: z.number().optional(), y: z.number().optional(), row: z.number().optional(), size: z.number().optional(), anchor: z.enum(['center', 'left', 'right']).optional() })).optional().describe('Labels. at/until: spoken word or seconds.'),
+  rings: z.array(z.object({ x: z.number(), y: z.number(), r: z.number().optional(), rx: z.number().optional(), ry: z.number().optional(), at: when, until: when, on: z.number().optional().describe('Photo index in the scene.'), dashed: z.boolean().optional(), color: z.string().optional(), rotate: z.number().optional() })).optional().describe('x, y, r in px of the photo scaled to 1200 wide.'),
   name: z.string().optional(), alt: z.string().optional(), latin: z.string().optional(),
   title: z.string().optional(), channel: z.string().optional(), pill: z.string().optional(), url: z.string().optional(),
 });
 
-tool('make_story', 'Build a narrated story video from scenes described as data (no code): drawn ocean with moods, photos that swim, labels that pop in on the spoken word, rings on spots of the photo, the name reveal, "full video" and app cards, subtitles. Source: a story already narrated in the fish-videos project (its voice clips, word times and subtitles are used as they are), or a narration + SRT. Scenes left out get sensible defaults. Every part is an ordinary clip the person can move and retime in Montaz. Then check_layout, render_frames (sheet), export_video.', {
-  project: z.string().optional().describe('Existing project (its timeline is replaced). Or name/format for a new one; with fishVideos both have defaults.'),
+tool('make_story', 'A whole narrated video from scenes as data: drawn ocean (moods), photos that swim, labels and rings on spoken words, the name reveal, "full video" and app cards, subtitles. From a fish-videos story (its voice, word times, subtitles) or a narration + SRT. Scenes left out get defaults; every part stays an editable clip. Then check_layout, render_frames sheet, export_video.', {
+  project: z.string().optional().describe('Existing project (timeline replaced), or give name/format.'),
   name: z.string().optional(),
   format: z.enum(['9:16', '16:9', '1:1', '4:5']).optional(),
   look: z.string().default('ocean'),
@@ -864,5 +891,30 @@ tool('restore_version', 'Go back to a saved version (undo). The current state is
   const p = store.restoreVersion(store.resolveProjectId(project), versionId);
   return text(`Restored. The project is ${m.projectDuration(p)}s long again.\n\n${m.describeProject(p)}`);
 });
+
+if (extra.size) {
+  // By topic, names only: the first call with a name gives its description and parameters.
+  const TOPICS = [
+    ['Speech', 'transcribe, get_transcript, fix_transcript, rewrite_transcript, cut_ranges, remove_silences, set_captions (burned-in captions)'],
+    ['Subtitle files', 'read_subtitles, import_subtitles, export_subtitles, find_material (narration, SRT, photos in a folder)'],
+    ['Whole videos', 'make_narrated_video (narration + SRT + pictures), list_looks, save_look'],
+    ['ElevenLabs', 'list_voices, generate_voiceover, generate_sound (effects, music)'],
+    ['Clips and tracks', 'split_clip, duplicate_clips, update_track'],
+    ['Projects', 'duplicate_project, save_project_file, open_project_file (.montaz), list_versions, restore_version (undo)'],
+  ];
+  const named = new Set(TOPICS.flatMap(([, l]) => l.split(', ').map((x) => x.split(' ')[0])));
+  const rest = [...extra.keys()].filter((n) => !named.has(n));
+  const list = [...TOPICS.map(([k, l]) => `${k}: ${l}`), ...(rest.length ? [`Other: ${rest.join(', ')}`] : [])].join('\n');
+  server.registerTool('more', {
+    description: `More Montaz tools, run through this one. Call with only "tool" to read its parameters, then with "tool" and "args" ({} when it takes none).\n${list}`,
+    inputSchema: { tool: z.enum([...extra.keys()]), args: z.record(z.string(), z.any()).optional() },
+  }, async ({ tool: name, args }) => {
+    const t = extra.get(name);
+    if (!args) return text(paramsText(name, t));
+    const parsed = z.object(t.shape).safeParse(args);
+    if (!parsed.success) return { isError: true, content: [{ type: 'text', text: `Wrong args: ${parsed.error.issues.map((i) => `${i.path.join('.') || 'args'}: ${i.message}`).join('; ')}\n\n${paramsText(name, t)}` }] };
+    return t.run(parsed.data);
+  });
+}
 
 await server.connect(new StdioServerTransport());
