@@ -36,9 +36,12 @@
 - The whole fish stays in the frame, tail included: a photo that would reach an edge (with its swimming, tilt and shadow) is made a little smaller in place, and a Short's fish is 900 px wide instead of 960.
 - A seabed under the water (`seabed`): sand, rocks, a Posidonia meadow or bushy algae whose blades sway; a Posidonia meadow gives off tiny oxygen bubbles from the tips of its blades.
 - Better bubbles in the ocean look: each has a bright rim and a glint, wobbles as it rises (big ones rise faster) and fades out before the surface, and thin trails of tiny bubbles rise among them.
+- Drawn pieces in stories, as in the fish videos (`make_story` scenes): cards with a big number and a line under it that rise in on a word (`panels`, their texts editable, the card one group), with a thermometer, a clock ring, the IUCN Red List scale or the months of the year inside; and on their own (`draw`): those gauges, a depth bar, a school of small fish that turns as one, the water surface seen from below, a person and a ruler for size, and free drawings written for one video (SVG or HTML that may animate itself). A scene can also have a darker `tint` (fading in on a word, for night) and the `surface`.
+- `glows`: a glowing line along part of a photo (a venom spine, the lateral line) that breathes gently and follows the photo as it swims; drag and resize it like a ring.
 - `check_voice` (MCP): hears the narration the way the fish videos are checked — statements whose pitch goes up at the end, pauses where the text has no punctuation, punctuation read straight through, clicks or breaths after the voice stops, sentences louder or quieter than the rest, and the pace.
 
 **Export**
+- `export_video` takes a folder as `output`: the file is named after the project ("Κακαρέλος – Short.mp4"), and a file already there is never replaced ("… (2).mp4").
 - New quality "4K": the frames are drawn at 2160 px on the short side (2160×3840 for a Short, 3840×2160 for YouTube), so text and graphics are sharp, not enlarged afterwards.
 - Faster: the next frame is drawn while the encoder takes the previous one (simple videos export about a quarter faster). On machines with 12 or more cores, long videos are drawn in parts by several processes at once and joined without encoding again (`workers` in the export job); the frame-accuracy test checks both ways.
 - A motion graphic that started before the page had its size (the first frames of an export) is started again once it has one: the first scene of an export no longer misses its light rays, specks and bubbles.

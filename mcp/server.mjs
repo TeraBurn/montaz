@@ -23,6 +23,7 @@ import { buildStory } from '../shared/story.js';
 import { describeIssues, layoutIssues, layoutTimes } from '../shared/layout.js';
 import * as stories from '../core/stories.mjs';
 import { mapFontCss } from '../core/fontdata.mjs';
+import { DRAW_KINDS, needsFonts } from '../shared/gfx.js';
 import { checkVoice } from '../core/voicecheck.mjs';
 import * as presence from '../core/presence.mjs';
 import { SEABEDS } from '../shared/looks.js';
@@ -633,6 +634,11 @@ const sceneShape = z.object({
   headline: z.object({ text: z.string(), at: when, until: when, size: z.number().optional(), x: z.number().optional(), y: z.number().optional() }).optional(),
   chips: z.array(z.object({ text: z.string(), at: when, until: when, color: z.string().optional().describe('card (dark), accent, danger, blue, pink or CSS.'), x: z.number().optional(), y: z.number().optional(), row: z.number().optional(), size: z.number().optional(), anchor: z.enum(['center', 'left', 'right']).optional() })).optional().describe('Labels. at/until: spoken word or seconds.'),
   rings: z.array(z.object({ x: z.number(), y: z.number(), r: z.number().optional(), rx: z.number().optional(), ry: z.number().optional(), at: when, until: when, on: z.number().optional().describe('Photo index in the scene.'), dashed: z.boolean().optional(), color: z.string().optional(), rotate: z.number().optional() })).optional().describe('x, y, r in px of the photo scaled to 1200 wide.'),
+  tint: z.any().optional().describe('Darker water {color, opacity, at}.'),
+  surface: z.any().optional().describe('Surface at y px.'),
+  panels: z.array(z.any()).optional().describe('Cards {x, y, w, h, at, big, small, gauge}.'),
+  draw: z.array(z.any()).optional().describe(`{kind: ${DRAW_KINDS.join('|')}, at, until…}.`),
+  glows: z.array(z.any()).optional().describe('Glow {points: [[x, y]…] as rings, at}.'),
   name: z.string().optional(), alt: z.string().optional(), latin: z.string().optional(),
   title: z.string().optional(), channel: z.string().optional(), pill: z.string().optional(), url: z.string().optional(),
 });
@@ -743,7 +749,7 @@ tool('make_story', 'A whole narrated video from scenes as data: drawn ocean (moo
       ambience: ambience ? { assetId: idOf(ambience), duration: assetOf.get(ambience)?.duration || 0 } : null,
       brand: { text: look.brand?.text || '', icon: idOf(icon) },
       backdrop: idOf(backdrop),
-      mapFontCss: scenes.some((s) => s.kind === 'map') ? mapFontCss() : '',
+      mapFontCss: scenes.some((s) => s.kind === 'map' || (s.draw || []).some((g) => needsFonts(g.kind)) || (s.panels || []).some((pn) => needsFonts(pn.gauge?.kind))) ? mapFontCss() : '',
     });
   });
   const lines = result.scenes.map((s) => `- ${s.id ? s.id + ' ' : ''}${r2(s.start)}–${r2(s.end)}s ${s.kind}${s.made?.length ? ': ' + s.made.join(', ') : ''}`);
@@ -868,17 +874,28 @@ const describeJob = (st) => {
   return `Export ${st.id} is ${st.state}: ${Math.round((st.progress || 0) * 100)}%${st.eta != null ? `, about ${st.eta}s left` : ''}. Call export_status with jobId "${st.id}" to follow it.`;
 };
 
+/** A file in a folder, named after the project and not taken yet: "Name.mp4", else "Name (2).mp4"… (nor its .srt). */
+function freeName(dir, name, quality) {
+  fs.mkdirSync(dir, { recursive: true });
+  const clean = String(name || 'Video').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '') || 'Video';
+  const base = clean + (quality === 'draft' ? ' (draft)' : quality === '4k' ? ' (4K)' : '');
+  for (let n = 1; ; n++) {
+    const f = path.join(dir, n === 1 ? `${base}.mp4` : `${base} (${n}).mp4`);
+    if (!fs.existsSync(f) && !fs.existsSync(f.replace(/\.mp4$/i, '.srt'))) return f;
+  }
+}
+
 tool('export_video', 'Render the project to an MP4 file. Returns when finished, or after about 45 seconds with a job id to follow with export_status.', {
   project: projectArg,
-  output: z.string().optional().describe('Absolute path of the .mp4 to write. Default: the workspace\'s exports folder.'),
+  output: z.string().optional().describe('Absolute .mp4 path or a folder (named after the project; never overwrites). Default: exports folder.'),
   quality: z.enum(['draft', 'standard', 'high', '4k']).default('standard').describe('draft: half size and fast, for a quick look. 4k: drawn at 2160 px on the short side (slower).'),
   subtitles: z.boolean().default(false).describe('Also write an .srt with the same name next to the video (for YouTube and players).'),
 }, async ({ project, output, quality, subtitles }) => {
   const id = store.resolveProjectId(project);
   const p = store.loadProject(id);
   const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
-  const out = output || path.join(workspaceDir(), 'exports', `${id}-${stamp}${quality === 'draft' ? '-draft' : quality === '4k' ? '-4k' : ''}.mp4`);
-  if (!/\.mp4$/i.test(out) || !path.isAbsolute(out)) throw new Error('output must be an absolute path ending in .mp4');
+  const out = output && path.isAbsolute(output) && !/\.mp4$/i.test(output) ? freeName(output, p.name, quality) : output || path.join(workspaceDir(), 'exports', `${id}-${stamp}${quality === 'draft' ? '-draft' : quality === '4k' ? '-4k' : ''}.mp4`);
+  if (!/\.mp4$/i.test(out) || !path.isAbsolute(out)) throw new Error('output must be an absolute path: a folder, or a file ending in .mp4');
   if (subtitles) {
     const srt = subs.formatSubtitles(p, 'srt');
     if (srt.trim()) {

@@ -190,6 +190,24 @@ const mapped = await call('make_story', {
 if (!/map: map, 2 places, route/.test(mapped.txt) || !/No place called "Ατλαντίδα"/.test(mapped.txt)) throw new Error(`make_story map scene unexpected:\n${mapped.txt}`);
 const mapSheet = await call('render_frames', { project: 'Απλή ιστορία', times: [4.4], sheet: true });
 fs.writeFileSync(path.join(process.env.MONTAZ_TEST_OUT || tmp, 'mcp-map.jpg'), Buffer.from(mapSheet.imgs[0].data, 'base64'));
+// Drawn pieces: a card with a thermometer, a darker tint on a word, a school behind the photo, a glow on the fish.
+const drawn = await call('make_story', {
+  project: 'Απλή ιστορία', look: 'Ωκεανός', narration: voiceFile, subtitles: path.join(typed, 'Γύλος – Short υπότιτλοι.srt'), photos: [path.join(typed, 'gylos-0.png')],
+  scenes: [
+    { start: 0, tint: { opacity: 0.3, at: 'ειναι' }, draw: [{ kind: 'shoal', x: 540, y: 1100, count: 40 }], glows: [{ points: [[300, 380], [600, 360], [900, 400]], at: 'ειναι' }] },
+    { at: 'ειναι', fish: [], panels: [{ y: 400, big: '~45 °C', small: 'πολύ ζεστό νερό', row: true, gauge: { kind: 'thermometer', size: 300 } }], draw: [{ kind: 'redlist', x: 120, y: 900, category: 'VU', litAt: 'πολυχρωμος' }] },
+  ],
+});
+if (!/tint, 1 photo, 1 glow, 1 drawing \(shoal\)/.test(drawn.txt) || !/1 drawing \(redlist\), 1 card/.test(drawn.txt) || /Notes:/.test(drawn.txt)) throw new Error(`make_story drawn pieces unexpected:\n${drawn.txt}`);
+const drawnSheet = await call('render_frames', { project: 'Απλή ιστορία', times: [1.5, 4.5], sheet: true });
+fs.writeFileSync(path.join(process.env.MONTAZ_TEST_OUT || tmp, 'mcp-drawn.jpg'), Buffer.from(drawnSheet.imgs[0].data, 'base64'));
+// export_video into a folder: named after the project, never over a file that is there.
+const deliver = path.join(tmp, 'Παράδοση');
+fs.mkdirSync(deliver, { recursive: true });
+fs.writeFileSync(path.join(deliver, 'Απλή ιστορία (draft).mp4'), 'keep me');
+const toFolder = await call('export_video', { project: 'Απλή ιστορία', quality: 'draft', output: deliver });
+const wait = toFolder.txt.match(/jobId "([^"]+)"/) ? await call('export_status', { jobId: toFolder.txt.match(/jobId "([^"]+)"/)[1], wait: 55 }) : toFolder;
+if (!/Export finished: .*Παράδοση[\\/]Απλή ιστορία \(draft\) \(2\)\.mp4/.test(wait.txt) || fs.readFileSync(path.join(deliver, 'Απλή ιστορία (draft).mp4'), 'utf8') !== 'keep me') throw new Error(`export to a folder unexpected:\n${wait.txt}`);
 // The voice check hears the narration (here plain tones) against the subtitles' punctuation.
 const voice = await call('check_voice', { project: 'Ιστορία γύλου' });
 if (!/^Voice: [\d.]+s in \d+ sentences?, \d+ words/.test(voice.txt)) throw new Error(`check_voice result unexpected:\n${voice.txt}`);

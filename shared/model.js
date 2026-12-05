@@ -188,6 +188,13 @@ function sortTrack(track) {
   track.clips.sort((a, b) => a.start - b.start);
 }
 
+/** A glow's points: up to 200 pairs of finite numbers, or null. */
+export function glowPoints(v) {
+  if (!Array.isArray(v)) return null;
+  const pts = v.filter((q) => Array.isArray(q) && q.length >= 2 && Number.isFinite(Number(q[0])) && Number.isFinite(Number(q[1]))).slice(0, 200).map((q) => [Number(q[0]), Number(q[1])]);
+  return pts.length ? pts : null;
+}
+
 export function normalizeClip(p, clip) {
   const c = { ...clip };
   c.id = c.id || uid(c.type ? c.type[0] : 'c');
@@ -230,6 +237,9 @@ export function normalizeClip(p, clip) {
     c.ry = c.ry == null ? c.rx : Number(c.ry);
     c.color = c.color || '#ffcf4a';
     c.strokeWidth = c.strokeWidth == null ? 8 : Number(c.strokeWidth);
+    // A glow: a line through points (offsets from x, y in units of rx) instead of an ellipse.
+    if (c.points != null) c.points = glowPoints(c.points);
+    if (!c.points) delete c.points;
   }
   if (!c.name) c.name = asset ? asset.name : c.type === 'text' ? String(c.text).slice(0, 30) : c.type;
   return c;
@@ -244,7 +254,7 @@ export function addClip(p, clip, trackId) {
   return c;
 }
 
-const CLIP_FIELDS = ['start', 'duration', 'in', 'speed', 'volume', 'muted', 'x', 'y', 'scale', 'rotation', 'opacity', 'fit', 'fadeIn', 'fadeOut', 'motion', 'text', 'anim', 'html', 'name', 'radius', 'crop', 'swim', 'flip', 'shadow', 'target', 'rx', 'ry', 'color', 'strokeWidth', 'dashed', 'group'];
+const CLIP_FIELDS = ['start', 'duration', 'in', 'speed', 'volume', 'muted', 'x', 'y', 'scale', 'rotation', 'opacity', 'fit', 'fadeIn', 'fadeOut', 'motion', 'text', 'anim', 'html', 'name', 'radius', 'crop', 'swim', 'flip', 'shadow', 'target', 'rx', 'ry', 'color', 'strokeWidth', 'dashed', 'group', 'points'];
 
 export function updateClip(p, id, patch) {
   const found = findClip(p, id);
@@ -252,6 +262,10 @@ export function updateClip(p, id, patch) {
   const { clip } = found;
   let { track } = found;
   for (const k of CLIP_FIELDS) if (k in patch && patch[k] !== undefined) clip[k] = patch[k];
+  if ('points' in patch) {
+    clip.points = glowPoints(patch.points);
+    if (!clip.points) delete clip.points;
+  }
   if (patch.style) clip.style = { ...(clip.style || {}), ...patch.style };
   if (patch.preset && clip.type === 'text') {
     const pr = textPreset(p, patch.preset);

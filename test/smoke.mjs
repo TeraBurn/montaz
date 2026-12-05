@@ -117,4 +117,47 @@ ok(heard.issues.pauses.length === 1 && heard.issues.pauses[0].word === 'πέντ
 ok(heard.issues.bursts.length === 1, 'the click after the voice is found');
 ok(/Endings that go UP/.test(vc.describeVoice(heard, 'test')), 'the report names the problem');
 
+console.log('7. drawn pieces: cards, gauges, tint, surface, school, glow');
+const gfx = await import('../shared/gfx.js');
+const { buildStory } = await import('../shared/story.js');
+// Run a graphic's script on a stand-in page: it must draw at t = 0 and later without throwing.
+const runGraphic = (html, ts = [0, 0.5, 3]) => {
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((x) => x[1]);
+  const els = {};
+  const node = () => ({ style: {}, setAttribute() {}, appendChild(c) { return c; } });
+  const document = { getElementById: (id) => els[id] || (els[id] = node()), createElementNS: node, createElement: node };
+  const win = {};
+  for (const js of scripts) new Function('window', 'document', 'innerWidth', 'innerHeight', js)(win, document, 1080, 1920);
+  for (const t of ts) win.onFrame(t, 5);
+  return true;
+};
+const gctx = gfx.makeCtx(true, looks.resolveLook('ocean'));
+for (const kind of gfx.DRAW_KINDS) ok(runGraphic(gfx.drawHtml({ kind, active: [5, 6], category: 'EN', mark: 100, svg: '<svg></svg><script>window.onFrame=function(t){window.seen=t}</script>' }, gctx)), `drawing "${kind}" runs`);
+ok(runGraphic(gfx.panelHtml({ x: 70, y: 400, w: 940, h: 380 }, gctx)) && runGraphic(gfx.tintHtml({ opacity: 0.3, at: 1 }, gctx)), 'a card and a tint run');
+ok(!/url\(/.test(gfx.tintHtml({ color: 'url(http://x)' }, gctx)), 'a colour cannot smuggle in a url()');
+const sp = { width: 1080, height: 1920, fps: 30, tracks: [], assets: { f: { id: 'f', type: 'image', name: 'fish', width: 1200, height: 800 } } };
+const built = buildStory(sp, {
+  look: looks.resolveLook('ocean'), duration: 10, words: [{ w: 'ζεστο', t: 2 }, { w: 'μιση', t: 6 }], assets: sp.assets,
+  scenes: [
+    { start: 0, fish: [{ assetId: 'f' }], tint: { opacity: 0.3, at: 'ζεστο' }, surface: 300, glows: [{ points: [[236, 294], [266, 268], [300, 244]], at: 'ζεστο' }], draw: [{ kind: 'shoal', x: 540, y: 1100 }, { kind: 'depth', x: 80, y: 500, h: 600, to: 150, max: 300 }] },
+    { start: 5, panels: [{ y: 400, big: '~45 °C', small: 'πολύ ζεστό νερό', row: true, gauge: { kind: 'thermometer', size: 300 } }, { y: 830, at: 'μιση', big: 'Κινδυνεύον', gauge: { kind: 'redlist', category: 'EN' } }] },
+  ],
+});
+const all = sp.tracks.flatMap((t) => t.clips.map((c) => ({ ...c, track: t.id })));
+const glow = all.find((c) => c.type === 'ring' && c.points);
+ok(glow && glow.points.length === 3 && glow.start === 2 && Math.abs(glow.x - 267.33 / 1200) < 0.001, 'a glow is a ring with points on the photo, on its word');
+ok(all.some((c) => c.name === 'Tint' && c.track === 'V1') && all.some((c) => c.name === 'Surface' && c.track === 'V1'), 'tint and surface are drawn over the water, under the photos');
+const shoalClip = all.find((c) => c.name === 'Shoal');
+const fishClip = all.find((c) => c.assetId === 'f');
+const v2 = sp.tracks.find((t) => t.id === 'V2').clips.map((c) => c.id);
+ok(shoalClip.track === 'V2' && v2.indexOf(shoalClip.id) < v2.indexOf(fishClip.id), 'a school swims behind the photo');
+const cards = all.filter((c) => c.group && c.group.startsWith('card-'));
+ok(new Set(cards.map((c) => c.group)).size === 2 && cards.filter((c) => c.type === 'text').length === 3 && cards.some((c) => c.preset === 'panel-big'), 'two cards, each one group: card, gauge and editable texts');
+ok(cards.filter((c) => c.group === 'card-2-2').every((c) => c.start === 6), 'the second card rises on its word');
+ok(built.scenes[0].made.includes('tint') && built.scenes[1].made.includes('2 cards'), 'the report lists what was drawn');
+const pr = { width: 1080, height: 1920, tracks: [], assets: {} };
+const rc = model.addClip(pr, { type: 'ring', start: 0, points: [[0, 0], ['x', 1], [1, 1]] }, 'V3');
+model.updateClip(pr, rc.id, { points: 'nonsense' });
+ok(!('points' in rc), 'glow points are checked: bad pairs dropped, nonsense removed');
+
 console.log(`\nAll good. Output in ${out} (job ${id})`);

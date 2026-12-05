@@ -249,7 +249,28 @@ function RingEl({ project, clip, local, opacity, active, selected }: { project: 
   const rx = Math.max(1, (clip.rx ?? 0.08) * rect.w);
   const ry = Math.max(1, (clip.ry ?? clip.rx ?? 0.08) * rect.w);
   const p = clamp(local / 0.67, 0, 1); // strokes itself in over 20 frames
-  const len = Math.PI * (3 * (rx + ry) - Math.sqrt((3 * rx + ry) * (rx + 3 * ry)));
+  if (clip.points?.length) {
+    // A glow along part of the picture (fish-videos Glow): wide blurred light, the colour, a pale core; it breathes.
+    const r = Math.max(1, (clip.rx ?? 0.08) * rect.w);
+    const d = clip.points.map((q, i) => `${i ? 'L' : 'M'}${(cx + q[0] * r).toFixed(1)} ${(cy + q[1] * r).toFixed(1)}`).join(' ');
+    const color = clip.color || '#ff3b2f';
+    const w = (n: number) => (n * u) / k;
+    const pulse = 0.88 + 0.12 * Math.sin(local * 2);
+    return (
+      <div style={{ position: 'absolute', inset: 0, transform, pointerEvents: 'none', visibility: active ? 'visible' : 'hidden', opacity }}>
+        <svg width={W} height={H} style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible' }}>
+          <g opacity={p * pulse} transform={clip.rotation ? `rotate(${clip.rotation} ${cx} ${cy})` : undefined}>
+            <path d={d} fill="none" stroke={color} strokeWidth={w(70)} strokeLinecap="round" strokeLinejoin="round" opacity={0.35} style={{ filter: `blur(${w(14)}px)` }} />
+            <path d={d} fill="none" stroke={color} strokeWidth={w(22)} strokeLinecap="round" strokeLinejoin="round" opacity={0.75} />
+            <path data-clip-id={clip.id} data-clip-type="ring" d={d} fill="none" stroke="#fff3c4" strokeWidth={w(6)} strokeLinecap="round" strokeLinejoin="round" style={{ pointerEvents: 'stroke', cursor: 'move' }} />
+            <path d={d} fill="none" stroke="transparent" strokeWidth={w(40)} data-clip-id={clip.id} data-clip-type="ring" style={{ pointerEvents: 'stroke', cursor: 'move' }} />
+          </g>
+          {selected && <path d={d} fill="none" stroke="#2dd4bf" strokeWidth={3 * u} strokeDasharray={`${8 * u} ${8 * u}`} transform={clip.rotation ? `rotate(${clip.rotation} ${cx} ${cy})` : undefined} />}
+        </svg>
+      </div>
+    );
+  }
+  const len =Math.PI * (3 * (rx + ry) - Math.sqrt((3 * rx + ry) * (rx + 3 * ry)));
   const color = clip.color || '#ffcf4a';
   const width = ((clip.strokeWidth ?? 8) * u) / k;
   return (

@@ -68,6 +68,8 @@ export interface Clip {
   color?: string;
   strokeWidth?: number;
   dashed?: boolean;
+  /** A glow (a ring clip): a line through these points, offsets from x, y in units of rx. */
+  points?: [number, number][];
   /** Clips with the same group are one block (an end card): moved and timed together. */
   group?: string;
   /** The text style it was made with (a project style or a built-in one). */

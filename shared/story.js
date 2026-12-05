@@ -9,6 +9,9 @@ import { addClip, ensureTrack, pictureRect, wordTime } from './model.js';
 import { importSubtitles } from './subtitles.js';
 import { dimHtml, OCEAN_FRONT_HTML, oceanBackHtml } from './looks.js';
 import { findPlace, fitCamera, mapHtml, resolveLabel } from './maps.js';
+import { DRAW_KINDS, drawHtml, gaugeSize, makeCtx, panelHtml, tintHtml } from './gfx.js';
+
+const GAUGES = ['thermometer', 'timer', 'redlist', 'months'];
 
 const r3 = (n) => Math.round(n * 1000) / 1000;
 const FADE = 0.5; // scenes cross-fade over 15 frames
@@ -48,6 +51,9 @@ const luminance = (hex) => {
  *                         camera?: [{ at?, place? | lon, lat, zoom? }] }, fish?: [{ assetId, x?, y?, width?, flip?, swim?, rotate? }],
  *                 headline?: { text, at?, until?, size?, y? }, chips?: [{ text, at?, until?, color?, x?, y?, row?, size? }],
  *                 rings?: [{ x, y, r?, rx?, ry?, at?, until?, on?, dashed?, color?, rotate? }],
+ *                 tint?: opacity | { color?, opacity?, at? }, surface?: y | { y, color?, opacity? },
+ *                 panels?: [{ x?, y?, w?, h?, at?, until?, big?, small?, bigColor?, bigSize?, smallSize?, row?, dim?, gauge?: { kind: thermometer|timer|redlist|months, … } }],
+ *                 draw?: [{ kind (gfx.js DRAW_KINDS), at?, until?, behind?, … }], glows?: [{ points: [[x, y]…], at?, until?, on?, color? }],
  *                 name?, alt?, altAt?, latin?, thumbnail?: assetId, title?, channel?, pill?, url? }]
  *               (at / until: seconds, or a word that is spoken in the scene)
  */
@@ -72,7 +78,19 @@ export function lookStyles(look) {
   if (look.title?.style) st.headline = { label: 'Headline', style: look.title.style, anim: 'rise' };
   if (look.name?.style) st.name = { label: 'Name', style: look.name.style, anim: 'rise' };
   if (look.name?.latin) st.latin = { label: 'Latin name', style: look.name.latin, anim: 'fade', opacity: 0.85 };
+  if (look.story) {
+    st['panel-big'] = { label: 'Card: big', style: panelText(look, 'big', 84), anim: 'rise' };
+    st['panel-small'] = { label: 'Card: small', style: panelText(look, 'small', 34), anim: 'rise', opacity: 0.85 };
+  }
   return st;
+}
+
+/** The big number and the small line of a card (fish-videos Big / Small). */
+export function panelText(look, which, size, color) {
+  const f = look.fonts || {};
+  return which === 'big'
+    ? { fontFamily: f.serif || look.title?.style?.fontFamily, fontWeight: 700, fontSize: size, lineHeight: 1, color: color || '#ffffff', shadow: false, valign: 'top', maxWidth: 0.9 }
+    : { fontFamily: f.sans || look.chip?.fontFamily, fontWeight: 600, fontSize: size, lineHeight: 1.2, color: '#ffffff', shadow: false, valign: 'top', maxWidth: 0.9 };
 }
 
 export function buildStory(p, opts) {
@@ -251,6 +269,75 @@ export function buildStory(p, opts) {
     return { html, labels: labels.length, route: !!route };
   };
 
+  // Drawn pieces (gfx.js): a tint and the surface over the water, cards with a big number, gauges, a school of fish,
+  // free drawings, glowing lines on a photo. Each is an ordinary clip; a card's pieces share a group.
+  const ctx = makeCtx(portrait, look, opts.mapFontCss || '');
+  const words2local = (s, v, start, fallback, what) => (v == null ? fallback : r3(Math.max(0, timeOf(s, v, start + fallback, what, start - 0.3) - start)));
+  const lifeOrSpan = (s, at, until, what) => {
+    if (at == null && until == null) {
+      const sp = span(s);
+      return { start: sp.start, duration: r3(sp.end - sp.start), fadeIn: sp.fadeIn, fadeOut: sp.fadeOut };
+    }
+    return life(s, at, until, what);
+  };
+  /** A drawn piece's own times (litAt, markAt, a gauge's at) as seconds from its clip's start. */
+  const localTimes = (s, g, start, what) => {
+    const out = { ...g };
+    for (const k of ['litAt', 'markAt']) if (g[k] != null) out[k] = words2local(s, g[k], start, 0.8, `${what} (${k})`);
+    return out;
+  };
+  const drawPiece = (s, g, n, behindDefault) => {
+    const what = `${g.kind || 'drawing'} ${n + 1}`;
+    const l = lifeOrSpan(s, g.at, g.until, what);
+    const inner = localTimes(s, { ...g, at: g.kind === 'drawing' ? 0 : 0.17 }, l.start, what);
+    const html = drawHtml(inner, ctx);
+    return add({ type: 'graphic', html, ...l, name: g.name || (g.kind === 'drawing' ? 'Drawing' : g.kind[0].toUpperCase() + g.kind.slice(1)) }, (g.behind ?? behindDefault) ? 'V2' : 'V3');
+  };
+  const panel = (s, pn, n) => {
+    const x = pn.x ?? 90;
+    const y = pn.y ?? 400;
+    const w = pn.w ?? refW - 180;
+    const big = pn.big != null ? String(pn.big) : '';
+    const small = pn.small != null ? String(pn.small) : '';
+    const bigSize = pn.bigSize ?? 84;
+    const smallSize = pn.smallSize ?? 34;
+    const g = pn.gauge && GAUGES.includes(pn.gauge.kind) ? pn.gauge : null;
+    if (pn.gauge && !g) warnings.push(`Card ${n + 1} in scene ${s.i + 1}: no gauge "${pn.gauge.kind}"; gauges: ${GAUGES.join(', ')}.`);
+    const [gw, gh] = g ? gaugeSize(g) : [0, 0];
+    const bigH = big ? big.split('\n').length * bigSize : 0;
+    const smallH = small ? small.split('\n').length * smallSize * 1.2 : 0;
+    const GAP = 18;
+    const textH = bigH + smallH + (big && small ? GAP * 0.6 : 0);
+    const h = pn.h ?? Math.round((pn.row ? Math.max(gh, textH) : gh + textH + (g && textH ? GAP : 0)) + 80);
+    const l = life(s, pn.at, pn.until, `card ${n + 1}`);
+    const id = `card-${s.i + 1}-${n + 1}`;
+    const saved = group;
+    group = id;
+    add({ type: 'graphic', html: panelHtml({ x, y, w, h, dim: pn.dim, background: pn.background }, ctx), ...l, name: 'Card' }, 'V5');
+    let tx = x + w / 2;
+    let ty;
+    if (g && pn.row) {
+      const tw = Math.max(big.length * bigSize * 0.5, small.length * smallSize * 0.5, 120);
+      const total = gw + 40 + tw;
+      const gx = x + (w - total) / 2;
+      add({ type: 'graphic', html: drawHtml(localTimes(s, { ...g, x: gx, y: y + (h - gh) / 2, at: g.at ?? 0.27 }, l.start, 'gauge'), ctx), ...l, name: g.kind[0].toUpperCase() + g.kind.slice(1) }, 'V6');
+      tx = gx + gw + 40 + tw / 2;
+      ty = y + (h - textH) / 2;
+    } else {
+      const total = gh + textH + (g && textH ? GAP : 0);
+      let top = y + (h - total) / 2;
+      if (g) {
+        add({ type: 'graphic', html: drawHtml(localTimes(s, { ...g, x: x + (w - gw) / 2, y: top, at: g.at ?? 0.27 }, l.start, 'gauge'), ctx), ...l, name: g.kind[0].toUpperCase() + g.kind.slice(1) }, 'V6');
+        top += gh + (textH ? GAP : 0);
+      }
+      ty = top;
+    }
+    const maxWidth = r3((pn.row && g ? w - gw - 80 : w - 60) / refW);
+    if (big) add({ type: 'text', text: big, ...l, x: r3(fx(tx)), y: r3(fy(ty)), anim: 'rise', preset: 'panel-big', style: { ...panelText(look, 'big', bigSize, pn.bigColor ? colors[pn.bigColor] || pn.bigColor : undefined), maxWidth }, name: big.slice(0, 30) }, 'V6');
+    if (small) add({ type: 'text', text: small, ...l, x: r3(fx(tx)), y: r3(fy(ty + bigH + (big ? GAP * 0.6 : 0))), anim: 'rise', opacity: 0.85, preset: 'panel-small', style: { ...panelText(look, 'small', smallSize), maxWidth }, name: small.slice(0, 30) }, 'V6');
+    group = saved;
+  };
+
   const sceneReport = [];
   for (const s of scenes) {
     const sp = span(s);
@@ -329,6 +416,26 @@ export function buildStory(p, opts) {
       }
     }
 
+    // Over the water and under the pictures: a tint, the surface, pieces drawn behind the fish (a school by default)
+    if (s.tint != null && s.tint !== false) {
+      const o = typeof s.tint === 'number' ? { opacity: s.tint } : { ...s.tint };
+      if (o.color && colors[o.color]) o.color = colors[o.color];
+      const at = o.at != null ? words2local(s, o.at, sp.start, 0, 'tint') : null;
+      add({ type: 'graphic', html: tintHtml({ ...o, at }, ctx), start: sp.start, duration: r3(sp.end - sp.start), fadeIn: sp.fadeIn, fadeOut: sp.fadeOut, name: 'Tint' }, 'V1');
+      made.push('tint');
+    }
+    if (s.surface != null && s.surface !== false) {
+      const o = typeof s.surface === 'number' ? { y: s.surface } : s.surface === true ? {} : s.surface;
+      add({ type: 'graphic', html: drawHtml({ ...o, kind: 'surface' }, ctx), start: sp.start, duration: r3(sp.end - sp.start), fadeIn: sp.fadeIn, fadeOut: sp.fadeOut, name: 'Surface' }, 'V1');
+      made.push('surface');
+    }
+    const draws = (s.draw || []).filter((g) => {
+      if (g && DRAW_KINDS.includes(g.kind)) return true;
+      warnings.push(`Scene ${s.i + 1}: no drawing kind "${g?.kind}"; kinds: ${DRAW_KINDS.join(', ')}.`);
+      return false;
+    });
+    draws.forEach((g, n) => { if (g.behind ?? g.kind === 'shoal') drawPiece(s, g, n, true); });
+
     // Fish and reveal scenes: the photos
     const fishes = (s.fish || []).map((f) => placeFish(s, f, s.kind === 'reveal' ? { y: S.reveal.fish, width: S.fish.width } : S.fish));
     if (fishes.length) made.push(`${fishes.length} photo${fishes.length > 1 ? 's' : ''}`);
@@ -371,6 +478,35 @@ export function buildStory(p, opts) {
       add({ type: 'ring', target: host.id, ...l, x: r3(r.x > 1.5 ? r.x / pw : r.x), y: r3(r.y > 1.5 ? r.y / ph : r.y), rx: r3(rx > 1.5 ? rx / pw : rx), ry: r3(ry > 1.5 ? ry / pw : ry), rotation: r.rotate || 0, dashed: !!r.dashed, color: r.color ? colors[r.color] || r.color : colors.accent, name: 'Ring' }, 'V3');
     });
     if (s.rings?.length) made.push(`${s.rings.length} ring${s.rings.length > 1 ? 's' : ''}`);
+
+    // A glowing line along a part of a photo (a spine, the lateral line): a ring clip with points, so it follows
+    // the photo as it swims. Points are given on the photo scaled to 1200 px wide, like ring spots.
+    cursor = s.start - 0.3;
+    let glows = 0;
+    (s.glows || []).forEach((gl) => {
+      const host = fishes[gl.on || 0];
+      const pts = (gl.points || []).filter((q) => Array.isArray(q) && q.length >= 2 && q.every(Number.isFinite));
+      if (!host) return warnings.push(`A glow in scene ${s.i + 1} has no photo to sit on.`);
+      if (!pts.length) return warnings.push(`A glow in scene ${s.i + 1} has no points.`);
+      const a = opts.assets[host.assetId];
+      const pw = 1200;
+      const ph = a?.width && a?.height ? (1200 * a.height) / a.width : 800;
+      const cx = pts.reduce((t, q) => t + q[0], 0) / pts.length;
+      const cy = pts.reduce((t, q) => t + q[1], 0) / pts.length;
+      const reach = Math.max(10, ...pts.map((q) => Math.max(Math.abs(q[0] - cx), Math.abs(q[1] - cy))));
+      const l = life(s, gl.at, gl.until, 'glow');
+      add({ type: 'ring', target: host.id, ...l, x: r3(cx / pw), y: r3(cy / ph), rx: r3(reach / pw), ry: r3(reach / pw), points: pts.map((q) => [r3((q[0] - cx) / reach), r3((q[1] - cy) / reach)]), color: gl.color ? colors[gl.color] || gl.color : '#ff3b2f', name: 'Glow' }, 'V3');
+      glows++;
+    });
+    if (glows) made.push(`${glows} glow${glows > 1 ? 's' : ''}`);
+
+    // In front of the pictures: drawn pieces, then the cards (each list keeps its own reading order)
+    cursor = s.start - 0.3;
+    draws.forEach((g, n) => { if (!(g.behind ?? g.kind === 'shoal')) drawPiece(s, g, n, false); });
+    if (draws.length) made.push(`${draws.length} drawing${draws.length > 1 ? 's' : ''} (${draws.map((g) => g.kind).join(', ')})`);
+    cursor = s.start - 0.3;
+    (s.panels || []).forEach((pn, n) => panel(s, pn, n));
+    if (s.panels?.length) made.push(`${s.panels.length} card${s.panels.length > 1 ? 's' : ''}`);
     sceneReport.push({ ...s, made });
   }
 
