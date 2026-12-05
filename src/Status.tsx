@@ -122,12 +122,19 @@ export function ElevenLabsStatus({ hasKey }: { hasKey: boolean }) {
   );
 }
 
-/** "Montaz 0.2.0 · made by Teraburn · open source" */
+/** "Teraburn", linking to its site in the app's language. */
+export function TeraburnLink({ bold = false }: { bold?: boolean }) {
+  const lang = useStore((x) => x.lang);
+  const name = bold ? <b>Teraburn</b> : 'Teraburn';
+  return <a className="teraburn" href={lang === 'el' ? 'https://teraburn.com/' : 'https://teraburn.com/en'} target="_blank" rel="noreferrer">{name}</a>;
+}
+
+/** "Montaz 0.3.0 · made by Teraburn · open source" */
 export function MadeBy() {
   const t = useT();
   return (
     <p className="madeby">
-      Montaz {version} · {t('made by')} <b>Teraburn</b> · <a href="https://github.com/TeraBurn/montaz" target="_blank" rel="noreferrer">{t('open source')}</a>
+      Montaz {version} · {t('made by')} <TeraburnLink bold /> · <a href="https://github.com/TeraBurn/montaz" target="_blank" rel="noreferrer">{t('open source')}</a>
     </p>
   );
 }

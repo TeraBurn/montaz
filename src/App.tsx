@@ -7,7 +7,7 @@ import { SHORTCUTS } from './Editor';
 import { UpdatePill, UpdateQuestion, UpdatesSection } from './Updates';
 import { startUpdatePolling } from './update-state';
 import { Field, Icon, Modal, fmt, useT } from './ui';
-import { ClaudeButton, ElevenLabsStatus, MadeBy, StatusPanel } from './Status';
+import { ClaudeButton, ElevenLabsStatus, MadeBy, StatusPanel, TeraburnLink } from './Status';
 import { exportSettings, FORMATS } from '../shared/model.js';
 
 function Home() {
@@ -29,7 +29,7 @@ function Home() {
     <div className="home">
       <header className="bar">
         <span className="logo"><i />Montaz</span>
-        <span className="dim">{t('AI-first video editor')} · {t('by')} Teraburn</span>
+        <span className="dim">{t('AI-first video editor')} · {t('by')} <TeraburnLink /></span>
         <span className="grow" />
         <UpdatePill />
         <button onClick={() => api.setConfig({ language: lang === 'el' ? 'en' : 'el' }).then(() => setState({ lang: lang === 'el' ? 'en' : 'el' }))}>{lang === 'el' ? 'EN' : 'ΕΛ'}</button>
