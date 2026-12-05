@@ -53,5 +53,6 @@ export function publicConfig() {
     language: c.language || '',
     // null until the user answers the one-time question; nothing is checked automatically before a yes.
     autoUpdate: typeof c.autoUpdate === 'boolean' ? c.autoUpdate : null,
+    prompts: Array.isArray(c.prompts) ? c.prompts.filter((p) => typeof p === 'string') : [],
   };
 }

@@ -148,6 +148,8 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
       const patch = {};
       for (const k of ['elevenLabsKey', 'defaultVoiceId', 'defaultVoiceName', 'ttsModel', 'language']) if (k in b) patch[k] = b[k];
       if ('autoUpdate' in b) patch.autoUpdate = b.autoUpdate === true;
+      // The person's own requests for the Ask Claude panel: plain texts, a few of them.
+      if (Array.isArray(b.prompts)) patch.prompts = b.prompts.filter((p) => typeof p === 'string' && p.trim()).slice(0, 30).map((p) => p.trim().slice(0, 2000));
       // Where projects are kept. Takes full effect (live updates from Claude) after Montaz restarts.
       if ('workspace' in b) {
         if (!path.isAbsolute(String(b.workspace)) || /^(\\\\|\/\/)/.test(String(b.workspace))) throw new HttpError(400, 'Choose a folder on this computer.');

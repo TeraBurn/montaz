@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**Ask Claude**
+- A new panel in the editor, **Claude**: ready requests for the open project (check before export, the same video in English, a 16:9 or 9:16 version, remove silences and mistakes, captions, music, export with subtitles, undo Claude's last change) and for a new video (a short from a script, a 15-second ad). A click copies the request with the project's name in it; paste it into Claude. You can keep your own requests there too (`{project}` becomes the project's name).
+- "Teraburn" in the top bar and in "made by" links to teraburn.com (the English page when the app is in English).
+
 **Fish videos made in Montaz, handed over as before**
 - The drawings the fish videos reuse from story to story are built in (`make_story` scenes, `draw`): a fishing boat that rocks on the surface, a trawl net (it can drift across), a longline whose hooks appear as it is laid, a handline, a hand net that dips, a crab, a shrimp, a lens with plankton, a shrimp or a worm, a falling population curve, a bar for a life span, swaying reeds, and mussels, oysters and venus clams that can crack open. Same shapes, colours and motion as in fish-videos; the crab, shrimp, lens, curve and bar also fit in a card.
 - `check_voice` now measures exactly as fish-videos' `pick-take.mjs --rise` and `gaps.mjs`: the end of a statement must fall (−6 to −18 semitones; above −4 needs another take); a yes/no question must rise by 5 or more, while «Πώς…;», «Τι…;» fall like statements; a cut is 0.25 s of silence between words with no punctuation, or more pauses in a sentence than it has marks; a comma, «·» or «:» needs 0.1 s of silence and a stop, «;», «!» or «?» 0.2 s. A sentence clip is measured whole, as there. On the greater weever's YouTube video both list the same three sentences with the same numbers.

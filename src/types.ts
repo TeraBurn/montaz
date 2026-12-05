@@ -164,6 +164,8 @@ export interface Config {
   ttsModel: string;
   language: string;
   autoUpdate: boolean | null;
+  /** The person's own requests for the Ask Claude panel. */
+  prompts?: string[];
 }
 
 export interface UpdateStatus {

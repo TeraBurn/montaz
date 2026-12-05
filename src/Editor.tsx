@@ -9,6 +9,7 @@ import type { Asset, Clip, Project } from './types';
 import { Color, Field, Icon, Num, Slider, fmt, useT } from './ui';
 import { CAPTION_PRESETS, CAPTION_PRESET_NOTES, FONTS, FORMATS, TEXT_PRESETS, addClip, captionLines, duplicateClips, findClip, formatOf, groupIds, pictureRect, projectDuration, rewriteWords, setFormat, updateClip } from '../shared/model.js';
 import { ClaudeButton } from './Status';
+import { AskPanel } from './Ask';
 
 // ---------- preview ----------
 
@@ -768,7 +769,7 @@ export const SHORTCUTS: [string, string][] = [
 
 // ---------- the editor ----------
 
-const PANELS: [string, string, string][] = [['media', 'media', 'Media'], ['text', 'text', 'Text'], ['captions', 'captions', 'Captions'], ['voice', 'voice', 'Voice'], ['history', 'history', 'History']];
+const PANELS: [string, string, string][] = [['media', 'media', 'Media'], ['text', 'text', 'Text'], ['captions', 'captions', 'Captions'], ['voice', 'voice', 'Voice'], ['ask', 'plug', 'Claude'], ['history', 'history', 'History']];
 
 export function Editor() {
   const t = useT();
@@ -830,6 +831,7 @@ export function Editor() {
           {panel === 'text' && <TextPanel />}
           {panel === 'captions' && <CaptionsPanel project={project} />}
           {panel === 'voice' && <VoicePanel project={project} />}
+          {panel === 'ask' && <AskPanel project={project} />}
           {panel === 'history' && <HistoryPanel project={project} />}
         </aside>
         <Preview />
