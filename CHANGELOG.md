@@ -8,6 +8,10 @@
 - `find_material` lists the narration, subtitles and pictures in a folder; `read_subtitles` reads an SRT with its times.
 - Files and folders whose accented names were saved on a Mac (Unicode NFD, common on OneDrive) now open when typed normally, in every tool that takes a path.
 
+**Who is connected**
+- The top bar shows when Claude is connected: a green dot and "Claude connected", with the last thing it did in the tooltip. The Connect window lists the connected AI apps (several Claude sessions too) and ElevenLabs: whether the key works, the plan and how many characters are left this month. Each running MCP server keeps a small file in `~/.montaz/clients`; nothing leaves the computer except the account check, which goes to ElevenLabs only.
+- "Made by Teraburn", the version and a link to the source on the home screen and in Settings.
+
 **Editing by hand**
 - In the preview, a click picks what you see: texts, photos and rings come before the water, the background and darkening layers that cover the whole frame (Alt+click goes one layer deeper). Texts are dragged like photos and rings.
 - A corner handle on the selected text, photo or ring makes it bigger or smaller. Double-click a text to change its words (the Inspector’s text box gets the cursor).

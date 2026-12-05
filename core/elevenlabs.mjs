@@ -58,6 +58,29 @@ async function withModels(chosen, models, fn) {
   throw last;
 }
 
+/**
+ * For the status in the app: is the key accepted, and how many characters are left this month?
+ * { ok, tier?, used?, limit?, resets? (ISO) } or { ok: false, error }. A key without the "user" permission
+ * still works for voice: then only { ok: true } is known.
+ */
+export async function accountInfo() {
+  if (!elevenLabsKey()) return { ok: false, error: 'no key' };
+  try {
+    const s = await (await call('/v1/user/subscription')).json();
+    return { ok: true, tier: s.tier || null, used: s.character_count ?? null, limit: s.character_limit ?? null, resets: s.next_character_count_reset_unix ? new Date(s.next_character_count_reset_unix * 1000).toISOString() : null };
+  } catch (e) {
+    if (e.status === 401 && /permission|missing/i.test(e.message)) {
+      try {
+        await call('/v2/voices?page_size=1');
+        return { ok: true };
+      } catch {
+        /* fall through: the key itself is refused */
+      }
+    }
+    return { ok: false, error: e.status === 401 ? 'The key was not accepted.' : e.message };
+  }
+}
+
 export async function listVoices(search = '') {
   const all = [];
   let pageToken = '';

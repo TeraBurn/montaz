@@ -12,6 +12,7 @@ import * as media from '../core/media.mjs';
 import * as eleven from '../core/elevenlabs.mjs';
 import * as jobs from '../core/render-client.mjs';
 import * as bundle from '../core/bundle.mjs';
+import { connectedClients } from '../core/presence.mjs';
 import { addClip } from '../shared/model.js';
 import * as subs from '../shared/subtitles.js';
 
@@ -104,6 +105,8 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
   const dist = path.join(APP_ROOT, 'dist');
   const clients = new Set();
   const liveJobs = new Map();
+  // The ElevenLabs account is asked at most every 10 minutes (and again when the key changes).
+  let account = null;
   const broadcast = (event, data) => {
     const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
     for (const c of clients) c.write(msg);
@@ -152,7 +155,14 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
         patch.workspace = b.workspace;
       }
       writeConfig(patch);
+      if ('elevenLabsKey' in patch) account = null;
       return sendJson(res, 200, { config: publicConfig() });
+    }
+    // Who is connected: the AI apps (one entry per running MCP server) and ElevenLabs.
+    if (is('GET', 'status')) return sendJson(res, 200, { claude: connectedClients(), elevenLabs: { hasKey: publicConfig().hasElevenLabsKey } });
+    if (is('GET', 'elevenlabs', 'account')) {
+      if (!account || Date.now() - account.at > 600000 || url.searchParams.get('fresh')) account = { at: Date.now(), info: await eleven.accountInfo() };
+      return sendJson(res, 200, account.info);
     }
     if (is('GET', 'events')) {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });

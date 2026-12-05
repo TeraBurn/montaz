@@ -7,6 +7,7 @@ import { SHORTCUTS } from './Editor';
 import { UpdatePill, UpdateQuestion, UpdatesSection } from './Updates';
 import { startUpdatePolling } from './update-state';
 import { Field, Icon, Modal, fmt, useT } from './ui';
+import { ClaudeButton, MadeBy, StatusPanel } from './Status';
 import { exportSettings, FORMATS } from '../shared/model.js';
 
 function Home() {
@@ -28,11 +29,11 @@ function Home() {
     <div className="home">
       <header className="bar">
         <span className="logo"><i />Montaz</span>
-        <span className="dim">{t('AI-first video editor')}</span>
+        <span className="dim">{t('AI-first video editor')} · {t('by')} Teraburn</span>
         <span className="grow" />
         <UpdatePill />
         <button onClick={() => api.setConfig({ language: lang === 'el' ? 'en' : 'el' }).then(() => setState({ lang: lang === 'el' ? 'en' : 'el' }))}>{lang === 'el' ? 'EN' : 'ΕΛ'}</button>
-        <button onClick={() => setState({ dialog: 'connect' })}><Icon name="plug" /> {t('Connect Claude')}</button>
+        <ClaudeButton />
         <button onClick={() => setState({ dialog: 'settings' })}><Icon name="gear" /> {t('Settings')}</button>
       </header>
       <main>
@@ -66,6 +67,7 @@ function Home() {
             </article>
           ))}
         </div>
+        <MadeBy />
       </main>
     </div>
   );
@@ -143,6 +145,7 @@ function Settings({ close }: { close: () => void }) {
       </div>
       <p className="hint">{t('Each project is a folder there (project.json, media, versions). To move a project to another computer use File → Save a copy as…')}</p>
       <UpdatesSection />
+      <MadeBy />
       <footer><button onClick={close}>{t('Cancel')}</button><button className="primary" onClick={save}>{t('Save')}</button></footer>
     </Modal>
   );
@@ -160,6 +163,7 @@ function Connect({ close }: { close: () => void }) {
   const el = lang === 'el';
   return (
     <Modal title={t('Connect Claude')} onClose={close} width={620}>
+      <StatusPanel />
       <ol className="steps">
         <li>{el ? 'Άνοιξε την εφαρμογή Claude στον υπολογιστή και πήγαινε στην καρτέλα Code.' : 'Open the Claude desktop app and go to the Code tab.'}</li>
         <li>{el ? 'Άνοιξε εκεί τον φάκελο του Montaz:' : 'Open the Montaz folder there:'} <code>{info?.appRoot}</code></li>

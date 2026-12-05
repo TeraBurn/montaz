@@ -146,6 +146,18 @@ res2 = await fetch(url(`/api/projects/${p.id}/subtitles`), { method: 'POST', hea
 ok(res2.status === 400, 'subtitles only write .srt/.vtt/.txt');
 res2 = await fetch(url('/api/jobs/..%2F..%2Fx'), { headers: H });
 ok((await res2.json()).state === 'unknown', 'job ids cannot be paths');
+// "Claude connected": a running MCP server leaves a file with its process id; the app's status lists it while it runs.
+res2 = await fetch(url('/api/status'));
+ok(res2.status === 401, 'the status needs the token');
+const { spawn } = await import('node:child_process');
+const fake = spawn(process.execPath, ['-e', `import('${new URL('../core/presence.mjs', import.meta.url).href}').then((p) => { p.announce('claude-code'); p.touch('make_story'); console.log('up'); setInterval(() => {}, 1000); })`], { env: process.env, stdio: ['ignore', 'pipe', 'inherit'] });
+await new Promise((r) => fake.stdout.once('data', r));
+let cst = await (await fetch(url('/api/status'), { headers: H })).json();
+ok(cst.claude.length === 1 && cst.claude[0].client === 'Claude Code' && cst.claude[0].tool === 'make_story' && cst.elevenLabs.hasKey === false, 'a connected Claude session shows, with its last tool');
+fake.kill();
+await new Promise((r) => fake.once('exit', r));
+cst = await (await fetch(url('/api/status'), { headers: H })).json();
+ok(cst.claude.length === 0 && !fs.readdirSync(path.join(process.env.MONTAZ_HOME, 'clients')).length, 'when it stops it is gone, its file too');
 srv.close();
 
 console.log('\n6. names in another Unicode form, looks and scenes');

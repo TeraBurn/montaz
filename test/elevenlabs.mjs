@@ -33,6 +33,12 @@ const server = http.createServer((req, res) => {
     const body = type.includes('json') ? JSON.parse(raw.toString() || '{}') : raw.toString('latin1');
     seen.push({ method: req.method, path: url.pathname, query: Object.fromEntries(url.searchParams), key: req.headers['xi-api-key'], body });
     const json = (code, data) => (res.writeHead(code, { 'content-type': 'application/json' }), res.end(JSON.stringify(data)));
+    if (url.pathname === '/v1/user/subscription') {
+      const k = req.headers['xi-api-key'];
+      if (k === 'bad') return json(401, { detail: { status: 'invalid_api_key', message: 'Invalid API key' } });
+      if (k === 'limited') return json(401, { detail: { status: 'missing_permissions', message: 'The API key you used is missing the permission user_read to execute this operation.' } });
+      return json(200, { tier: 'starter', character_count: 1200, character_limit: 30000, next_character_count_reset_unix: 1767225600 });
+    }
     if (url.pathname === '/v2/voices') {
       const second = url.searchParams.get('next_page_token') === 'p2';
       return json(200, {
@@ -105,6 +111,17 @@ try {
   const music = await el.generateSound(p.id, { kind: 'music', prompt: 'calm', duration: 20 });
   ok(music.type === 'audio' && last('/v1/music').body.music_length_ms === 20000, 'music saved');
   ok(Object.keys(store.loadProject(p.id).assets).length === 4, 'four assets in the project');
+
+  console.log('account (the status in the app)');
+  const acc = await el.accountInfo();
+  ok(acc.ok && acc.limit === 30000 && acc.used === 1200 && acc.tier === 'starter' && acc.resets.startsWith('2026-01-01'), 'characters left and the plan are read');
+  process.env.ELEVENLABS_API_KEY = 'limited';
+  const lim = await el.accountInfo();
+  ok(lim.ok && lim.limit == null, 'a key without the user permission still counts as working');
+  process.env.ELEVENLABS_API_KEY = 'bad';
+  const bad = await el.accountInfo();
+  ok(!bad.ok && /not accepted/.test(bad.error), 'a refused key is reported');
+  process.env.ELEVENLABS_API_KEY = 'test-key';
 
   console.log('errors');
   let message = '';
