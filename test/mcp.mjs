@@ -69,5 +69,45 @@ if (!/Opened as project/.test(reopened.txt) || /missing/.test(reopened.txt)) thr
 await call('duplicate_clips', { project: pid, ids: [textId] });
 const versions = await call('list_versions', { project: pid });
 await call('restore_version', { project: pid, versionId: versions.txt.match(/- (\S+) —/)[1] });
+
+// A whole video from existing material, in a folder whose name is stored decomposed (NFD), as Macs and
+// OneDrive do; the tools are given the composed (NFC) spelling a person would type.
+const matDir = path.join(tmp, 'Ψάρια Μεσογείου'.normalize('NFD'), 'Γύλος'.normalize('NFD'));
+fs.mkdirSync(path.join(matDir, 'Φωνή'.normalize('NFD')), { recursive: true });
+const voiceFile = path.join(matDir, 'Φωνή'.normalize('NFD'), 'αφήγηση Short.mp3'.normalize('NFD'));
+await run(['-y', '-f', 'lavfi', '-i', 'sine=frequency=220:duration=9', '-c:a', 'libmp3lame', '-q:a', '6', voiceFile]);
+for (const [i, c] of ['orange', 'yellow', 'red'].entries()) {
+  // A coloured "fish" on a transparent canvas, like a cut-out photo.
+  await run(['-y', '-f', 'lavfi', '-i', `color=c=${c}:size=160x280,format=rgba,pad=600:400:220:60:color=black@0`, '-frames:v', '1', path.join(matDir, `gylos-${i}.png`)]);
+}
+const fishSrt = [[0.4, 2.2, 'Ο γύλος ζει στα βράχια.'], [2.2, 4.6, 'Είναι πολύχρωμος και γρήγορος.'], [4.6, 6.8, 'Τρώει μικρά καβουράκια.'], [6.8, 8.6, 'Μάθε κι άλλα στην εφαρμογή.']]
+  .map(([a, b, t], i) => `${i + 1}\n00:00:0${Math.floor(a)},${String(Math.round((a % 1) * 1000)).padStart(3, '0')} --> 00:00:0${Math.floor(b)},${String(Math.round((b % 1) * 1000)).padStart(3, '0')}\n${t}\n`).join('\n');
+fs.writeFileSync(path.join(matDir, 'Γύλος – Short υπότιτλοι.srt'.normalize('NFD')), fishSrt);
+const typed = path.join(tmp, 'Ψάρια Μεσογείου', 'Γύλος'); // NFC, as typed
+const found = await call('find_material', { folder: path.join(tmp, 'Ψάρια Μεσογείου'), match: 'γύλος' });
+if (!found.txt.includes('Γύλος – Short υπότιτλοι.srt') || !found.txt.includes('gylos-2.png')) throw new Error('find_material did not list the NFD-named material');
+const read = await call('read_subtitles', { path: path.join(typed, 'Γύλος – Short υπότιτλοι.srt') });
+if (!read.txt.includes('2.2–4.6s  Είναι πολύχρωμος')) throw new Error('read_subtitles did not give times and text');
+await call('save_look', { name: 'Ψάρια', base: 'sea', brand: 'Τα Ψάρια της Μεσογείου', endCard: { title: 'Τα Ψάρια της Μεσογείου', pill: 'Δωρεάν εφαρμογή', url: 'example.org' } });
+const lk = await call('list_looks');
+if (!/Ψάρια \(based on sea\)/.test(lk.txt)) throw new Error('save_look / list_looks failed');
+const made = await call('make_narrated_video', {
+  name: 'Γύλος – Short', format: '9:16', look: 'Ψάρια',
+  narration: path.join(typed, 'Φωνή', 'αφήγηση Short.mp3'),
+  subtitles: path.join(typed, 'Γύλος – Short υπότιτλοι.srt'),
+  photos: [0, 1, 2].map((i) => path.join(typed, `gylos-${i}.png`)),
+  title: { text: 'Το πιο πολύχρωμο ψάρι;' },
+  labels: [{ start: 2.2, text: 'πολύχρωμος' }, { start: 4.6, text: 'καβουράκια', color: 'dark' }],
+  scenes: [{ start: 0 }, { start: 2.2, photo: 1 }, { start: 4.6, photo: 2 }],
+  subject: { text: 'Γύλος', latin: 'Coris julis', start: 4.6 },
+  endCard: { start: 6.8 },
+});
+if (!/Built "Γύλος – Short".*9\.\d+s/.test(made.txt) || !/Closing card from 6\.8s/.test(made.txt) || !/gylos-2\.png/.test(made.txt) || /Note:/.test(made.txt)) throw new Error('make_narrated_video result unexpected');
+const gp = await call('get_project', { project: 'Γύλος – Short' });
+for (const want of ['Τα Ψάρια της Μεσογείου', 'Το πιο πολύχρωμο ψάρι;', 'πολύχρωμος', 'Coris julis', 'Δωρεάν εφαρμογή', 'Μάθε κι άλλα στην εφαρμογή.']) if (!gp.txt.includes(want)) throw new Error(`built project lacks "${want}"`);
+const gf = await call('render_frames', { project: 'Γύλος – Short', times: [1, 3, 5.5, 8] });
+gf.imgs.forEach((im, i) => fs.writeFileSync(path.join(process.env.MONTAZ_TEST_OUT || tmp, `mcp-narrated-${i}.jpg`), Buffer.from(im.data, 'base64')));
+await call('make_narrated_video', { look: 'nope', name: 'x', narration: voiceFile, photos: [voiceFile], __expectError: true }).catch(() => {});
+
 await client.close();
 console.log('\nMCP test finished.');

@@ -15,6 +15,10 @@ import * as jobs from '../core/render-client.mjs';
 import * as m from '../shared/model.js';
 import * as subs from '../shared/subtitles.js';
 import * as bundle from '../core/bundle.mjs';
+import * as looks from '../core/looks.mjs';
+import { listMaterial, resolvePath } from '../core/paths.mjs';
+import { BUILTIN_LOOKS, lookSummary } from '../shared/looks.js';
+import { buildNarratedVideo } from '../shared/recipes.js';
 
 const INSTRUCTIONS = `Montaz is a video editor you operate through these tools. A project is a timeline of tracks and clips.
 
@@ -36,7 +40,8 @@ How to work
 8. export_video renders the final MP4. It takes a while; poll export_status. subtitles: true also writes an .srt next to it.
 9. Subtitle files: export_subtitles (SRT, WebVTT, text); import_subtitles puts an SRT on a "Subtitles" track as editable text clips. Fix wrong words with fix_transcript, whole phrases with rewrite_transcript.
 10. Files: save_project_file writes a .montaz copy (to back up or send); open_project_file opens one as a new project.
-11. The person may be editing by hand in the Montaz window at the same time. Before a big change, get_project again so you work on their latest version.`;
+11. The person may be editing by hand in the Montaz window at the same time. Before a big change, get_project again so you work on their latest version.
+12. A narration that already exists (audio + SRT + pictures) becomes a finished video in one call: find_material to locate the files, read the subtitles to choose a hook title, 3–6 keyword labels and when the subject's name is said, then make_narrated_video with a look (list_looks; the person's own look carries their brand and closing card). Check with render_frames, then export_video.`;
 
 const server = new McpServer({ name: 'montaz', version: '0.1.0' }, { instructions: INSTRUCTIONS });
 
@@ -132,7 +137,8 @@ tool('import_media', 'Add video, audio or image files from disk to the project s
 }, async ({ project, paths }) => {
   const id = store.resolveProjectId(project);
   const files = [];
-  for (const p of paths) {
+  for (const given of paths) {
+    const p = resolvePath(given);
     if (fs.existsSync(p) && fs.statSync(p).isDirectory()) {
       for (const f of fs.readdirSync(p).sort()) if (/\.(mp4|mov|m4v|webm|mkv|avi|mp3|wav|m4a|aac|ogg|flac|png|jpe?g|webp|avif)$/i.test(f)) files.push(path.join(p, f));
     } else files.push(p);
@@ -441,9 +447,102 @@ tool('import_subtitles', 'Put an SRT or WebVTT file on the timeline as editable 
 }, async ({ project, path: file, text: body, offset, replace, track }) => {
   if (!file && !body) throw new Error('Give either path or text.');
   if (file && !/\.(srt|vtt)$/i.test(file)) throw new Error('The file should be .srt or .vtt.');
-  const cues = subs.parseSubtitles(file ? fs.readFileSync(file, 'utf8') : body);
+  const cues = subs.parseSubtitles(file ? fs.readFileSync(resolvePath(file), 'utf8') : body);
   const { result } = mutate(project, 'import subtitles', (p) => subs.importSubtitles(p, cues, { offset: offset || 0, replace, track }));
   return text(`Added ${result.count} subtitles on track ${result.track} (${r2(cues[0].start)}s to ${r2(cues[cues.length - 1].end)}s). If captions from a transcript are also on, both will show: switch one off with set_captions.`);
+});
+
+// ---------- whole videos from existing material ----------
+
+tool('find_material', 'List the media, subtitle and text files in a folder (and its subfolders), to find a narration, its subtitles and pictures. Names with accents work in any Unicode form.', {
+  folder: z.string().describe('Absolute folder path.'),
+  match: z.string().optional().describe('Only files whose path contains this text (any case), e.g. a subject name.'),
+  depth: z.number().min(0).max(6).default(3),
+}, async ({ folder, match, depth }) => {
+  const r = listMaterial(folder, { depth, match: match || '' });
+  if (!r.files.length) return text(`No media, subtitle or text files${match ? ` matching "${match}"` : ''} in ${r.folder.normalize('NFC')}.`);
+  const size = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+  return text(`${r.files.length} file(s) in ${r.folder.normalize('NFC')}${r.truncated ? ' (first ones only; narrow with match)' : ''}:\n` + r.files.map((f) => `- ${f.name}  (${size(f.bytes)})`).join('\n') + '\n\nGive paths as folder + name; accents may be typed normally.');
+}, { readOnlyHint: true });
+
+tool('read_subtitles', 'Read an SRT/WebVTT file (with times) or a plain .txt script, to plan titles and labels before make_narrated_video.', {
+  path: z.string().describe('Absolute path of a .srt, .vtt or .txt file.'),
+}, async ({ path: given }) => {
+  const file = resolvePath(given);
+  if (!/\.(srt|vtt|txt)$/i.test(file)) throw new Error('Only .srt, .vtt or .txt files.');
+  if (fs.statSync(file).size > 512 * 1024) throw new Error('That file is too big for a subtitle file.');
+  const body = fs.readFileSync(file, 'utf8');
+  if (/\.txt$/i.test(file)) return text(body);
+  const cues = subs.parseSubtitles(body);
+  return text(cues.map((c, i) => `${i + 1}. ${r2(c.start)}–${r2(c.end)}s  ${c.text.replace(/\n/g, ' / ')}`).join('\n'));
+}, { readOnlyHint: true });
+
+tool('list_looks', 'List the looks (styles) make_narrated_video can use: built-in ones and the person\'s saved ones (brand name, closing card).', {}, async () => {
+  const saved = looks.savedLooks();
+  return text(['Built-in:', ...Object.entries(BUILTIN_LOOKS).map(([n, l]) => '- ' + lookSummary(n, l)), '', 'Saved:', ...(Object.keys(saved).length ? Object.entries(saved).map(([n, l]) => '- ' + lookSummary(n, l)) : ['(none yet; save_look makes one)'])].join('\n'));
+}, { readOnlyHint: true });
+
+tool('save_look', 'Save a look (style) for make_narrated_video, starting from a built-in look and changing only what differs — typically the brand text and the default closing card. Stored in the workspace\'s looks folder.', {
+  name: z.string().describe('Name for the look, e.g. the channel name.'),
+  base: z.string().default('sea').describe('Look to start from: sea, studio or a saved one.'),
+  description: z.string().optional(),
+  brand: z.string().optional().describe('Small text shown the whole time in the top corner (channel or series name).'),
+  endCard: z.object({ title: z.string().optional(), pill: z.string().optional(), url: z.string().optional() }).optional().describe('Default closing card texts.'),
+  changes: z.record(z.string(), z.any()).optional().describe('Advanced: any other part of the look to override (same shape as the built-in look, e.g. {"labels":{"yellow":{"background":"#ffcc00"}}}).'),
+}, async ({ name, base, description, brand, endCard, changes }) => {
+  const look = { ...(changes || {}), base, ...(description ? { description } : {}) };
+  if (brand != null) look.brand = { ...(look.brand || {}), text: brand };
+  if (endCard) look.endCard = { ...(look.endCard || {}), default: endCard };
+  const n = looks.saveLook(name, look);
+  return text(`Saved look "${n}" (based on ${base}).`);
+});
+
+const fileOrAsset = (p, ref, what) => (p.assets[ref] ? null : (() => { const f = resolvePath(ref); if (!fs.existsSync(f)) throw new Error(`${what}: no asset id or file "${ref}".`); return f; })());
+
+tool('make_narrated_video', 'Build a whole video in one step from a narration (audio), its subtitles (SRT) and pictures: background from a look, a picture per scene with a slow zoom, subtitles, keyword labels, a title, the subject\'s name and a closing card. Replaces the timeline of the project (a version is kept). Afterwards check it with render_frames; every part is an ordinary clip you can change.', {
+  project: z.string().optional().describe('Existing project to build into (its timeline is replaced). Or give name + format for a new one.'),
+  name: z.string().optional().describe('Name for a new project.'),
+  format: z.enum(['9:16', '16:9', '1:1', '4:5']).default('9:16'),
+  look: z.string().default('sea').describe('Look name (list_looks).'),
+  narration: z.string().describe('Audio file path, or an asset id already in the project.'),
+  subtitles: z.string().optional().describe('SRT/VTT file path, or the SRT text itself. Their times drive scenes and labels.'),
+  photos: z.array(z.string()).min(1).describe('Picture file paths or asset ids, used in turn (cut-out PNGs with transparency look best on the sea look).'),
+  scenes: z.array(z.object({ start: z.number(), end: z.number().optional(), photo: z.union([z.number(), z.string()]).optional().describe('Index into photos, or an asset id.') })).optional().describe('When each picture starts. Default: a new picture about every 5 s, on a subtitle.'),
+  title: z.object({ text: z.string(), end: z.number().optional() }).optional().describe('Hook text at the very start.'),
+  labels: z.array(z.object({ start: z.number(), end: z.number().optional(), text: z.string(), color: z.enum(['yellow', 'dark', 'red', 'white']).optional(), row: z.number().min(1).max(2).optional() })).optional().describe('Keyword labels at the top, timed to what is said (use subtitle times). Short: 2–5 words.'),
+  subject: z.object({ text: z.string(), sub: z.string().optional(), latin: z.string().optional(), start: z.number(), end: z.number().optional(), subStart: z.number().optional() }).optional().describe('The subject\'s name shown big (e.g. when the narration says it), with a second line or a Latin name.'),
+  endCard: z.object({ start: z.number().optional(), title: z.string().optional(), pill: z.string().optional(), url: z.string().optional() }).optional().describe('Closing card from this time; texts default to the look\'s. Pictures stop there.'),
+}, async (a) => {
+  const look = looks.getLook(a.look);
+  let id;
+  if (a.project) id = store.resolveProjectId(a.project);
+  else if (a.name) id = store.createProject(a.name, a.format).id;
+  else throw new Error('Give project, or name (and format) for a new project.');
+  // Import what is not in the project yet.
+  const before = store.loadProject(id);
+  const narrFile = fileOrAsset(before, a.narration, 'narration');
+  const photoFiles = a.photos.map((ph) => fileOrAsset(before, ph, 'photo'));
+  const toImport = [...new Set([narrFile, ...photoFiles].filter(Boolean))];
+  const imported = toImport.length ? await media.importMedia(id, toImport) : []; // one asset per path, in order
+  const byFile = new Map(toImport.map((f, i) => [f, imported[i]?.id]));
+  const idOf = (ref, file) => (file ? byFile.get(file) : ref);
+  const voiceId = idOf(a.narration, narrFile);
+  const photoIds = a.photos.map((ph, i) => idOf(ph, photoFiles[i]));
+  if (!voiceId || photoIds.some((x) => !x)) throw new Error('Could not import all the files.');
+  let cues = [];
+  if (a.subtitles) {
+    const isFile = !/-->/.test(a.subtitles);
+    cues = subs.parseSubtitles(isFile ? fs.readFileSync(resolvePath(a.subtitles), 'utf8') : a.subtitles);
+  }
+  const { p, result } = mutate(id, 'make narrated video', (p) => {
+    const voice = p.assets[voiceId];
+    return buildNarratedVideo(p, {
+      look, voice: { assetId: voiceId, duration: voice.duration || 0 }, cues, photos: photoIds,
+      scenes: a.scenes, title: a.title, labels: a.labels, name: a.subject, endCard: a.endCard,
+    });
+  });
+  const scenes = result.scenes.map((s) => `${r2(s.start)}–${r2(s.end)}s ${p.assets[s.asset]?.name}`).join('; ');
+  return text(`Built "${p.name}" (id: ${p.id}): ${p.width}x${p.height}, ${r2(result.duration)}s, ${result.clips} clips, look "${a.look}".\nScenes: ${scenes}${result.endCard != null ? `\nClosing card from ${r2(result.endCard)}s.` : ''}\n${cues.length} subtitles${cues.length ? ` (first: "${cues[0].text}")` : ''}.${result.warnings.length ? `\nNote: ${result.warnings.join(' ')}` : ''}\n\nNext: render_frames at a few moments (title, a label, the name, the closing card), fix anything off, then export_video.`);
 });
 
 // ---------- project files ----------
@@ -461,7 +560,7 @@ tool('save_project_file', 'Save a copy of a project as one .montaz file (a ZIP w
 tool('open_project_file', 'Open a .montaz file, a project folder or a project.json from anywhere. It is copied into the workspace as a new project (the file itself is not changed).', {
   path: z.string().describe('Absolute path.'),
 }, async ({ path: file }) => {
-  const p = await bundle.openAny(file);
+  const p = await bundle.openAny(resolvePath(file));
   const missing = Object.values(p.assets).filter((a) => a.missing).length;
   return text(`Opened as project "${p.name}" (id ${p.id}).${missing ? ` ${missing} media file(s) are missing; import them again or open the version saved with media.` : ''}\n\n${m.describeProject(p)}`);
 });

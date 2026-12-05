@@ -27,6 +27,14 @@ You edit through the `montaz` MCP tools. The user watches the result in the Mont
 7. Music: `generate_sound` kind `music`, volume about 0.12 under a voice, as long as the video.
 8. `render_frames`, fix what is off, then `export_video`.
 
+### A finished video from narration that already exists (one call)
+When the person has the narration (mp3), its subtitles (SRT) and pictures — for example "make the Short for the Γύλος":
+1. `find_material` on their folder with `match` set to the subject, to get the narration, the SRT and the pictures (accents in folder names work however they were saved). Pick the narration and SRT for the right version (Short vs YouTube).
+2. `read_subtitles` on the SRT. From it choose: a hook `title` for the first 1–2 s (a surprising fact, a question, ≤ 6 words); 3–6 `labels` (2–4 words each, at the start time of the sentence that says it; `yellow` for the key fact, `dark` for details, `red` for warnings/bans, `row: 2` for a second label under the first); the `subject` (its name, when the narration says it, with a `latin` name or a `sub` line); the `endCard` start (where the call to action begins).
+3. `list_looks`; use the person's own look if there is one (it carries their brand and closing card). Otherwise `save_look` once with their brand and closing-card texts, after asking for them.
+4. `make_narrated_video` with `name` + `format` (9:16 Short, 16:9 YouTube), the files and your choices. Give `scenes` only when pictures must match particular sentences; by default a new picture comes about every 5 s on a sentence.
+5. `render_frames` at the title, a label, the name and the closing card; fix with `update_clips`; then `export_video`.
+
 ### Clean up a talking recording
 1. `transcribe`, then `get_transcript`.
 2. Plain pauses: `remove_silences` (defaults are gentle; `minSilence` 0.6, `keep` 0.15).

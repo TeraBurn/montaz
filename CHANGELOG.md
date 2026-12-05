@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+**A whole video in one step**
+- `make_narrated_video` (MCP): a narration, its SRT and a few pictures become a finished Short or YouTube video — background, a picture per scene with a slow zoom, subtitles, keyword labels, a hook title, the subject's name and a closing card. Every part is an ordinary clip you can change afterwards.
+- Looks: built-in `sea` (underwater, for nature and fish videos) and `studio`; `save_look` keeps your brand and closing card in `<workspace>/looks`, `list_looks` shows them.
+- `find_material` lists the narration, subtitles and pictures in a folder; `read_subtitles` reads an SRT with its times.
+- Files and folders whose accented names were saved on a Mac (Unicode NFD, common on OneDrive) now open when typed normally, in every tool that takes a path.
+
+**Fixes**
+- An export whose starting program was closed midway (for example Claude's session) no longer shows "rendering" forever; its status says it stopped, so it can be started again.
+
 ## 0.2.0
 
 **Updates**

@@ -29,12 +29,44 @@ const statusFileOf = (id) => {
   return path.join(cacheDir('jobs'), id + '.status.json');
 };
 
-export function readStatus(id) {
+const FINAL = new Set(['done', 'error', 'cancelled', 'unknown']);
+const pidFileOf = (id) => statusFileOf(id).replace(/\.status\.json$/, '.pid');
+
+function alive(pid) {
   try {
-    return JSON.parse(fs.readFileSync(statusFileOf(id), 'utf8'));
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === 'EPERM';
+  }
+}
+
+export function readStatus(id) {
+  let st;
+  try {
+    st = JSON.parse(fs.readFileSync(statusFileOf(id), 'utf8'));
   } catch {
     return { id, state: 'unknown', error: 'No such job.' };
   }
+  // A job started by a program that has since closed (e.g. Claude's MCP server) may have died with it:
+  // say so instead of reporting "rendering" forever.
+  if (!FINAL.has(st.state) && !running.has(id)) {
+    let pid = 0;
+    try {
+      pid = Number(fs.readFileSync(pidFileOf(id), 'utf8'));
+    } catch {
+      /* started by an older version: no pid recorded */
+    }
+    if (pid && !alive(pid)) {
+      st = { ...st, state: 'error', error: 'The export stopped before it finished (the program that started it was closed). Start it again.' };
+      try {
+        fs.writeFileSync(statusFileOf(id), JSON.stringify(st));
+      } catch {
+        /* read-only is fine */
+      }
+    }
+  }
+  return st;
 }
 
 export function startJob(job) {
@@ -51,10 +83,12 @@ export function startJob(job) {
   delete env.ELECTRON_RUN_AS_NODE;
   const log = fs.openSync(logFile, 'w');
   const child = spawn(cmd, [...args, `--montaz-render=${jobFile}`], { env, stdio: ['ignore', log, log], windowsHide: true });
+  if (child.pid) fs.writeFileSync(pidFileOf(id), String(child.pid));
   const done = new Promise((resolve) => {
     const finish = (code, err) => {
       fs.closeSync(log);
       running.delete(id);
+      fs.rmSync(pidFileOf(id), { force: true });
       let st = readStatus(id);
       if (st.state !== 'done' && st.state !== 'error' && st.state !== 'cancelled') {
         let tail = '';
@@ -90,7 +124,7 @@ export async function waitJob(id, done, seconds) {
     const until = Date.now() + seconds * 1000;
     while (Date.now() < until) {
       const s = readStatus(id).state;
-      if (s === 'done' || s === 'error' || s === 'cancelled' || s === 'unknown') break;
+      if (FINAL.has(s)) break;
       await new Promise((r) => setTimeout(r, 500));
     }
   }

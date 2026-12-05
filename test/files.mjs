@@ -148,6 +148,36 @@ res2 = await fetch(url('/api/jobs/..%2F..%2Fx'), { headers: H });
 ok((await res2.json()).state === 'unknown', 'job ids cannot be paths');
 srv.close();
 
+console.log('\n6. names in another Unicode form, looks and scenes');
+{
+  const { resolvePath, listMaterial } = await import('../core/paths.mjs');
+  const nfd = path.join(tmp, 'Ψάρια'.normalize('NFD'), 'Γόπα'.normalize('NFD'));
+  fs.mkdirSync(nfd, { recursive: true });
+  fs.writeFileSync(path.join(nfd, 'Γόπα – Short.srt'.normalize('NFD')), '1\n00:00:00,000 --> 00:00:01,000\nΓεια\n');
+  const typed = path.join(tmp, 'Ψάρια', 'Γόπα', 'Γόπα – Short.srt');
+  ok(fs.existsSync(resolvePath(typed)), 'a path typed composed (NFC) opens a file stored decomposed (NFD)');
+  ok(resolvePath(path.join(tmp, 'nothing', 'here.srt')) === path.join(tmp, 'nothing', 'here.srt'), 'a missing path comes back unchanged');
+  const lm = listMaterial(path.join(tmp, 'Ψάρια'), { match: 'γόπα' });
+  ok(lm.files.length === 1 && lm.files[0].name === path.join('Γόπα', 'Γόπα – Short.srt'), 'listMaterial finds it, shown composed, matching case-insensitively');
+  const { autoScenes, buildNarratedVideo } = await import('../shared/recipes.js');
+  const { resolveLook } = await import('../shared/looks.js');
+  const cues = [0, 2, 4, 6, 8, 10, 12, 14].map((s) => ({ start: s + 0.3, end: s + 2, text: 'x' }));
+  const sc = autoScenes(cues, 16);
+  ok(sc[0].start === 0 && sc.every((s, i) => i === 0 || cues.some((c) => c.start === s.start)) && sc[sc.length - 1].end === 16 && sc.every((s) => s.end - s.start >= 2.5), `autoScenes starts on subtitles and keeps scenes ≥ 2.5s (${sc.map((s) => s.start).join(', ')})`);
+  const look = resolveLook('mine', { mine: { base: 'sea', brand: { text: 'Κανάλι' } } });
+  ok(look.brand.text === 'Κανάλι' && look.background.html.includes('blade'), 'a saved look keeps the built-in parts it does not change');
+  const q = model.newProject('t', '16:9');
+  q.assets.v = { id: 'v', type: 'audio', name: 'v.mp3', path: 'v.mp3', duration: 9 };
+  q.assets.i = { id: 'i', type: 'image', name: 'i.png', path: 'i.png', width: 10, height: 10 };
+  const res = buildNarratedVideo(q, { look, voice: { assetId: 'v', duration: 9 }, cues: cues.slice(0, 4), photos: ['i'], title: { text: 'T' }, labels: [{ start: 2.3, text: 'L' }], name: { text: 'N', start: 4.3, end: 6 }, endCard: { start: 7, title: 'E' } });
+  const at = (track) => q.tracks.find((t) => t.id === track)?.clips || [];
+  ok(at('V1')[0]?.type === 'graphic' && at('S1').length === 4 && at('A1').length === 1, 'background, subtitles and voice placed');
+  ok(at('V2').every((c) => c.type !== 'image' || model.clipEnd(c) <= 7.001), 'pictures stop where the closing card starts');
+  const top = at('V3').map((c) => [c.start, model.clipEnd(c), c.text]);
+  ok(top.every(([a, b], i) => top.every(([c, d], j) => i === j || b <= c + 0.001 || d <= a + 0.001)), `title, label, name and end title never overlap (${top.map((t) => t.join('–')).join(' | ')})`);
+  ok(res.duration === 9.8 && q.tracks[0].id === 'S1' && q.tracks.findIndex((t) => t.id === 'V6') < q.tracks.findIndex((t) => t.id === 'V1'), 'subtitles on top, background at the bottom');
+}
+
 console.log(`\nAll good. (${tmp})`);
 
 function r3(n) {
