@@ -24,6 +24,7 @@ import { describeIssues, layoutIssues, layoutTimes } from '../shared/layout.js';
 import * as stories from '../core/stories.mjs';
 import { mapFontCss } from '../core/fontdata.mjs';
 import { checkVoice } from '../core/voicecheck.mjs';
+import * as presence from '../core/presence.mjs';
 import { SEABEDS } from '../shared/looks.js';
 
 const INSTRUCTIONS = `Montaz is a video editor you operate through these tools: a project is a timeline of tracks and clips. Rarer tools (speech, subtitles, voiceover, versions…) are run through "more".
@@ -58,6 +59,7 @@ const extra = new Map();
 
 function tool(name, description, shape, handler, annotations = {}) {
   const run = async (args) => {
+    presence.touch(name);
     try {
       return await handler(args);
     } catch (e) {
@@ -932,4 +934,7 @@ if (extra.size) {
   });
 }
 
+// The open Montaz window shows "Claude connected" while this server runs (core/presence.mjs).
+server.server.oninitialized = () => presence.announce(server.server.getClientVersion()?.name);
 await server.connect(new StdioServerTransport());
+presence.announce();
