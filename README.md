@@ -181,6 +181,8 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 - Committers and reviewers: [TeraBurn](https://github.com/TeraBurn)
 - Approvers: [TeraBurn](https://github.com/TeraBurn)
 
+On macOS the app is signed with the maintainer's Apple Developer ID and notarized by Apple in the same CI workflow, once the signing secrets are in place; until then the Mac build is unsigned.
+
 Only the project's own files (`Montaz.exe` and the installer) are signed. Third-party binaries that ship inside the package keep their upstream signatures or none: the Electron runtime libraries and FFmpeg (`ffmpeg-static`). Release builds are produced only by the [CI workflow](.github/workflows/ci.yml) on GitHub-hosted runners, from a version tag, and every signing request is approved by hand.
 
 Privacy policy: [PRIVACY.md](PRIVACY.md). This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.

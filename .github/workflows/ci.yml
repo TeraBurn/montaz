@@ -72,7 +72,11 @@ jobs:
           - os: macos-latest
             target: --mac
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
+    env:
+      # Mac: signed with the Developer ID certificate and notarized by Apple, but only once the five
+      # MAC_* secrets are set (Settings → Secrets and variables → Actions). Without them it builds unsigned, as before.
+      MAC_SIGN: ${{ matrix.os == 'macos-latest' && secrets.MAC_CERT_P12 != '' && secrets.MAC_API_KEY_P8 != '' && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -80,12 +84,33 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Mac signing and notarization keys
+        if: env.MAC_SIGN == 'true'
+        shell: bash
+        env:
+          MAC_API_KEY_P8: ${{ secrets.MAC_API_KEY_P8 }}
+        run: |
+          key="$RUNNER_TEMP/apple-api-key.p8"
+          printf '%s' "$MAC_API_KEY_P8" > "$key"
+          echo "APPLE_API_KEY=$key" >> "$GITHUB_ENV"
       - name: Build installers
         run: npm run build && node scripts/dist.mjs ${{ matrix.target }} --publish never
         env:
           MONTAZ_BUILD_DIR: ${{ runner.temp }}/montaz-build
-          # No signing identity yet: keep electron-builder from looking for one in the runner's keychain.
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          # Unsigned unless the Mac secrets are there: never look for an identity in the runner's keychain.
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ env.MAC_SIGN }}
+          CSC_LINK: ${{ env.MAC_SIGN == 'true' && secrets.MAC_CERT_P12 || '' }}
+          CSC_KEY_PASSWORD: ${{ env.MAC_SIGN == 'true' && secrets.MAC_CERT_PASSWORD || '' }}
+          APPLE_API_KEY_ID: ${{ env.MAC_SIGN == 'true' && secrets.MAC_API_KEY_ID || '' }}
+          APPLE_API_ISSUER: ${{ env.MAC_SIGN == 'true' && secrets.MAC_API_ISSUER || '' }}
+      - name: Check the Mac signature and notarization
+        if: env.MAC_SIGN == 'true'
+        shell: bash
+        run: |
+          app="$RUNNER_TEMP/montaz-build/mac-arm64/Montaz.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          spctl --assess --type execute --verbose "$app"
+          xcrun stapler validate "$app"
       - name: Check the packaged app (MCP tools and an export, run by the app's own runtime)
         shell: bash
         env:
