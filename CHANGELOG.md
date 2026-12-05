@@ -8,6 +8,8 @@
 - Photos in a scene can appear and leave on a word or a time (`at`, `until`) and swim in from another place (`from`, `moveAt`, `moveUntil`, `ease`), with fish-videos' easing curves. The water surface can come and go too.
 - The seabed takes a place and a size: `{kind: "sand", y: 1240}`, `{kind: "algae", count: 34, height: 380}`.
 - Times relative to the scene: `"+2.5"`. Words with an apostrophe («Γι' αυτό») are found as spoken.
+- A seabed can list its parts each with its own options: `{kinds: [{kind: "sand", y: 1240}, {kind: "algae", count: 34, height: 380}]}`. A shoal with a time fades in over 20 frames from 8 frames before it, as in fish-videos (`fadeIn` on any drawing to choose).
+- «Γι'» as a start or end word is that word, never the start of «για» or «γιατί».
 - `make_story` with `patch: true` changes only the scenes given and keeps the rest. `alt: ""` on the reveal leaves out the «ή αλλιώς» chip.
 
 ## 0.4.0

@@ -424,11 +424,13 @@ export function spokenWords(p) {
  * so "θηλυκ" finds "θηλυκά". Returns null when it is not said.
  */
 export function wordTime(words, query, from = 0) {
-  const q = String(query).split(/\s+/).map(normWord).filter(Boolean);
+  const raw = String(query).trim().split(/\s+/).filter((x) => normWord(x));
+  const q = raw.map(normWord);
   if (!q.length) return null;
+  const cut = raw.map((x) => /['’ʼ`]$/.test(x));
   for (let i = 0; i < words.length; i++) {
     if (words[i].t < from - 0.05) continue;
-    if (q.every((x, k) => words[i + k] && words[i + k].w.startsWith(x))) return words[i].t;
+    if (q.every((x, k) => words[i + k] && (cut[k] ? words[i + k].w === x : words[i + k].w.startsWith(x)))) return words[i].t;
   }
   // «Γι' αυτό» may be one word in the transcript ("γιαυτο"), or the other way round.
   if (q.length > 1) return wordTime(words, q.join(''), from);

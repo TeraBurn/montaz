@@ -40,9 +40,12 @@ s=sp;var prev=window.onFrame;window.onFrame=function(t){if(prev)prev(t);var f=t*
 export const oceanBackHtml = (mood = 'shallow', seabed = []) => {
   const c = OCEAN_MOODS[mood] || OCEAN_MOODS.shallow;
   // seabed: "posidonia+rocks", a list, or { kind: "sand+algae", y (px of the frame), count (blades), height (px) }
-  const opt = seabed && typeof seabed === 'object' && !Array.isArray(seabed) ? seabed : {};
+  let opt = seabed && typeof seabed === 'object' && !Array.isArray(seabed) ? seabed : {};
   const list = opt.kind ?? opt.kinds ?? seabed;
-  const kinds = (Array.isArray(list) ? list : String(list || '').split(/[+, ]+/)).filter((x) => SEABEDS.includes(x));
+  const items = Array.isArray(list) ? list : [list];
+  // Items may be names or {kind, y, count, height}: their options are gathered (y for the sand, count/height for the blades).
+  for (const it of items) if (it && typeof it === 'object') opt = { ...opt, ...it };
+  const kinds = items.flatMap((x) => String((x && typeof x === 'object' ? x.kind : x) || '').split(/[+, ]+/)).filter((x) => SEABEDS.includes(x));
   return `<style>html,body{margin:0;height:100%;overflow:hidden}</style><div id="o" style="position:absolute;inset:0;background:linear-gradient(180deg,${c[0]} 0%,${c[1]} 45%,${c[2]} 100%)"></div><script>${OCEAN_LIB}var rs=svg(1),g=el(el(rs,'defs',{}),'linearGradient',{id:'ray',x1:0,y1:0,x2:0,y2:1});el(g,'stop',{offset:0,'stop-color':'#fff','stop-opacity':.35});el(g,'stop',{offset:1,'stop-color':'#fff','stop-opacity':0});var rays=[],dots=[],i;for(i=0;i<7;i++)rays.push({x:rnd()*W,w:(60+rnd()*160)*u,sp:.004+rnd()*.006,ph:rnd()*6.283,e:el(rs,'polygon',{fill:'url(#ray)'})});var ps=svg();for(i=0;i<70;i++)dots.push({x:rnd()*W,y:rnd()*H,vx:(rnd()-.5)*.3*u,vy:(-.05-rnd()*.25)*u,e:el(ps,'circle',{r:(1+rnd()*2.5)*u,fill:'#fff',opacity:.25})});window.onFrame=function(t){var f=t*30;rays.forEach(function(r){var w=Math.sin(f*r.sp+r.ph),x=r.x+w*60*u;r.e.setAttribute('points',x+',0 '+(x+r.w)+',0 '+(x+r.w*.4+260*u+w*80*u)+','+H+' '+(x-120*u+w*80*u)+','+H);r.e.setAttribute('opacity',.35+.25*Math.sin(f*r.sp*2+r.ph))});dots.forEach(function(d){d.e.setAttribute('cx',((d.x+d.vx*f)%W+W)%W);d.e.setAttribute('cy',((d.y+d.vy*f)%H+H)%H)})};${kinds.length ? SEABED_JS(kinds, opt) : ''}window.onFrame(0);</script>`;
 };
 // The front layer: bubbles over the pictures. Each one has a bright rim and a glint, wobbles as it rises (big ones

@@ -326,7 +326,12 @@ export function buildStory(p, opts) {
   };
   const drawPiece = (s, g, n, behindDefault) => {
     const what = `${g.kind || 'drawing'} ${n + 1}`;
-    const l = lifeOrSpan(s, g.at, g.until, what);
+    let l = lifeOrSpan(s, g.at, g.until, what);
+    if (g.at != null && (g.fadeIn != null || g.kind === 'shoal')) {
+      const lead = g.fadeIn != null ? 0 : 0.27;
+      const start = r3(Math.max(span(s).start, l.start - lead));
+      l = { ...l, start, duration: r3(l.duration + (l.start - start)), fadeIn: g.fadeIn ?? 0.67 };
+    }
     const inner = localTimes(s, { ...g, at: g.kind === 'drawing' ? 0 : 0.17 }, l.start, what);
     const html = drawHtml(inner, ctx);
     return add({ type: 'graphic', html, ...l, name: g.name || (g.kind === 'drawing' ? 'Drawing' : g.kind[0].toUpperCase() + g.kind.slice(1)) }, (g.behind ?? behindDefault) ? 'V2' : 'V3');
