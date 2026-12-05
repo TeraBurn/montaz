@@ -30,13 +30,14 @@
 - A project can set a loudness target (`loudness`, e.g. −14 LUFS) that the export applies.
 - A map of the Mediterranean as a scene (`map`): coastlines and borders from Natural Earth (public domain) drawn in the look's colours; seas, countries, islands, cities and straits by their Greek names appear on their spoken words; a route draws itself from place to place; the camera starts wide and moves in. Fonts travel inside the graphic, so it looks the same in the app and in the export.
 - The whole fish stays in the frame, tail included: a photo that would reach an edge (with its swimming, tilt and shadow) is made a little smaller in place, and a Short's fish is 900 px wide instead of 960.
-- A seabed under the water (`seabed`): sand, rocks, a Posidonia meadow or bushy algae whose blades sway.
+- A seabed under the water (`seabed`): sand, rocks, a Posidonia meadow or bushy algae whose blades sway; a Posidonia meadow gives off tiny oxygen bubbles from the tips of its blades.
+- Better bubbles in the ocean look: each has a bright rim and a glint, wobbles as it rises (big ones rise faster) and fades out before the surface, and thin trails of tiny bubbles rise among them.
 - `check_voice` (MCP): hears the narration the way the fish videos are checked — statements whose pitch goes up at the end, pauses where the text has no punctuation, punctuation read straight through, clicks or breaths after the voice stops, sentences louder or quieter than the rest, and the pace.
 
 **Export**
 - New quality "4K": the frames are drawn at 2160 px on the short side (2160×3840 for a Short, 3840×2160 for YouTube), so text and graphics are sharp, not enlarged afterwards.
 - Faster: the next frame is drawn while the encoder takes the previous one (simple videos export about a quarter faster). On machines with 12 or more cores, long videos are drawn in parts by several processes at once and joined without encoding again (`workers` in the export job); the frame-accuracy test checks both ways.
-- A motion graphic that started before the page had its size (the first frames of an export) is started again once it has one: the first scene of an export no longer misses its light rays.
+- A motion graphic that started before the page had its size (the first frames of an export) is started again once it has one: the first scene of an export no longer misses its light rays, specks and bubbles.
 
 **Fixes**
 - An export whose starting program was closed midway (for example Claude's session) no longer shows "rendering" forever; its status says it stopped, so it can be started again.
