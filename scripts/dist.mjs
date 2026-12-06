@@ -22,9 +22,14 @@ const platformArgs = process.argv.slice(2);
 fs.rmSync(work, { recursive: true, force: true });
 fs.mkdirSync(work, { recursive: true });
 
+// In CI a secret that is not set arrives as an empty string. electron-builder would take an empty CSC_LINK for a
+// certificate file and stop ("not a file"), so empty signing settings are left out: the build is then unsigned.
+const env = { ...process.env };
+for (const k of ['CSC_LINK', 'CSC_KEY_PASSWORD', 'APPLE_API_KEY', 'APPLE_API_KEY_ID', 'APPLE_API_ISSUER']) if (!env[k]) delete env[k];
+
 // Run electron-builder's own entry file with this Node (no shell, so paths with spaces are safe).
 const cli = path.join(root, 'node_modules', 'electron-builder', 'cli.js');
-const r = spawnSync(process.execPath, [cli, ...platformArgs, `--config.directories.output=${work}`], { cwd: root, stdio: 'inherit' });
+const r = spawnSync(process.execPath, [cli, ...platformArgs, `--config.directories.output=${work}`], { cwd: root, stdio: 'inherit', env });
 if (r.status !== 0) {
   console.error(`\nelectron-builder failed (exit ${r.status}). Work folder: ${work}`);
   process.exit(r.status || 1);

@@ -144,7 +144,7 @@ The first time it opens, Montaz asks whether it may look for new versions. If yo
 
 ## Troubleshooting
 
-**"Windows protected your PC" (SmartScreen).** The installer is not code-signed yet. Click *More info → Run anyway*. Signing is on its way ([code signing policy](../README.md#code-signing-policy)).
+**"Windows protected your PC" (SmartScreen).** The installer is not code-signed yet. Click *More info → Run anyway*. See the [code signing policy](../README.md#code-signing-policy).
 
 **My antivirus blocks or deletes something.** Montaz is unsigned, so some antivirus programs are suspicious of it. Seen with Trend Micro: *Folder Shield* blocks unknown programs writing into Documents/Desktop/OneDrive (choose an export folder elsewhere, e.g. `~/Montaz/exports`, or allow Montaz), and *behaviour monitoring* can stop the uninstaller (allow it, or use the zip version, which needs no uninstaller). You can report a false positive to your antivirus vendor. Please do not switch your protection off.
 

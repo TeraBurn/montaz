@@ -1,6 +1,6 @@
 {
   "name": "montaz",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Montaz — open-source, AI-first video editor. Claude edits your videos through MCP; ElevenLabs gives them a voice.",
   "license": "MIT",
   "type": "module",

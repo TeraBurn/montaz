@@ -64,7 +64,7 @@ The guiding idea: **anything a person can do by hand, Claude can do with a tool,
 - Screen and camera recording inside the app, with ready layouts (camera bubble, side by side, picture in picture) and automatic zoom on clicks.
 
 **Platform**
-- Code-signed Windows builds (SignPath Foundation application in progress).
+- Code-signed Windows builds (no certificate yet; the free SignPath Foundation programme asks for a better-known project first).
 - Optional update check (off by default, as the privacy policy promises).
 - Linux AppImage and Intel Mac builds in CI. **help wanted**
 - More interface languages. **help wanted**

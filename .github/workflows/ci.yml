@@ -6,9 +6,8 @@
 # - a version tag (v0.1.0, matching package.json) also creates a *draft* GitHub release with the installers;
 #   it becomes public only when someone presses "Publish release".
 #
-# Code signing: the builds are unsigned for now. When a certificate is available (for example the free
-# SignPath Foundation one for open-source projects, which signs artifacts produced by this workflow),
-# the signing step goes after "Build installers" in the package job.
+# Code signing: the Windows builds are unsigned for now; when a certificate is available, the signing step goes
+# after "Build installers" in the package job. The Mac build is signed once the MAC_* secrets are set (see below).
 name: CI
 
 on:

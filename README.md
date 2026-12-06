@@ -50,7 +50,7 @@ Get the latest version from **[Releases](https://github.com/TeraBurn/montaz/rele
 | Windows, no install | `Montaz-<version>-win-x64.zip` | Unzip to a folder **outside** Documents/Desktop/OneDrive (e.g. `C:\Users\<you>\Apps\Montaz`) and run `Montaz.exe`. |
 | macOS (Apple Silicon, M1 and later) | `Montaz-<version>-mac-arm64.dmg` | Drag Montaz to Applications. The first time: right-click → Open. |
 
-The builds are **not code-signed yet** (an application to the free SignPath Foundation programme is in progress, see [Code signing policy](#code-signing-policy)). Windows SmartScreen will say "Windows protected your PC": click **More info → Run anyway**. Some antivirus programs watch unsigned programs closely; see [Troubleshooting](docs/USER-GUIDE.md#troubleshooting).
+The builds are **not code-signed yet** (see [Code signing policy](#code-signing-policy)). Windows SmartScreen will say "Windows protected your PC": click **More info → Run anyway**. Some antivirus programs watch unsigned programs closely; see [Troubleshooting](docs/USER-GUIDE.md#troubleshooting).
 
 ### Run from source
 
@@ -174,15 +174,13 @@ The exporter renders the same React stage as the preview in an offscreen window 
 
 ## Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
-
-*Status: the application to SignPath Foundation is in progress; releases published so far are unsigned.*
+*Status: releases published so far are unsigned. There is no certificate for Windows yet.*
 
 - Committers and reviewers: [TeraBurn](https://github.com/TeraBurn)
 - Approvers: [TeraBurn](https://github.com/TeraBurn)
 
-On macOS the app is signed with the maintainer's Apple Developer ID and notarized by Apple in the same CI workflow, once the signing secrets are in place; until then the Mac build is unsigned.
+On macOS the app will be signed with the maintainer's Apple Developer ID and notarized by Apple in the same CI workflow, once the signing secrets are in place; until then the Mac build is unsigned.
 
-Only the project's own files (`Montaz.exe` and the installer) are signed. Third-party binaries that ship inside the package keep their upstream signatures or none: the Electron runtime libraries and FFmpeg (`ffmpeg-static`). Release builds are produced only by the [CI workflow](.github/workflows/ci.yml) on GitHub-hosted runners, from a version tag, and every signing request is approved by hand.
+Only the project's own files (`Montaz.exe` and the installer) will be signed. Third-party binaries that ship inside the package keep their upstream signatures or none: the Electron runtime libraries and FFmpeg (`ffmpeg-static`). Release builds are produced only by the [CI workflow](.github/workflows/ci.yml) on GitHub-hosted runners, from a version tag.
 
 Privacy policy: [PRIVACY.md](PRIVACY.md). This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
