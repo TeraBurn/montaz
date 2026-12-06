@@ -7,7 +7,7 @@
 #   it becomes public only when someone presses "Publish release".
 #
 # Code signing: the Windows builds are unsigned for now; when a certificate is available, the signing step goes
-# after "Build installers" in the package job. The Mac build is signed once the MAC_* secrets are set (see below).
+# after "Build installers" in the package job. The Mac build is signed and notarized with the MAC_* secrets (see below).
 name: CI
 
 on:
@@ -160,11 +160,11 @@ jobs:
           - `Montaz-…-win-x64.zip`: portable; unzip outside Documents/Desktop/OneDrive and run `Montaz.exe`.
 
           **macOS** (Apple Silicon)
-          - `Montaz-…-mac-arm64.dmg`: drag Montaz to Applications. The first time, right-click → Open.
+          - `Montaz-…-mac-arm64.dmg`: drag Montaz to Applications and open it. Signed and notarized by Apple.
 
           Already have Montaz installed on Windows? Settings → Updates → *Download and install* updates it in place (projects and settings are kept).
 
-          These builds are not code-signed yet, so Windows SmartScreen and some antivirus programs may warn. See the [code signing policy](https://github.com/TeraBurn/montaz#code-signing-policy) and the [privacy policy](https://github.com/TeraBurn/montaz/blob/main/PRIVACY.md).
+          The Windows builds are not code-signed yet, so SmartScreen and some antivirus programs may warn. See the [code signing policy](https://github.com/TeraBurn/montaz#code-signing-policy) and the [privacy policy](https://github.com/TeraBurn/montaz/blob/main/PRIVACY.md).
 
           Getting started and connecting Claude: [README](https://github.com/TeraBurn/montaz#readme).
           EOF

@@ -23,5 +23,5 @@ Only the latest release gets security fixes.
 
 ## Known limitations
 
-- Releases are not code-signed yet (see the [code signing policy](README.md#code-signing-policy)).
+- The Windows releases are not code-signed yet; the macOS app is signed and notarized since 0.5.2 (see the [code signing policy](README.md#code-signing-policy)).
 - Montaz reads video files with FFmpeg. As with any video program, opening media from people you do not trust carries some risk; keep Montaz updated.

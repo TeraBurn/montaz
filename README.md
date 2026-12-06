@@ -48,9 +48,9 @@ Get the latest version from **[Releases](https://github.com/TeraBurn/montaz/rele
 |---|---|---|
 | Windows 10/11 (64-bit) | `Montaz-Setup-<version>-x64.exe` | Double-click. Installs for your user only, no admin rights. Uninstall from Settings → Apps; your projects stay. |
 | Windows, no install | `Montaz-<version>-win-x64.zip` | Unzip to a folder **outside** Documents/Desktop/OneDrive (e.g. `C:\Users\<you>\Apps\Montaz`) and run `Montaz.exe`. |
-| macOS (Apple Silicon, M1 and later) | `Montaz-<version>-mac-arm64.dmg` | Drag Montaz to Applications. The first time: right-click → Open. |
+| macOS (Apple Silicon, M1 and later) | `Montaz-<version>-mac-arm64.dmg` | Drag Montaz to Applications and open it. Signed and notarized by Apple since 0.5.2. |
 
-The builds are **not code-signed yet** (see [Code signing policy](#code-signing-policy)). Windows SmartScreen will say "Windows protected your PC": click **More info → Run anyway**. Some antivirus programs watch unsigned programs closely; see [Troubleshooting](docs/USER-GUIDE.md#troubleshooting).
+The Windows builds are **not code-signed yet** (see [Code signing policy](#code-signing-policy)). Windows SmartScreen will say "Windows protected your PC": click **More info → Run anyway**. Some antivirus programs watch unsigned programs closely; see [Troubleshooting](docs/USER-GUIDE.md#troubleshooting).
 
 ### Run from source
 
@@ -151,7 +151,7 @@ The exporter renders the same React stage as the preview in an offscreen window 
 
 Το Montaz είναι δωρεάν video editor ανοιχτού κώδικα για Windows και Mac. Εσύ περιγράφεις το βίντεο και το Claude το στήνει: εισάγει τα πλάνα, τα κοιτάζει, γράφει και ηχογραφεί αφήγηση με το ElevenLabs, κόβει την εικόνα πάνω στην αφήγηση, βάζει υπότιτλους, τίτλους, γραφικά και μουσική, ελέγχει καρέ και εξάγει MP4. Εσύ βλέπεις κάθε αλλαγή ζωντανά και μπορείς να συνεχίσεις μόνος σου όποτε θέλεις, χωρίς να περιμένεις το Claude.
 
-**Κατέβασμα:** από τα [Releases](https://github.com/TeraBurn/montaz/releases). Στα Windows το `Montaz-Setup-…-x64.exe` (διπλό κλικ, χωρίς δικαιώματα διαχειριστή) ή το zip χωρίς εγκατάσταση. Στο Mac το `.dmg` (Apple Silicon). Επειδή δεν έχει ακόμη ψηφιακή υπογραφή, τα Windows δείχνουν μπλε προειδοποίηση: «Περισσότερες πληροφορίες» → «Εκτέλεση οπωσδήποτε». Στο Mac, την πρώτη φορά: δεξί κλικ → «Άνοιγμα».
+**Κατέβασμα:** από τα [Releases](https://github.com/TeraBurn/montaz/releases). Στα Windows το `Montaz-Setup-…-x64.exe` (διπλό κλικ, χωρίς δικαιώματα διαχειριστή) ή το zip χωρίς εγκατάσταση. Στο Mac το `.dmg` (Apple Silicon). Επειδή η έκδοση για Windows δεν έχει ακόμη ψηφιακή υπογραφή, τα Windows δείχνουν μπλε προειδοποίηση: «Περισσότερες πληροφορίες» → «Εκτέλεση οπωσδήποτε». Στο Mac ανοίγει κανονικά: από την 0.5.2 είναι υπογεγραμμένο και ελεγμένο από την Apple.
 
 **Τι νέο υπάρχει στην 0.3:**
 - **Ολόκληρο βίντεο με ένα αίτημα:** από αφήγηση, υπότιτλους και φωτογραφίες βγαίνει έτοιμο Short ή βίντεο YouTube σε σκηνές, με ετικέτες που εμφανίζονται πάνω στη λέξη, κύκλους, κάρτες, χάρτη και κάρτα τέλους. Όλα μένουν κανονικά κλιπ που τα αλλάζεις με το χέρι.
@@ -174,13 +174,13 @@ The exporter renders the same React stage as the preview in an offscreen window 
 
 ## Code signing policy
 
-*Status: releases published so far are unsigned. There is no certificate for Windows yet.*
+*Status: the macOS app is signed and notarized since 0.5.2. The Windows builds are unsigned; there is no certificate for Windows yet.*
 
 - Committers and reviewers: [TeraBurn](https://github.com/TeraBurn)
 - Approvers: [TeraBurn](https://github.com/TeraBurn)
 
-On macOS the app will be signed with the maintainer's Apple Developer ID and notarized by Apple in the same CI workflow, once the signing secrets are in place; until then the Mac build is unsigned.
+On macOS the app is signed with the maintainer's Apple Developer ID and notarized by Apple in the same CI workflow, which also checks the result (`codesign`, `spctl`, `stapler`) before a release is drafted.
 
-Only the project's own files (`Montaz.exe` and the installer) will be signed. Third-party binaries that ship inside the package keep their upstream signatures or none: the Electron runtime libraries and FFmpeg (`ffmpeg-static`). Release builds are produced only by the [CI workflow](.github/workflows/ci.yml) on GitHub-hosted runners, from a version tag.
+On Windows, only the project's own files (`Montaz.exe` and the installer) will be signed. Third-party binaries that ship inside the package keep their upstream signatures or none: the Electron runtime libraries and FFmpeg (`ffmpeg-static`). Release builds are produced only by the [CI workflow](.github/workflows/ci.yml) on GitHub-hosted runners, from a version tag.
 
 Privacy policy: [PRIVACY.md](PRIVACY.md). This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.

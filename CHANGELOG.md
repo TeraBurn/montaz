@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2
+
+- The Mac app is signed with an Apple Developer ID and notarized by Apple, so macOS opens it without the "right-click → Open" step. Nothing else changes; the Windows builds are still unsigned.
+
 ## 0.5.1
 
 (0.5.0 was never released: its Mac build failed.)
