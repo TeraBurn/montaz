@@ -2,8 +2,8 @@
 
 const RATE = 44100;
 
-/** A stereo 16-bit WAV file. `hits` are the seconds of the cuts; `risers` lead up to some of them. */
-export function soundtrack(seconds, hits, risers) {
+/** A stereo 16-bit WAV file. `hits` are the seconds of the cuts, `risers` lead up to some of them, `speech` is when it steps back for the voice. */
+export function soundtrack(seconds, hits, risers, speech = []) {
   const n = Math.round(seconds * RATE);
   const L = new Float64Array(n);
   const R = new Float64Array(n);
@@ -56,7 +56,9 @@ export function soundtrack(seconds, hits, risers) {
   }
   let peak = 0;
   for (let i = 0; i < n; i++) {
-    const g = Math.min(1, i / RATE / 0.6, (n - i) / RATE / 1.6);
+    const t = i / RATE;
+    const talk = speech.reduce((k, [a, b]) => Math.max(k, Math.min(1, (t - a + 0.35) / 0.35, (b + 0.5 - t) / 0.5)), 0);
+    const g = Math.min(1, t / 0.6, (n - i) / RATE / 1.6) * (1 - 0.68 * talk);
     L[i] = Math.tanh(L[i] * 1.1) * g;
     R[i] = Math.tanh(R[i] * 1.1) * g;
     peak = Math.max(peak, Math.abs(L[i]), Math.abs(R[i]));

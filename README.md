@@ -15,7 +15,7 @@ Windows · macOS · MIT licence · <a href="#ελληνικά">Ελληνικά 
 
 ---
 
-<p align="center"><a href="https://github.com/TeraBurn/montaz/raw/main/docs/img/demo.mp4"><img src="docs/img/demo.webp" width="820" alt="Event Horizon, a 24-second film made in Montaz: sunrise over a planet, a flight through a nebula, a black hole with labels that follow it, the fall towards it"></a><br><sub><b>Event Horizon</b>, made in Montaz by Claude: the shots, titles, counters, labels, captions and sound are all code, no stock footage. <a href="https://github.com/TeraBurn/montaz/raw/main/docs/img/demo.mp4">Download it with sound</a> (MP4, 4 MB) · build it yourself with <code>npm run demo</code></sub></p>
+<p align="center"><a href="https://github.com/TeraBurn/montaz/raw/main/docs/img/demo.mp4"><img src="docs/img/demo.webp" width="820" alt="Event Horizon, a 24-second film made in Montaz: sunrise over a planet, a flight through a nebula, a black hole with labels that follow it, the fall towards it"></a><br><sub><b>Event Horizon</b>, made in Montaz by Claude: the shots, titles, counters, labels, captions and music are all code, no stock footage; the voice is ElevenLabs. <a href="https://github.com/TeraBurn/montaz/raw/main/docs/img/demo.mp4">Download it with sound</a> (MP4, 4 MB) · build it yourself with <code>npm run demo</code></sub></p>
 
 You describe the video. Claude imports your footage, looks at it, writes and records a voiceover with ElevenLabs, cuts the picture to the narration, adds captions, titles, motion graphics and music, checks the rendered frames and exports an MP4. You watch every change appear live in the app, and you can take over at any moment: drag clips, trim, retype a caption, change a colour, without waiting for Claude.
 
@@ -27,7 +27,7 @@ You describe the video. Claude imports your footage, looks at it, writes and rec
 - **ElevenLabs** with your own key: voiceover with word timings, transcription, sound effects, music.
 - **Your files, on your computer**: projects are plain folders; **File → Save a copy as…** packs one into a single `.montaz` file you can back up, email or open on another computer. No account, no telemetry, no cloud ([privacy](PRIVACY.md)).
 
-<p align="center"><img src="docs/img/editor.jpg" width="820" alt="The Montaz editor with the same film open: media, preview, the selected graphic's settings, and the timeline with titles, graphics, video and music"><br><sub>The same film in the editor: every title, label and shot is an ordinary clip you can move, trim or rewrite.</sub></p>
+<p align="center"><img src="docs/img/editor.jpg" width="820" alt="The Montaz editor with the same film open: media, preview, the settings of the selected graphic, and the timeline with titles, graphics, video and narration"><br><sub>The same film in the editor: every title, label and shot is an ordinary clip you can move, trim or rewrite.</sub></p>
 
 ## New in 0.3
 
