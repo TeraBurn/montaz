@@ -15,7 +15,7 @@ Windows · macOS · MIT licence · <a href="#ελληνικά">Ελληνικά 
 
 ---
 
-<p align="center"><a href="docs/img/demo.mp4"><img src="docs/img/demo.webp" width="820" alt="Event Horizon, a 24-second film made in Montaz: sunrise over a planet, a flight through a nebula, a black hole with labels that follow it, the fall towards it"></a><br><sub><b>Event Horizon</b>, made in Montaz by Claude: the shots, titles, counters, labels, captions and sound are all code, no stock footage. <a href="docs/img/demo.mp4">Watch it with sound</a> · build it yourself with <code>npm run demo</code></sub></p>
+<p align="center"><a href="https://github.com/TeraBurn/montaz/raw/main/docs/img/demo.mp4"><img src="docs/img/demo.webp" width="820" alt="Event Horizon, a 24-second film made in Montaz: sunrise over a planet, a flight through a nebula, a black hole with labels that follow it, the fall towards it"></a><br><sub><b>Event Horizon</b>, made in Montaz by Claude: the shots, titles, counters, labels, captions and sound are all code, no stock footage. <a href="https://github.com/TeraBurn/montaz/raw/main/docs/img/demo.mp4">Download it with sound</a> (MP4, 4 MB) · build it yourself with <code>npm run demo</code></sub></p>
 
 You describe the video. Claude imports your footage, looks at it, writes and records a voiceover with ElevenLabs, cuts the picture to the narration, adds captions, titles, motion graphics and music, checks the rendered frames and exports an MP4. You watch every change appear live in the app, and you can take over at any moment: drag clips, trim, retype a caption, change a colour, without waiting for Claude.
 
