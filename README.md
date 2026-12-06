@@ -15,7 +15,7 @@ Windows · macOS · MIT licence · <a href="#ελληνικά">Ελληνικά 
 
 ---
 
-<p align="center"><img src="docs/img/editor.jpg" width="820" alt="The Montaz editor: preview, timeline with subtitles, labels and titles, and the inspector"></p>
+<p align="center"><a href="docs/img/demo.mp4"><img src="docs/img/demo.webp" width="820" alt="Event Horizon, a 24-second film made in Montaz: sunrise over a planet, a flight through a nebula, a black hole with labels that follow it, the fall towards it"></a><br><sub><b>Event Horizon</b>, made in Montaz by Claude: the shots, titles, counters, labels, captions and sound are all code, no stock footage. <a href="docs/img/demo.mp4">Watch it with sound</a> · build it yourself with <code>npm run demo</code></sub></p>
 
 You describe the video. Claude imports your footage, looks at it, writes and records a voiceover with ElevenLabs, cuts the picture to the narration, adds captions, titles, motion graphics and music, checks the rendered frames and exports an MP4. You watch every change appear live in the app, and you can take over at any moment: drag clips, trim, retype a caption, change a colour, without waiting for Claude.
 
@@ -27,7 +27,7 @@ You describe the video. Claude imports your footage, looks at it, writes and rec
 - **ElevenLabs** with your own key: voiceover with word timings, transcription, sound effects, music.
 - **Your files, on your computer**: projects are plain folders; **File → Save a copy as…** packs one into a single `.montaz` file you can back up, email or open on another computer. No account, no telemetry, no cloud ([privacy](PRIVACY.md)).
 
-<p align="center"><img src="docs/img/story.jpg" width="820" alt="Four moments of a Short made in one step: headline, labels and a ring on the spoken word, the name reveal, the closing card"><br><sub>A Short made with one request (from the channel “Τα Ψάρια της Μεσογείου”): headline, labels and a ring on the spoken word, the name, the closing card.</sub></p>
+<p align="center"><img src="docs/img/editor.jpg" width="820" alt="The Montaz editor with the same film open: media, preview, the selected graphic's settings, and the timeline with titles, graphics, video and music"><br><sub>The same film in the editor: every title, label and shot is an ordinary clip you can move, trim or rewrite.</sub></p>
 
 ## New in 0.3
 
@@ -64,7 +64,7 @@ git clone https://github.com/TeraBurn/montaz.git
 cd montaz; npm install; npm start
 ```
 
-`npm run demo` creates a sample project so you see something at once.
+`npm run demo` creates the film above as a project, so you see something at once (it draws the shots first; run `npm run build` before it).
 
 ## Connect Claude
 
