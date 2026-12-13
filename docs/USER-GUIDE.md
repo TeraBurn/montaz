@@ -113,6 +113,8 @@ Tip: to subtitle a video in another language, ask Claude: "Translate the caption
 
 Needs an ElevenLabs key (Settings). **Voice** panel: pick a voice and model, type the text, *Generate voiceover*; it lands at the playhead with word timings, so captions work at once. *Sound effect or music*: describe it, choose the length, *Generate*. Music goes on A2 at low volume, effects on A3.
 
+**Background noise.** Select a clip with sound; the inspector shows *Background noise*. *Check for noise* listens to the pauses between the words and tells you what is behind the voice (mains hum, hiss or a fan, wind and rumble, crackle and clicks) and how loud, and rings the cleaning it suggests. Click one to clean: *Clean voice* (light, for most recordings), *Hiss & fan*, *Mains hum*, *Crackle & clicks*, *Wind & rumble*, *Strong* (all of them, harder: listen afterwards, too much makes a voice sound watery), or *Voice only (ElevenLabs)*, which keeps nothing but the voice (music, people, street go too; about 1,000 credits a minute). Montaz makes a cleaned copy and switches the clip to it, so *Original* brings the recorded sound back at any time. Tick *Every clip on this track* to clean the whole voice track at once. Clipping (a voice recorded too loud) cannot be repaired this way.
+
 ## Working together with Claude
 
 - Claude and you edit the **same project file**. When Claude changes something, the app updates and says *Updated by Claude*; the change is a version marked *AI* in History.

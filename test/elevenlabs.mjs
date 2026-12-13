@@ -69,6 +69,11 @@ const server = http.createServer((req, res) => {
         ],
       });
     }
+    if (url.pathname === '/v1/audio-isolation') {
+      if (!/name="audio"; filename=/.test(body)) return json(422, { detail: 'audio missing' });
+      res.writeHead(200, { 'content-type': 'audio/mpeg' });
+      return res.end(audio);
+    }
     if (url.pathname === '/v1/sound-generation' || url.pathname === '/v1/music') {
       res.writeHead(200, { 'content-type': 'audio/mpeg' });
       return res.end(audio);
@@ -111,6 +116,22 @@ try {
   const music = await el.generateSound(p.id, { kind: 'music', prompt: 'calm', duration: 20 });
   ok(music.type === 'audio' && last('/v1/music').body.music_length_ms === 20000, 'music saved');
   ok(Object.keys(store.loadProject(p.id).assets).length === 4, 'four assets in the project');
+
+
+  console.log('voice isolation (clean sound: voice only)');
+  const { addClip } = await import('../shared/model.js');
+  const { cleanClips } = await import('../core/audioclean.mjs');
+  const withClip = store.loadProject(p.id);
+  const clip = addClip(withClip, { assetId: vo.id, start: 0 }, 'A1');
+  store.saveProject(withClip);
+  const iso = await cleanClips(p.id, [clip.id], 'isolate');
+  const isoAsset = iso.project.assets[iso.project.tracks.find((t) => t.id === 'A1').clips[0].assetId];
+  ok(last('/v1/audio-isolation').method === 'POST' && iso.changed === 1, 'the sound is sent to the Voice Isolator and the clip switches');
+  ok(isoAsset.cleanOf === vo.id && isoAsset.clean === 'isolate' && Math.abs(isoAsset.duration - vo.duration) < 0.05 && isoAsset.transcript?.words.length === iso.project.assets[vo.id].transcript.words.length, 'the voice comes back as a copy of the same length, with the word timings');
+  const again = seen.length;
+  await cleanClips(p.id, [clip.id], 'original');
+  await cleanClips(p.id, [clip.id], 'isolate');
+  ok(seen.length === again, 'switching back and forth does not send it again (no credits twice)');
 
   console.log('account (the status in the app)');
   const acc = await el.accountInfo();

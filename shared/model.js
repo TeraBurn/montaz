@@ -261,6 +261,14 @@ export function updateClip(p, id, patch) {
   if (!found) throw new Error(`No clip with id "${id}".`);
   const { clip } = found;
   let { track } = found;
+  // Another file of the same kind in the same place (a better photo, a cleaned sound): everything else stays.
+  if (patch.assetId !== undefined && patch.assetId !== clip.assetId) {
+    const a = p.assets[patch.assetId];
+    if (!a) throw new Error(`No file with id "${patch.assetId}" in this project.`);
+    const an = (w) => (/^[aeiou]/.test(w) ? 'an ' : 'a ') + w;
+    if (!clip.assetId || a.type !== clip.type) throw new Error(`This ${clip.type} clip needs ${an(clip.type)} file; "${a.name}" is ${an(a.type)}.`);
+    clip.assetId = a.id;
+  }
   for (const k of CLIP_FIELDS) if (k in patch && patch[k] !== undefined) clip[k] = patch[k];
   if ('points' in patch) {
     clip.points = glowPoints(patch.points);

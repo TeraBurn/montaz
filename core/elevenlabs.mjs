@@ -167,7 +167,17 @@ export async function transcribeAsset(projectId, assetId, { languageCode, modelI
   }
 }
 
-export async function generateSound(projectId, { kind = 'sfx', prompt, duration, name }) {
+/** Voice Isolator: the same sound with only the voice left (music, people, street and echo taken out). */
+export async function isolateVoice(audio, filename = 'audio.mp3') {
+  const form = new FormData();
+  form.set('audio', new Blob([audio], { type: 'audio/mpeg' }), filename);
+  const res = await call('/v1/audio-isolation', { method: 'POST', form });
+  const out = Buffer.from(await res.arrayBuffer());
+  if (out.length < 100) throw new Error('ElevenLabs sent back no sound.');
+  return out;
+}
+
+export async function generateSound(projectId,{ kind = 'sfx', prompt, duration, name }) {
   let res;
   if (kind === 'music') {
     const body = { prompt, music_length_ms: Math.round(Math.min(600, Math.max(3, duration || 30)) * 1000) };

@@ -1,4 +1,4 @@
-import type { Asset, Clip, Config, Project, ProjectInfo } from './types';
+import type { Asset, Clip, Config, NoiseReport, Project, ProjectInfo } from './types';
 
 const qs = new URLSearchParams(location.search);
 export const token = qs.get('token') || '';
@@ -48,6 +48,8 @@ export const api = {
   transcribe: (id: string, assetId: string, languageCode?: string) => req<{ project: Project }>('POST', P(id) + '/transcribe', { assetId, languageCode }),
   tts: (id: string, body: Record<string, any>) => req<{ asset: Asset; clip: Clip; project: Project }>('POST', P(id) + '/tts', body),
   sound: (id: string, body: Record<string, any>) => req<{ asset: Asset; project: Project }>('POST', P(id) + '/sound', body),
+  noise: (id: string, clipIds: string[]) => req<{ reports: NoiseReport[] }>('POST', P(id) + '/noise', { clipIds }),
+  clean: (id: string, clipIds: string[], preset: string) => req<{ project: Project; changed: number; files: number }>('POST', P(id) + '/clean', { clipIds, preset }),
   voices: () => req<{ voices: { id: string; name: string; category: string; language: string; description: string; previewUrl: string }[] }>('GET', '/api/voices'),
   exportVideo: (id: string, body: Record<string, any>) => req<{ jobId: string; output: string }>('POST', P(id) + '/export', body),
   job: (jobId: string) => req<any>('GET', `/api/jobs/${jobId}`),

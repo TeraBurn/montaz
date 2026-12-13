@@ -4,6 +4,12 @@
 
 - Fish stories no longer lay the underwater sound under the narration: in headphones it was heard as a crackle behind the voice (fish-videos removed it too). A look can still ask for one with `ambience: {file, volume}`.
 
+**Background noise out of a voice**
+- Select a clip with sound: the inspector has **Background noise**. *Check for noise* listens to the pauses between the words and says what is there (mains hum 50/60 Hz, hiss and fans, low rumble and wind, crackle and clicks, clipping) and how loud it is under the voice, and marks the cleaning to use.
+- One click cleans it: *Clean voice* (light, for most recordings), *Hiss & fan*, *Mains hum*, *Crackle & clicks*, *Wind & rumble*, *Strong*, and *Voice only* (the ElevenLabs Voice Isolator: it takes out music, people and street too; about 1,000 credits a minute, and it asks first). A cleaned copy is made next to the file, so *Original* switches back at any time, the preview and the export play the same sound, and the clip keeps its place and length. A video keeps its picture untouched; only its sound is cleaned. *Every clip on this track* does the whole voice track at once.
+- Claude has the same: `check_noise` and `clean_audio` (via `more`).
+- `update_clips` can put another file of the same kind into a clip (`assetId`), keeping its place and settings. A motion's `ease` takes `out` too.
+
 ## 0.5.2
 
 - The Mac app is signed with an Apple Developer ID and notarized by Apple, so macOS opens it without the "right-click → Open" step. Nothing else changes; the Windows builds are still unsigned.

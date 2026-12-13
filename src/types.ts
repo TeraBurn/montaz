@@ -107,6 +107,26 @@ export interface Asset {
   missing?: boolean;
   transcript?: { language?: string; source?: string; words: Word[] };
   generated?: { by: string; text?: string; prompt?: string; voiceId?: string };
+  /** A cleaned copy of another asset (core/audioclean.mjs): the original's id and the preset used. */
+  cleanOf?: string;
+  clean?: string;
+}
+
+/** What check-for-noise found in one file (core/audioclean.mjs analyzeNoise). */
+export interface NoiseReport {
+  assetId: string;
+  name: string;
+  clean?: string;
+  original?: string;
+  empty?: boolean;
+  voiceDb: number;
+  floorDb: number;
+  snr: number;
+  pauseSeconds: number;
+  hum: number | null;
+  clicksPerMin: number;
+  findings: string[];
+  advice: string | null;
 }
 
 export interface Captions extends TextStyle {

@@ -12,6 +12,7 @@ import * as media from '../core/media.mjs';
 import * as eleven from '../core/elevenlabs.mjs';
 import * as jobs from '../core/render-client.mjs';
 import * as bundle from '../core/bundle.mjs';
+import * as clean from '../core/audioclean.mjs';
 import { connectedClients } from '../core/presence.mjs';
 import { addClip } from '../shared/model.js';
 import * as subs from '../shared/subtitles.js';
@@ -244,6 +245,12 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
         const b = await readJson(req);
         const asset = await eleven.generateSound(id, b);
         return sendJson(res, 200, { asset, project: store.loadProject(id) });
+      }
+      // Background noise: what is under the sound of some clips, and taking it out (a cleaned copy; the original stays).
+      if (on('POST', 'noise')) return sendJson(res, 200, { reports: await clean.checkNoise(id, (await readJson(req)).clipIds || []) });
+      if (on('POST', 'clean')) {
+        const b = await readJson(req);
+        return sendJson(res, 200, await clean.cleanClips(id, b.clipIds || [], b.preset, { source: 'user' }));
       }
       // Save a copy of the project as one .montaz file.
       if (on('POST', 'bundle')) {

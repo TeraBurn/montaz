@@ -5,9 +5,10 @@ import { closeProject, edit, fail, getState, pause, play, pushHistory, redo, rep
 import { exportSubtitles, importSubtitlesFile, openProjectFile, saveCopy, saveNow, showProjectFolder } from './files';
 import { Timeline, deleteSelection, splitAtPlayhead } from './Timeline';
 import { UpdatePill } from './Updates';
-import type { Asset, Clip, Project } from './types';
+import type { Asset, Clip, NoiseReport, Project } from './types';
 import { Color, Field, Icon, Num, Slider, fmt, useT } from './ui';
 import { CAPTION_PRESETS, CAPTION_PRESET_NOTES, FONTS, FORMATS, TEXT_PRESETS, addClip, captionLines, duplicateClips, findClip, formatOf, groupIds, pictureRect, projectDuration, rewriteWords, setFormat, updateClip } from '../shared/model.js';
+import { CLEAN_PRESETS } from '../shared/clean.js';
 import { ClaudeButton } from './Status';
 import { AskPanel } from './Ask';
 
@@ -643,6 +644,7 @@ function Inspector({ project }: { project: Project }) {
           <label className="check"><input type="checkbox" checked={!!c.muted} onChange={(e) => set({ muted: e.target.checked })} /> {t('Mute')}</label>
         </>}
       </>}
+      {media && (c.type === 'audio' || asset?.hasAudio) && <CleanSound key={asset?.cleanOf || c.assetId} project={project} clip={c} />}
       <Field label={t('Fade in')}><Num value={c.fadeIn || 0} min={0} max={10} onChange={(v) => set({ fadeIn: v })} /></Field>
       <Field label={t('Fade out')}><Num value={c.fadeOut || 0} min={0} max={10} onChange={(v) => set({ fadeOut: v })} /></Field>
       {visual && <>
@@ -694,6 +696,74 @@ function Inspector({ project }: { project: Project }) {
         <h4>HTML</h4>
         <textarea className="code" rows={14} spellCheck={false} value={c.html} onChange={(e) => set({ html: e.target.value }, 'html')} />
       </>}
+    </div>
+  );
+}
+
+// ---------- background noise ----------
+
+const FINDING: Record<string, string> = { hum: 'mains hum', hiss: 'hiss', rumble: 'low rumble', crackle: 'crackle and clicks', noise: 'steady noise', clipping: 'recorded too loud (clipping)' };
+
+/** Check a clip's sound for background noise and take it out: a cleaned copy, the original kept. */
+function CleanSound({ project, clip }: { project: Project; clip: Clip }) {
+  const t = useT();
+  const [busy, setBusy] = useState('');
+  const [reports, setReports] = useState<NoiseReport[] | null>(null);
+  const [wholeTrack, setWholeTrack] = useState(false);
+  const asset = clip.assetId ? project.assets[clip.assetId] : undefined;
+  const current = asset?.clean || 'original';
+  const ids = () => {
+    if (!wholeTrack) return [clip.id];
+    const track = project.tracks.find((tr) => tr.clips.some((c) => c.id === clip.id));
+    return (track?.clips || []).filter((c) => c.type === 'audio' || c.type === 'video').map((c) => c.id);
+  };
+  const check = async () => {
+    setBusy('check');
+    try {
+      setReports((await api.noise(project.id, ids())).reports);
+    } catch (e) {
+      fail(e);
+    }
+    setBusy('');
+  };
+  const apply = async (preset: string) => {
+    if (preset === 'isolate' && !confirm(t('This sends the sound to ElevenLabs. It uses about 1,000 credits a minute of sound. Go on?'))) return;
+    setBusy(preset);
+    try {
+      const r = await api.clean(project.id, ids(), preset);
+      replaceProject(r.project, preset === 'original' ? t('Original sound') : t('Sound cleaned'));
+      setReports(null);
+    } catch (e) {
+      fail(e);
+    }
+    setBusy('');
+  };
+  const advice = reports?.find((r) => r.advice)?.advice;
+  const line = (r: NoiseReport) => {
+    if (r.empty) return t('no sound');
+    const what = r.findings.map((f) => (f === 'hum' ? `${t(FINDING.hum)} ${r.hum} Hz` : t(FINDING[f] || f)));
+    if (!what.length && !r.advice) return `${t('clean')} (${t('noise')} ${Math.round(r.floorDb)} dB)`;
+    return `${what.length ? what.join(', ') : t('a faint noise')} · ${t('noise')} ${Math.round(r.floorDb)} dB, ${Math.round(r.snr)} dB ${t('under the voice')}`;
+  };
+  return (
+    <div className="clean-sound">
+      <h4>{t('Background noise')}</h4>
+      <button className="block" disabled={!!busy} onClick={check}>{busy === 'check' ? t('Listening…') : t('Check for noise')}</button>
+      {reports && (
+        <div className="noise-report">
+          {reports.map((r) => <p key={r.assetId}>{reports.length > 1 && <b>{r.original || r.name}: </b>}{line(r)}{r.clean && <i> · {t('cleaned')}: {t(CLEAN_PRESETS.find((x) => x.id === r.clean)?.label || r.clean)}</i>}</p>)}
+          {advice ? <p className="advice">{t('Suggested')}: <b>{t(CLEAN_PRESETS.find((x) => x.id === advice)?.label || advice)}</b></p> : <p className="advice">{t('Nothing to clean.')}</p>}
+        </div>
+      )}
+      <div className="chips">
+        {CLEAN_PRESETS.map((pr) => (
+          <button key={pr.id} title={t(pr.hint)} className={(current === pr.id ? 'on' : '') + (advice === pr.id ? ' advised' : '')} disabled={!!busy} onClick={() => apply(pr.id)}>
+            {busy === pr.id ? '…' : t(pr.label)}
+          </button>
+        ))}
+      </div>
+      <label className="check"><input type="checkbox" checked={wholeTrack} onChange={(e) => setWholeTrack(e.target.checked)} /> {t('Every clip on this track')}</label>
+      <p className="hint">{t('A cleaned copy is made; the original stays. Original switches back.')}</p>
     </div>
   );
 }

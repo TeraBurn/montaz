@@ -247,6 +247,13 @@ if (!/Export finished: .*Παράδοση[\\/]Απλή ιστορία \(draft\) 
 // The voice check hears the narration (here plain tones) against the subtitles' punctuation.
 const voice = await call('check_voice', { project: 'Ιστορία γύλου' });
 if (!/^Voice: [\d.]+s in \d+ sentences?, \d+ words/.test(voice.txt)) throw new Error(`check_voice result unexpected:\n${voice.txt}`);
+// Background noise on the voice track (here steady tones: no pauses to measure in), and cleaning it and back.
+const noise = await call('check_noise', { project: 'Ιστορία γύλου' });
+if (!/never pauses|clean|Background noise found/.test(noise.txt)) throw new Error(`check_noise result unexpected:\n${noise.txt}`);
+const cleaned = await call('clean_audio', { project: 'Ιστορία γύλου', preset: 'hiss' });
+if (!/^Cleaned with "hiss": \d+ clip\(s\), \d+ file\(s\)\. The originals are kept/.test(cleaned.txt)) throw new Error(`clean_audio result unexpected:\n${cleaned.txt}`);
+const back = await call('clean_audio', { project: 'Ιστορία γύλου', preset: 'original' });
+if (!/^Back to the original sound: \d+ clip/.test(back.txt)) throw new Error(`clean_audio original unexpected:\n${back.txt}`);
 // A still at the end of every sentence (fish-videos' stills.mjs), in sheets.
 const ends = await call('render_frames', { project: 'Ιστορία γύλου', times: 'sentences' });
 if (!/^\d+ sentence ends\. Frames at /.test(ends.txt) || !ends.imgs.length) throw new Error(`render_frames sentences unexpected:\n${ends.txt}`);

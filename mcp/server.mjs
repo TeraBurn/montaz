@@ -25,6 +25,8 @@ import * as stories from '../core/stories.mjs';
 import { mapFontCss } from '../core/fontdata.mjs';
 import { DRAW_KINDS, needsFonts } from '../shared/gfx.js';
 import { checkVoice } from '../core/voicecheck.mjs';
+import * as clean from '../core/audioclean.mjs';
+import { CLEAN_IDS, CLEAN_PRESETS } from '../shared/clean.js';
 import * as deliver from '../core/deliver.mjs';
 import { layoutVoice, spoken } from '../core/translate.mjs';
 import { readConfig } from '../core/config.mjs';
@@ -228,7 +230,7 @@ const styleShape = z.object({
 const motionShape = z.object({
   from: z.object({ x: z.number().optional(), y: z.number().optional(), scale: z.number().optional() }).optional(),
   to: z.object({ x: z.number().optional(), y: z.number().optional(), scale: z.number().optional() }).optional(),
-  ease: z.enum(['inOut', 'linear']).optional(),
+  ease: z.enum(['inOut', 'linear', 'out']).optional(),
 }).describe('Ken Burns / pan, e.g. {from:{scale:1},to:{scale:1.15}}.');
 
 const clipProps = {
@@ -275,7 +277,7 @@ function checkStyle(st, where) {
   return r.data;
 }
 
-const updateShape = z.object({ id: z.string(), track: z.string().optional(), ...clipProps, start: z.number().optional(), motion: motionShape.nullable().optional(), group: z.string().optional() }).strict();
+const updateShape = z.object({ id: z.string(), track: z.string().optional(), assetId: z.string().optional(), ...clipProps, start: z.number().optional(), motion: motionShape.nullable().optional(), group: z.string().optional() }).strict();
 
 tool('add_clips', 'Put clips on the timeline: media from assets, text, or HTML motion graphics. Several at once, in order.', {
   project: projectArg,
@@ -298,7 +300,7 @@ tool('add_clips', 'Put clips on the timeline: media from assets, text, or HTML m
 
 tool('update_clips', 'Change properties of existing clips (timing, position, volume, text, style, motion, track…). Only the given fields change.', {
   project: projectArg,
-  updates: z.array(z.object({ id: z.string() }).passthrough()).describe('Each: the clip id and the add_clips fields to change (track moves it, motion null removes it, word restarts it on a spoken word).'),
+  updates: z.array(z.object({ id: z.string() }).passthrough()).describe('Each: the clip id and the add_clips fields to change (track moves it, motion null removes it, word restarts it on a spoken word, assetId swaps in another imported file of the same kind and keeps the rest).'),
 }, async ({ project, updates }) => {
   const checked = updates.map((u, i) => {
     const r = updateShape.safeParse(u);
@@ -884,6 +886,36 @@ tool('check_voice', 'Listen to the voice (track A1) the way a narrated video is 
   project: projectArg,
 }, async ({ project }) => text(await checkVoice(store.resolveProjectId(project))), { readOnlyHint: true });
 
+/** The clips a sound tool works on: the ones named, else every clip with sound on a track (default: the voice, A1). */
+function soundClipIds(p, clips, track) {
+  if (clips?.length) return clips;
+  const t = p.tracks.find((x) => x.id === (track || 'A1')) || (!track && p.tracks.find((x) => x.kind === 'audio'));
+  if (!t) throw new Error(`No track ${track || 'A1'}. Give clips or a track.`);
+  return t.clips.map((c) => c.id);
+}
+
+tool('check_noise', 'Listen for background noise under a voice (default: every clip on the voice track A1), measured in its pauses, per file: mains hum (50/60 Hz), hiss or a fan, low rumble (wind, traffic), crackle and clicks, clipping. Says which clean_audio preset fits. Answers in a few lines. Generated voices (ElevenLabs) are normally clean.', {
+  project: projectArg,
+  clips: z.array(z.string()).optional(),
+  track: z.string().optional().describe('Default A1.'),
+}, async ({ project, clips, track }) => {
+  const id = store.resolveProjectId(project);
+  return text(clean.describeNoise(await clean.checkNoise(id, soundClipIds(store.loadProject(id), clips, track))));
+}, { readOnlyHint: true });
+
+tool('clean_audio', `Take background noise out of the sound of clips (default: every clip on A1). Each file gets a cleaned copy and the clips switch to it; the original stays ("original" switches back) and restore_version undoes it. Presets: ${CLEAN_PRESETS.map((x) => `${x.id} (${x.hint})`).join('; ')}. Run check_noise first to choose. "isolate" sends the sound to ElevenLabs and costs credits: ask the person first.`, {
+  project: projectArg,
+  preset: z.enum(CLEAN_IDS),
+  clips: z.array(z.string()).optional(),
+  track: z.string().optional().describe('Default A1.'),
+}, async ({ project, preset, clips, track }) => {
+  const id = store.resolveProjectId(project);
+  const r = await clean.cleanClips(id, soundClipIds(store.loadProject(id), clips, track), preset, { source: 'ai' });
+  if (!r.changed) return text(`Nothing changed: the clips already use ${preset === 'original' ? 'the original sound' : `the "${preset}" cleaning`}.`);
+  const after = preset === 'original' ? '' : `\n${clean.describeNoise(await clean.checkNoise(id, soundClipIds(r.project, clips, track)).catch(() => []))}`;
+  return text(`${preset === 'original' ? 'Back to the original sound' : `Cleaned with "${preset}"`}: ${r.changed} clip(s), ${r.files} file(s).${preset === 'original' ? '' : ' The originals are kept; preset "original" switches back.'}${after ? '\nNow:' + after : ''}`);
+});
+
 tool('check_layout', 'Check a video\'s layout without looking at pictures: text running out of the frame, texts on top of each other, labels covering a photo\'s subject (its non-transparent part), photos cut off at the edges, text where Reels/TikTok/Shorts put their buttons. Answers in a few lines.', {
   project: projectArg,
   times: z.array(z.number()).optional().describe('Default: every label, ring and photo once settled.'),
@@ -1103,7 +1135,7 @@ tool('restore_version', 'Go back to a saved version (undo). The current state is
 if (extra.size) {
   // By topic, names only: the first call with a name gives its description and parameters.
   const TOPICS = [
-    ['Speech', 'check_voice (pitch at sentence ends, pauses, clicks, levels), transcribe, get_transcript, fix_transcript, rewrite_transcript, cut_ranges, remove_silences, set_captions (burned-in captions)'],
+    ['Speech', 'check_voice (pitch at sentence ends, pauses, clicks, levels), check_noise (hum, hiss, rumble, crackle), clean_audio (take the noise out), transcribe, get_transcript, fix_transcript, rewrite_transcript, cut_ranges, remove_silences, set_captions (burned-in captions)'],
     ['Subtitle files', 'read_subtitles, import_subtitles, export_subtitles, find_material (narration, SRT, photos in a folder)'],
     ['Whole videos', 'make_narrated_video (narration + SRT + pictures), translate_story (another language), deliver (fish-videos handover), list_looks, save_look'],
     ['ElevenLabs', 'list_voices, generate_voiceover, generate_sound (effects, music)'],

@@ -57,6 +57,8 @@ jobs:
         run: node test/elevenlabs.mjs
       - name: Subtitles, project files and the local server's safety checks
         run: node test/files.mjs
+      - name: Background noise found and cleaned
+        run: node test/audio.mjs
 
   package:
     name: Installers (${{ matrix.os }})

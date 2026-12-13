@@ -73,6 +73,7 @@ For a video made with make_story. You translate; ElevenLabs reads every sentence
 2. Plain pauses: `remove_silences` (defaults are gentle; `minSilence` 0.6, `keep` 0.15).
 3. Mistakes and false starts: read the transcript, find repeated openings and abandoned sentences, and `cut_ranges` them (keep the last, complete take; cut from the start of the first word to the start of the kept one).
 4. `get_transcript` again to verify the result reads well. Fix wrong words with `fix_transcript`.
+5. Background noise (a recorded voice, not an ElevenLabs one): `check_noise` (via `more`) listens to the pauses and names what is there (hum, hiss, rumble, crackle, clipping) with the preset to use. `clean_audio {preset}` cleans a copy and switches the clips to it (`original` switches back). Use the preset it advises; `strong` only when several noises are there. `isolate` (the ElevenLabs Voice Isolator, for music, people or street behind the voice) costs about 1,000 credits a minute: tell the person and wait for their yes. Clipping cannot be cleaned: say so (the voice was recorded too loud).
 
 ### Repurpose landscape → vertical
 `duplicate_project` first, then `update_project` `{format:"9:16"}`. Video clips with `fit:"cover"` re-crop by themselves: check with `render_frames` and shift `x` where the subject is off-centre. Raise captions' size and move text into the safe middle (keep clear of the top 10% and bottom 18%).

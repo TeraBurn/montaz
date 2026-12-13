@@ -19,7 +19,7 @@ Windows · macOS · MIT licence · <a href="#ελληνικά">Ελληνικά 
 
 You describe the video. Claude imports your footage, looks at it, writes and records a voiceover with ElevenLabs, cuts the picture to the narration, adds captions, titles, motion graphics and music, checks the rendered frames and exports an MP4. You watch every change appear live in the app, and you can take over at any moment: drag clips, trim, retype a caption, change a colour, without waiting for Claude.
 
-- **Claude edits through MCP**: 42 tools for cutting, titles, captions, subtitle files, graphics, voice, music, whole videos from a story, translation, voice and layout checks, project files and export. Only the main ones are listed in full (the rest are one call away), so each message stays small. Claude *sees* the footage and its own result before it says it is done.
+- **Claude edits through MCP**: 44 tools for cutting, titles, captions, subtitle files, graphics, voice, music, background noise, whole videos from a story, translation, voice and layout checks, project files and export. Only the main ones are listed in full (the rest are one call away), so each message stays small. Claude *sees* the footage and its own result before it says it is done.
 - **A whole video in one step**: give a narration (or a script), its subtitles and a few pictures, and get a finished Short or YouTube video in scenes: background, pictures that move gently, labels that appear on the spoken word, rings, cards, a map, a closing card. Every piece is an ordinary clip you can drag afterwards.
 - **The same video in another language**: Claude translates it, ElevenLabs reads it again with the same voice, and a new project gets the same scenes on the new words.
 - **You edit by hand** in a normal timeline: split, trim, move, duplicate, keyboard shortcuts, undo. Every change, yours or Claude's, is a version you can go back to.
@@ -115,7 +115,7 @@ The key stays in `~/.montaz/config.json` on your computer and is never shown to 
 | Text | Titles, labels, lower thirds, entrance animations, fonts with full Greek support |
 | Captions | From word-level transcripts; follow every cut; 10 styles; edit a line by double-clicking it |
 | Subtitle files | Export SRT, WebVTT, plain text; import SRT/VTT as editable clips; optional `.srt` next to every export |
-| Clean-up | Remove silences, cut mistakes from the transcript |
+| Clean-up | Remove silences, cut mistakes from the transcript; find and remove background noise (hum, hiss, fans, wind, clicks) in one click, or keep only the voice with ElevenLabs |
 | Motion graphics | HTML/CSS written by Claude (or you), scrubbed in sync with the timeline, sandboxed |
 | Whole videos | A story in scenes from a narration, subtitles and pictures; looks you can save (your brand, colours, closing card); a map, cards, gauges, ready drawings |
 | Languages | The same video again in another language, with the same voice |
@@ -159,6 +159,7 @@ The exporter renders the same React stage as the preview in an offscreen window 
 - **Έλεγχοι πριν ανεβάσεις:** διάταξη (κείμενα εκτός κάδρου ή το ένα πάνω στο άλλο), φωνή (κοψίματα, προτάσεις που ακούγονται σαν ερώτηση), καρέ στο τέλος κάθε πρότασης.
 - **Ποιος είναι συνδεδεμένος:** πράσινη κουκκίδα όταν συνδεθεί το Claude· στις Ρυθμίσεις φαίνεται αν δουλεύει το κλειδί ElevenLabs και πόσοι χαρακτήρες μένουν.
 - **Ενημερώσεις μέσα από την εφαρμογή** (Ρυθμίσεις → Ενημερώσεις) και εξαγωγή σε πραγματικό 4K.
+- **Θόρυβος από πίσω:** διάλεξε ένα κλιπ με ήχο και πάτα *Έλεγχος θορύβου*. Σου λέει τι ακούγεται πίσω από τη φωνή (βουητό ρεύματος, σφύριγμα, ανεμιστήρας, αέρας, τριξίματα) και με ένα κλικ το καθαρίζει. Το αρχικό μένει: *Χωρίς καθαρισμό* το φέρνει πίσω.
 
 **Τι να ζητήσεις από το Claude:** «Φτιάξε ένα κάθετο βίντεο 40 δευτερολέπτων από αυτό το κείμενο, με τις φωτογραφίες του φακέλου…», «Βγάλε τις παύσεις και τα λάθη από το talk.mp4 και βάλε υπότιτλους», «Κάν' το και στα αγγλικά με την ίδια φωνή», «Φτιάξε και εκδοχή 16:9 για το YouTube», «Γύρνα στην έκδοση πριν τη μουσική».
 
