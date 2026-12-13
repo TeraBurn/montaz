@@ -42,7 +42,7 @@ const luminance = (hex) => {
  *   cues        [{ start, end, text }] subtitles (shown when `subtitles` is true)
  *   subtitles   burn the subtitles in (default: portrait yes, landscape no)
  *   audio       [{ assetId, start, volume? }] narration clips
- *   ambience    { assetId, duration } a quiet loop under the voice (look.ambience.volume)
+ *   ambience    { assetId, duration } a quiet loop under the voice, only when a look sets ambience.file (look.ambience.volume)
  *   brand       { icon?: assetId, text? }   backdrop: assetId (full-frame photo for the end cards)
  *   assets      the project's assets (sizes of photos)
  *   mapFontCss  @font-face rules (data: URLs) for the map's labels

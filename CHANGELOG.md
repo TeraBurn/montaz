@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fish stories no longer lay the underwater sound under the narration: in headphones it was heard as a crackle behind the voice (fish-videos removed it too). A look can still ask for one with `ambience: {file, volume}`.
+
 ## 0.5.2
 
 - The Mac app is signed with an Apple Developer ID and notarized by Apple, so macOS opens it without the "right-click → Open" step. Nothing else changes; the Windows builds are still unsigned.

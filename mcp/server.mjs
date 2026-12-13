@@ -697,7 +697,8 @@ async function makeStory(a, tr = null) {
   const lookFile = (f) => (f ? (fs.existsSync(resolvePath(f)) ? resolvePath(f) : null) : null);
   const icon = lookFile(look.brand?.icon) || st?.icon || null;
   const backdrop = lookFile(look.backdrop) || st?.backdrop || null;
-  const ambience = lookFile(look.ambience?.file) || st?.ambience || null;
+  // No sea sound under the voice unless a look asks for one: in headphones it sounded like a crackle behind the narration.
+  const ambience = lookFile(look.ambience?.file) || null;
   const narration = st || tr ? null : a.narration ? resolvePath(a.narration) : null;
   const files = [...new Set([...(st && !tr ? st.lines.map((l) => l.file) : []), narration, ...photoFiles, icon, backdrop, ambience, st?.thumbnail].filter(Boolean))];
   for (const f of files) if (!fs.existsSync(f)) throw new Error(`Missing file: ${f}`);

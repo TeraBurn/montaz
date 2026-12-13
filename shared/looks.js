@@ -96,7 +96,6 @@ export const BUILTIN_LOOKS = {
       portrait: { brand: [0.139, 0.098], photo: { y: 0.427, scale: 0.889 }, title: 0.151, labels: 0.172, labelRow: 0.055, name: 0.151, subtitles: 0.755, endCard: [0.313, 0.426, 0.476] },
       landscape: { brand: [0.12, 0.067], photo: { y: 0.556, scale: 0.68 }, title: 0.111, labels: 0.139, labelRow: 0.088, name: 0.102, subtitles: 0.94, endCard: [0.3, 0.5, 0.6] },
     },
-    ambience: { volume: 0.16 },
     loudness: -14,
   },
   sea: {

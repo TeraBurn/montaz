@@ -91,7 +91,6 @@ export function readFishStory(root, fish, video = 'short') {
     thumbnail: pick(path.join(pub, 'fish', fish, 'thumbnail.jpg')),
     icon: pick(path.join(pub, 'brand', 'app_icon_source.png')),
     backdrop: pick(path.join(pub, 'brand', 'fish_bg.webp')),
-    ambience: pick(path.join(pub, 'audio', 'underwater-ambience.mp3')),
     name: data.name?.el || data.name?.en || '',
     latin: data.scientific_name || '',
     names: data.name && typeof data.name === 'object' ? data.name : {},

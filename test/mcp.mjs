@@ -190,6 +190,7 @@ if (!/Built "Ιστορία γύλου".*1080x1920, 9s/.test(story.txt) || !/mar
   const hook = pics.find((c) => c.start < 0.5);
   if (!hook || hook.assetId !== gil.id || !hook.motion?.from || hook.motion.t1 == null) throw new Error('the hook photo should swim in');
   if (pics.some((c) => pj.assets[c.assetId].name === 'Garida.png')) throw new Error('a scene with no photo given showed the prey, not the fish');
+  if (pj.tracks.some((t) => t.clips.some((c) => c.name === 'Sea'))) throw new Error('a fish story should have no sea sound under the voice');
 }
 const sp = await call('get_project', { project: 'Ιστορία γύλου' });
 for (const want of ['Αλλάζει φύλο!', 'μαύρη κηλίδα', 'ή αλλιώς ιουλίδα', 'Coris julis', 'Τα Ψάρια', 'example.org', '| ring', 'Ocean (warm, posidonia+rocks)']) if (!sp.txt.includes(want)) throw new Error(`story lacks "${want}"`);
