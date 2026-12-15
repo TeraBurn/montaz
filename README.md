@@ -143,7 +143,7 @@ What is planned and where help is most welcome: [Roadmap](docs/ROADMAP.md).
 
 The project model and every timeline operation are pure functions in `shared/`, used by the UI, the local server and the MCP server alike. Layout, commands and the things that are easy to get wrong: [CLAUDE.md](CLAUDE.md). Tests: `npm test`, `node test/accuracy.mjs`, `node test/mcp.mjs`, `node test/files.mjs`, `node test/elevenlabs.mjs`. Installers: `npm run dist:win` / `npm run dist:mac`, or Actions → CI → Run workflow.
 
-The exporter renders the same React stage as the preview in an offscreen window and verifies every captured frame, so what you see is what you get. FFmpeg is a separate program under its own licence. The Mediterranean map is drawn from [Natural Earth](https://www.naturalearthdata.com/) data (public domain).
+The exporter renders the same React stage as the preview in an offscreen window and verifies every captured frame, so what you see is what you get. FFmpeg is a separate program under its own licence ([third-party notices](THIRD-PARTY-NOTICES.md)). The Mediterranean map is drawn from [Natural Earth](https://www.naturalearthdata.com/) data (public domain).
 
 ---
 

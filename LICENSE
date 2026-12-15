@@ -19,9 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-Montaz uses FFmpeg (https://ffmpeg.org) as a separate program. The copy that
-npm installs through the "ffmpeg-static" package is a GPL build; FFmpeg is
-licensed under its own terms, not under the licence above.
