@@ -1,4 +1,4 @@
-import type { Asset, Clip, Config, NoiseReport, Project, ProjectInfo } from './types';
+import type { Asset, Clip, Config, NoiseReport, Project, ProjectInfo, WhisperStatus } from './types';
 
 const qs = new URLSearchParams(location.search);
 export const token = qs.get('token') || '';
@@ -46,6 +46,8 @@ export const api = {
   versions: (id: string) => req<{ versions: { id: string; time: string; source: string; label: string }[] }>('GET', P(id) + '/versions'),
   restore: (id: string, versionId: string) => req<{ project: Project }>('POST', P(id) + '/restore', { versionId }),
   transcribe: (id: string, assetId: string, languageCode?: string) => req<{ project: Project }>('POST', P(id) + '/transcribe', { assetId, languageCode }),
+  whisper: () => req<WhisperStatus>('GET', '/api/whisper'),
+  installWhisper: () => req<WhisperStatus>('POST', '/api/whisper/install'),
   tts: (id: string, body: Record<string, any>) => req<{ asset: Asset; clip: Clip; project: Project }>('POST', P(id) + '/tts', body),
   sound: (id: string, body: Record<string, any>) => req<{ asset: Asset; project: Project }>('POST', P(id) + '/sound', body),
   noise: (id: string, clipIds: string[]) => req<{ reports: NoiseReport[] }>('POST', P(id) + '/noise', { clipIds }),

@@ -68,6 +68,89 @@ export function groupIds(p, id) {
   return p.tracks.flatMap((t) => t.clips.filter((c) => c.group === g).map((c) => c.id));
 }
 
+/**
+ * Transitions into a clip from the clip before it on the same track. They happen at the start of the clip: for its
+ * first "duration" seconds the clip before stays on (a video keeps playing, a picture holds), and the two are mixed.
+ * The timeline does not change length and the sound is not touched.
+ */
+export const TRANSITIONS = {
+  crossfade: 'the new picture fades in over the old one',
+  dip: 'the old picture fades to black, then the new one fades in',
+  'dip-white': 'the same through white, like a flash',
+  'slide-left': 'the new picture pushes the old one out to the left',
+  'slide-right': 'the new picture pushes the old one out to the right',
+  'slide-up': 'the new picture pushes the old one out upwards',
+  'slide-down': 'the new picture pushes the old one out downwards',
+  'wipe-left': 'an edge moves right to left and uncovers the new picture',
+  'wipe-right': 'an edge moves left to right and uncovers the new picture',
+  'wipe-up': 'an edge moves upwards and uncovers the new picture',
+  'wipe-down': 'an edge moves downwards and uncovers the new picture',
+  zoom: 'the new picture settles in from a little larger as it fades in',
+};
+/** The clips a transition can join: pictures, videos, graphics and animations (not text or rings). */
+export const TRANSITION_TYPES = ['video', 'image', 'graphic', 'lottie'];
+
+/** A transition as stored ({kind, duration}), from a kind name or an object; null takes it away. */
+export function normalTransition(v, type) {
+  if (v == null || v === false || v === 'none') return null;
+  const t = typeof v === 'string' ? { kind: v } : v;
+  if (!TRANSITIONS[t.kind]) throw new Error(`Unknown transition "${t.kind}". Use one of: ${Object.keys(TRANSITIONS).join(', ')}.`);
+  if (type && !TRANSITION_TYPES.includes(type)) throw new Error(`A ${type} clip cannot have a transition: they join videos, pictures, graphics and animations.`);
+  const d = Number(t.duration ?? 0.5);
+  return { kind: t.kind, duration: r3(Math.min(3, Math.max(0.1, Number.isFinite(d) ? d : 0.5))) };
+}
+
+/**
+ * The transitions on a track: for each clip with one, the clip before it (it must end where this one starts) and
+ * the length, never more than either clip. Returns { into: Map(clipId → {from, kind, duration}),
+ * out: Map(clipId → {to, kind, duration}) }.
+ */
+export function trackTransitions(track) {
+  const into = new Map();
+  const out = new Map();
+  for (const c of track.clips) {
+    if (!c.transition || !TRANSITION_TYPES.includes(c.type)) continue;
+    const prev = track.clips.filter((o) => o !== c && TRANSITION_TYPES.includes(o.type) && Math.abs(clipEnd(o) - c.start) < 0.05 && o.start < c.start).pop();
+    if (!prev) continue;
+    const duration = r3(Math.min(c.transition.duration || 0.5, c.duration));
+    into.set(c.id, { from: prev, kind: c.transition.kind, duration });
+    out.set(prev.id, { to: c, kind: c.transition.kind, duration });
+  }
+  return { into, out };
+}
+
+/**
+ * How the two clips look at a point of a transition (k from 0 to 1): for the new one ("in") and the old one
+ * ("out"): opacity, a shift (dx, dy as fractions of the frame), a scale, a clip (top, right, bottom, left as
+ * fractions cut away); and "cover", a colour laid over both (the dip). seeThrough: the new picture has transparent
+ * parts (a cut-out photo, a graphic), so the old one must fade out under it.
+ */
+export function transitionLook(kind, k, seeThrough = false) {
+  const x = Math.min(1, Math.max(0, k));
+  const e = ease(x);
+  const look = { in: {}, out: {}, cover: null };
+  if (kind === 'crossfade' || kind === 'zoom') {
+    look.in.opacity = e;
+    if (seeThrough) look.out.opacity = 1 - e;
+    if (kind === 'zoom') look.in.scale = 1 + 0.12 * (1 - EASES.out(x));
+  } else if (kind === 'dip' || kind === 'dip-white') {
+    look.in.opacity = x >= 0.5 ? 1 : 0;
+    look.out.opacity = x < 0.5 ? 1 : 0;
+    look.cover = { color: kind === 'dip' ? '#000000' : '#ffffff', opacity: x < 0.5 ? ease(2 * x) : ease(2 - 2 * x) };
+  } else if (kind.startsWith('slide-')) {
+    const [ax, sign] = { left: ['dx', 1], right: ['dx', -1], up: ['dy', 1], down: ['dy', -1] }[kind.slice(6)];
+    look.in[ax] = sign * (1 - e);
+    look.out[ax] = -sign * e;
+  } else if (kind.startsWith('wipe-')) {
+    const side = { left: 3, right: 1, up: 0, down: 2 }[kind.slice(5)];
+    const cut = [0, 0, 0, 0];
+    cut[side] = 1 - e;
+    look.in.clip = cut;
+    if (seeThrough) look.out.opacity = 1 - e;
+  }
+  return look;
+}
+
 export const FONTS = ['Inter Variable', 'Manrope Variable', 'Roboto Condensed Variable', 'Noto Serif Variable', 'Commissioner Variable', 'Literata Variable'];
 
 export function uid(prefix = 'c') {
@@ -211,7 +294,7 @@ export function normalizeClip(p, clip) {
     if (c.duration == null) c.duration = available ?? 5;
     if (available != null) c.duration = Math.min(c.duration, available);
   } else if (c.duration == null) {
-    c.duration = c.type === 'image' ? 4 : 3;
+    c.duration = c.type === 'image' ? 4 : c.type === 'lottie' && asset?.duration ? asset.duration / (Number(c.speed) > 0 ? Number(c.speed) : 1) : 3;
   }
   c.duration = r3(Math.max(0.04, Number(c.duration)));
   if (c.type !== 'audio') {
@@ -221,6 +304,13 @@ export function normalizeClip(p, clip) {
     c.rotation = Number(c.rotation) || 0;
     c.opacity = c.opacity == null ? 1 : Number(c.opacity);
     if (c.type === 'video' || c.type === 'image') c.fit = c.fit || 'cover';
+    if (c.type === 'lottie') {
+      // An animation is shown whole by default (scale 1 = as big as fits the frame); it can play faster or loop.
+      c.fit = c.fit || 'contain';
+      if (c.speed != null) c.speed = Number(c.speed) > 0 ? Number(c.speed) : 1;
+      if (c.loop) c.loop = true;
+      else delete c.loop;
+    }
   }
   if (c.type === 'text') {
     c.text = c.text ?? 'Text';
@@ -241,6 +331,8 @@ export function normalizeClip(p, clip) {
     if (c.points != null) c.points = glowPoints(c.points);
     if (!c.points) delete c.points;
   }
+  if (c.transition != null) c.transition = normalTransition(c.transition, c.type);
+  if (!c.transition) delete c.transition;
   if (!c.name) c.name = asset ? asset.name : c.type === 'text' ? String(c.text).slice(0, 30) : c.type;
   return c;
 }
@@ -254,7 +346,7 @@ export function addClip(p, clip, trackId) {
   return c;
 }
 
-const CLIP_FIELDS = ['start', 'duration', 'in', 'speed', 'volume', 'muted', 'x', 'y', 'scale', 'rotation', 'opacity', 'fit', 'fadeIn', 'fadeOut', 'motion', 'text', 'anim', 'html', 'name', 'radius', 'crop', 'swim', 'flip', 'shadow', 'target', 'rx', 'ry', 'color', 'strokeWidth', 'dashed', 'group', 'points'];
+const CLIP_FIELDS = ['start', 'duration', 'in', 'speed', 'volume', 'muted', 'x', 'y', 'scale', 'rotation', 'opacity', 'fit', 'fadeIn', 'fadeOut', 'motion', 'text', 'anim', 'html', 'name', 'radius', 'crop', 'swim', 'flip', 'shadow', 'target', 'rx', 'ry', 'color', 'strokeWidth', 'dashed', 'group', 'points', 'loop'];
 
 export function updateClip(p, id, patch) {
   const found = findClip(p, id);
@@ -274,6 +366,11 @@ export function updateClip(p, id, patch) {
     clip.points = glowPoints(patch.points);
     if (!clip.points) delete clip.points;
   }
+  if ('transition' in patch) {
+    const t = normalTransition(patch.transition, clip.type);
+    if (t) clip.transition = t;
+    else delete clip.transition;
+  }
   if (patch.style) clip.style = { ...(clip.style || {}), ...patch.style };
   if (patch.preset && clip.type === 'text') {
     const pr = textPreset(p, patch.preset);
@@ -285,6 +382,10 @@ export function updateClip(p, id, patch) {
   if (patch.motion === null) delete clip.motion;
   clip.start = r3(Math.max(0, clip.start));
   clip.duration = r3(Math.max(0.04, clip.duration));
+  if (clip.type === 'lottie') {
+    if (clip.speed != null) clip.speed = Number(clip.speed) > 0 ? Number(clip.speed) : 1;
+    if (!clip.loop) delete clip.loop;
+  }
   if (isMedia(clip)) {
     const asset = p.assets[clip.assetId];
     clip.in = r3(Math.max(0, clip.in || 0));
@@ -469,6 +570,7 @@ export function splitClip(p, id, at) {
   }
   c.duration = r3(local);
   delete right.fadeIn;
+  delete right.transition;
   delete c.fadeOut;
   f.track.clips.push(right);
   sortTrack(f.track);
@@ -537,6 +639,7 @@ export function cutRanges(p, ranges, { ripple = true, trackIds = null } = {}) {
           piece._a = k.a;
           piece._d = k.b - k.a;
           if (i > 0) delete piece.fadeIn;
+          if (i > 0) delete piece.transition;
           if (i < kept.length - 1) delete piece.fadeOut;
           next.push(piece);
         });
@@ -709,8 +812,10 @@ export function describeProject(p) {
       if (c.type === 'text') bits.push(`text=${JSON.stringify(c.text)}`);
       if (c.type !== 'audio' && (c.x !== 0.5 || c.y !== 0.5 || c.scale !== 1)) bits.push(`pos=(${c.x},${c.y}) scale=${c.scale}`);
       if (c.motion) bits.push('motion');
+      if (c.type === 'lottie' && (c.loop || (c.speed && c.speed !== 1))) bits.push([c.loop ? 'loop' : '', c.speed && c.speed !== 1 ? `speed=${c.speed}` : ''].filter(Boolean).join(' '));
       if (c.fadeIn) bits.push(`fadeIn=${c.fadeIn}`);
       if (c.fadeOut) bits.push(`fadeOut=${c.fadeOut}`);
+      if (c.transition) bits.push(`transition=${c.transition.kind} ${c.transition.duration}s${trackTransitions(t).into.has(c.id) ? '' : ' (no clip ends where it starts: not shown)'}`);
       if (c.type === 'text' && c.preset) bits.push(`style=${c.preset}`);
       if (c.group) bits.push(`group=${c.group}`);
       if (c.name && c.type !== 'text') bits.push(`"${c.name}"`);

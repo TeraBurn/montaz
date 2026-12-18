@@ -1,4 +1,4 @@
-export type ClipType = 'video' | 'image' | 'audio' | 'text' | 'graphic' | 'ring';
+export type ClipType = 'video' | 'image' | 'audio' | 'text' | 'graphic' | 'ring' | 'lottie';
 
 export interface TextStyle {
   fontFamily?: string;
@@ -74,6 +74,10 @@ export interface Clip {
   group?: string;
   /** The text style it was made with (a project style or a built-in one). */
   preset?: string;
+  /** A transition into this clip from the clip that ends where it starts, on the same track. */
+  transition?: { kind: string; duration: number };
+  /** Animations (lottie): play again from the start when the clip is longer than the animation. */
+  loop?: boolean;
 }
 
 export interface Track {
@@ -95,7 +99,7 @@ export interface Word {
 
 export interface Asset {
   id: string;
-  type: 'video' | 'image' | 'audio';
+  type: 'video' | 'image' | 'audio' | 'lottie';
   name: string;
   path: string;
   proxy?: string;
@@ -184,8 +188,22 @@ export interface Config {
   ttsModel: string;
   language: string;
   autoUpdate: boolean | null;
+  transcribeEngine: '' | 'local' | 'elevenlabs';
+  whisperModel: 'turbo' | 'small';
   /** The person's own requests for the Ask Claude panel. */
   prompts?: string[];
+}
+
+export interface WhisperStatus {
+  model: string;
+  modelReady: boolean;
+  modelSize: number;
+  program: boolean;
+  canInstallProgram: boolean;
+  programSize: number;
+  howToInstall: string;
+  progress: { stage: 'download' | 'transcribe'; label: string; done: number; total: number } | null;
+  error: string;
 }
 
 export interface UpdateStatus {

@@ -51,6 +51,9 @@ export function publicConfig() {
     defaultVoiceName: c.defaultVoiceName || '',
     ttsModel: c.ttsModel || 'eleven_multilingual_v2',
     language: c.language || '',
+    // Transcription: 'local' (whisper.cpp on this computer, free) or 'elevenlabs'; '' = ElevenLabs when there is a key.
+    transcribeEngine: c.transcribeEngine === 'local' || c.transcribeEngine === 'elevenlabs' ? c.transcribeEngine : '',
+    whisperModel: c.whisperModel === 'small' ? 'small' : 'turbo',
     // null until the user answers the one-time question; nothing is checked automatically before a yes.
     autoUpdate: typeof c.autoUpdate === 'boolean' ? c.autoUpdate : null,
     prompts: Array.isArray(c.prompts) ? c.prompts.filter((p) => typeof p === 'string') : [],

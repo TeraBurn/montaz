@@ -104,7 +104,7 @@ export function ElevenLabsStatus({ hasKey }: { hasKey: boolean }) {
         <i className={acc?.ok ? 'live' : hasKey && acc && !acc.ok ? 'bad' : 'off'} />
         <b>ElevenLabs</b>
         {!hasKey ? (
-          <span className="dim">{t('No key yet (voice, music, sounds, transcription).')}</span>
+          <span className="dim">{t('No key yet (voice, music, sounds).')}</span>
         ) : !acc ? (
           <span className="dim">{t('Checking…')}</span>
         ) : acc.ok ? (

@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 import { cacheDir } from './config.mjs';
 import { assetPath, loadProject, mediaFile, projectDir, saveProject } from './project.mjs';
 import { uid } from '../shared/model.js';
+import { LOTTIE_EXT, lottieInfo, readLottie } from './lottie.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -52,6 +53,7 @@ const WEB_AUDIO_EXT = new Set(['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.oga', '
 
 export function typeOfFile(file) {
   const ext = path.extname(file).toLowerCase();
+  if (LOTTIE_EXT.has(ext)) return 'lottie';
   if (IMAGE_EXT.has(ext)) return 'image';
   if (AUDIO_EXT.has(ext)) return 'audio';
   return 'video';
@@ -63,6 +65,11 @@ export async function probe(file) {
   const type = typeOfFile(file);
   const info = { type, duration: 0, width: 0, height: 0, fps: 0, hasAudio: false, hasVideo: false, videoCodec: '', audioCodec: '' };
   if (path.extname(file).toLowerCase() === '.svg') return info;
+  if (type === 'lottie') {
+    const { anim } = await readLottie(file);
+    const l = lottieInfo(anim, path.basename(file));
+    return { ...info, duration: l.duration, width: l.width, height: l.height, fps: l.fps, hasVideo: true };
+  }
   const { stderr } = await run(['-hide_banner', '-i', file]);
   const dur = stderr.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
   if (dur) info.duration = +dur[1] * 3600 + +dur[2] * 60 + +dur[3];
@@ -151,6 +158,15 @@ export async function importMedia(projectId, paths, { copy = false } = {}) {
     };
     if (info.type === 'image') asset.content = await contentBox(file, info.width, info.height).catch(() => null);
     const ext = path.extname(file).toLowerCase();
+    if (info.type === 'lottie') {
+      // A .lottie file, or a .json with its pictures beside it: Montaz keeps one .json with everything inside.
+      const { anim, changed } = await readLottie(file);
+      if (changed) {
+        const out = mediaFile(projectId, path.basename(file, ext) + '.anim.json');
+        fs.writeFileSync(out, JSON.stringify(anim));
+        asset.proxy = path.relative(projectDir(projectId), out).split(path.sep).join('/');
+      }
+    }
     const needsProxy = (info.type === 'video' && !WEB_VIDEO_CODECS.has(info.videoCodec)) || (info.type === 'audio' && !WEB_AUDIO_EXT.has(ext));
     if (needsProxy) {
       const out = mediaFile(projectId, path.basename(file, ext) + (info.type === 'video' ? '.proxy.mp4' : '.proxy.m4a'));
@@ -196,6 +212,7 @@ const keyOf = (file, extra = '') => {
 
 export async function thumbnail(file, type, t = 0) {
   if (type === 'image') return file;
+  if (type === 'lottie') return null;
   const out = path.join(cacheDir('thumbs'), keyOf(file, 't' + t) + '.jpg');
   if (fs.existsSync(out)) return out;
   if (type === 'audio') return null;

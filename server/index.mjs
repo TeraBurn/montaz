@@ -13,6 +13,7 @@ import * as eleven from '../core/elevenlabs.mjs';
 import * as jobs from '../core/render-client.mjs';
 import * as bundle from '../core/bundle.mjs';
 import * as clean from '../core/audioclean.mjs';
+import * as whisper from '../core/whisper.mjs';
 import { connectedClients } from '../core/presence.mjs';
 import { addClip } from '../shared/model.js';
 import * as subs from '../shared/subtitles.js';
@@ -149,6 +150,8 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
       const patch = {};
       for (const k of ['elevenLabsKey', 'defaultVoiceId', 'defaultVoiceName', 'ttsModel', 'language']) if (k in b) patch[k] = b[k];
       if ('autoUpdate' in b) patch.autoUpdate = b.autoUpdate === true;
+      if ('transcribeEngine' in b) patch.transcribeEngine = b.transcribeEngine === 'local' || b.transcribeEngine === 'elevenlabs' ? b.transcribeEngine : '';
+      if ('whisperModel' in b) patch.whisperModel = b.whisperModel === 'small' ? 'small' : 'turbo';
       // The person's own requests for the Ask Claude panel: plain texts, a few of them.
       if (Array.isArray(b.prompts)) patch.prompts = b.prompts.filter((p) => typeof p === 'string' && p.trim()).slice(0, 30).map((p) => p.trim().slice(0, 2000));
       // Where projects are kept. Takes full effect (live updates from Claude) after Montaz restarts.
@@ -163,6 +166,12 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
     }
     // Who is connected: the AI apps (one entry per running MCP server) and ElevenLabs.
     if (is('GET', 'status')) return sendJson(res, 200, { claude: connectedClients(), elevenLabs: { hasKey: publicConfig().hasElevenLabsKey } });
+    // Free transcription on this computer: is it installed, and how far a download has got.
+    if (is('GET', 'whisper')) return sendJson(res, 200, whisper.whisperStatus());
+    if (is('POST', 'whisper', 'install')) {
+      whisper.installInBackground().catch(() => {});
+      return sendJson(res, 200, whisper.whisperStatus());
+    }
     if (is('GET', 'elevenlabs', 'account')) {
       if (!account || Date.now() - account.at > 600000 || url.searchParams.get('fresh')) account = { at: Date.now(), info: await eleven.accountInfo() };
       return sendJson(res, 200, account.info);
@@ -227,7 +236,7 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
       if (on('POST', 'restore')) return sendJson(res, 200, { project: store.restoreVersion(id, (await readJson(req)).versionId) });
       if (on('POST', 'transcribe')) {
         const b = await readJson(req);
-        await eleven.transcribeAsset(id, b.assetId, { languageCode: b.languageCode });
+        await whisper.transcribe(id, b.assetId, { languageCode: b.languageCode, engine: b.engine });
         return sendJson(res, 200, { project: store.loadProject(id) });
       }
       if (on('POST', 'tts')) {

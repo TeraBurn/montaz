@@ -7,10 +7,11 @@ import { Timeline, deleteSelection, splitAtPlayhead } from './Timeline';
 import { UpdatePill } from './Updates';
 import type { Asset, Clip, NoiseReport, Project } from './types';
 import { Color, Field, Icon, Num, Slider, fmt, useT } from './ui';
-import { CAPTION_PRESETS, CAPTION_PRESET_NOTES, FONTS, FORMATS, TEXT_PRESETS, addClip, captionLines, duplicateClips, findClip, formatOf, groupIds, pictureRect, projectDuration, rewriteWords, setFormat, updateClip } from '../shared/model.js';
+import { CAPTION_PRESETS, CAPTION_PRESET_NOTES, FONTS, FORMATS, TEXT_PRESETS, TRANSITIONS, TRANSITION_TYPES, addClip, captionLines, duplicateClips, findClip, formatOf, groupIds, pictureRect, projectDuration, rewriteWords, setFormat, trackTransitions, updateClip } from '../shared/model.js';
 import { CLEAN_PRESETS } from '../shared/clean.js';
 import { ClaudeButton } from './Status';
 import { AskPanel } from './Ask';
+import { progressText, readyToTranscribe, useWhisperProgress } from './Transcription';
 
 // ---------- preview ----------
 
@@ -45,7 +46,7 @@ function SizeHandle({ k, id, time }: { k: number; id: string; time: number }) {
   const [box, setBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const found = findClip(project, id);
   const type = found?.clip.type;
-  const sizable = !!found && (type === 'text' || type === 'ring' || ((type === 'image' || type === 'video') && !fillsFrame(found.clip)));
+  const sizable = !!found && (type === 'text' || type === 'ring' || type === 'lottie' || ((type === 'image' || type === 'video') && !fillsFrame(found.clip)));
   useLayoutEffect(() => {
     const stage = document.getElementById('stage');
     const els = stage ? Array.from(stage.querySelectorAll<HTMLElement>(`[data-clip-id="${CSS.escape(id)}"]`)) : [];
@@ -232,11 +233,13 @@ function MediaPanel({ project }: { project: Project }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState('');
   const assets = Object.values(project.assets);
+  const working = useWhisperProgress(!!busy);
   const add = (a: Asset) => edit((p) => {
     const c = addClip(p, { assetId: a.id, start: 'end' });
     setTimeout(() => setState({ selection: [c.id] }));
   });
   const transcribe = async (a: Asset) => {
+    if (!(await readyToTranscribe(t).catch(() => true))) return;
     setBusy(a.id);
     try {
       const { project: p } = await api.transcribe(project.id, a.id);
@@ -259,20 +262,20 @@ function MediaPanel({ project }: { project: Project }) {
       <button className="primary block" onClick={() => (native.includes('pickFiles') ? importFiles(project, null) : input.current?.click())}>
         <Icon name="plus" /> {t('Import media')}
       </button>
-      <input ref={input} type="file" multiple hidden accept="video/*,audio/*,image/*" onChange={(e) => e.target.files && importFiles(project, Array.from(e.target.files))} />
-      {!assets.length && <p className="hint">{t('Drop videos, images or audio here, or use Import.')}</p>}
+      <input ref={input} type="file" multiple hidden accept="video/*,audio/*,image/*,.json,.lottie" onChange={(e) => e.target.files && importFiles(project, Array.from(e.target.files))} />
+      {!assets.length && <p className="hint">{t('Drop videos, images, audio or Lottie animations here, or use Import.')}</p>}
       <div className="assets">
         {assets.map((a) => (
           <div key={a.id} className={'asset' + (a.missing ? ' missing' : '')} draggable onDragStart={(e) => e.dataTransfer.setData('text/montaz-asset', a.id)} onDoubleClick={() => add(a)} title={a.path}>
             <div className="thumb">
-              {a.type === 'audio' ? <Icon name="sound" size={22} /> : <img src={thumbUrl(project.id, a.id)} loading="lazy" draggable={false} />}
+              {a.type === 'audio' ? <Icon name="sound" size={22} /> : a.type === 'lottie' ? <Icon name="anim" size={22} /> : <img src={thumbUrl(project.id, a.id)} loading="lazy" draggable={false} />}
               {a.duration > 0 && <em>{fmt(a.duration)}</em>}
             </div>
             <div className="meta">
               <b>{a.name}</b>
               <span>
                 <button className="link" onClick={() => add(a)}>{t('Add to timeline')}</button>
-                {(a.type === 'audio' || a.hasAudio) && (a.transcript ? <i className="ok">✓ {a.transcript.words.length} {t('words')}</i> : <button className="link" disabled={busy === a.id} onClick={() => transcribe(a)}>{busy === a.id ? '…' : t('Transcribe')}</button>)}
+                {(a.type === 'audio' || a.hasAudio) && (a.transcript ? <i className="ok">✓ {a.transcript.words.length} {t('words')}</i> : <button className="link" disabled={busy === a.id} onClick={() => transcribe(a)}>{busy === a.id ? progressText(working, t) || '…' : t('Transcribe')}</button>)}
               </span>
             </div>
           </div>
@@ -339,7 +342,9 @@ function CaptionsPanel({ project }: { project: Project }) {
   const set = (patch: Record<string, any>, key = 'cap') => edit((p) => Object.assign(p.captions, patch), { key });
   const lines = captionLines(project) as { start: number; text: string; words: { text: string; assetId: string; index: number }[] }[];
   const pending = Object.values(project.assets).filter((a) => !a.transcript && (a.type === 'audio' || a.hasAudio) && project.tracks.some((tr) => tr.id !== 'A2' && tr.clips.some((c) => c.assetId === a.id)));
+  const working = useWhisperProgress(busy);
   const transcribeAll = async () => {
+    if (!(await readyToTranscribe(t).catch(() => true))) return;
     setBusy(true);
     try {
       let p = project;
@@ -394,7 +399,7 @@ function CaptionsPanel({ project }: { project: Project }) {
       <label className="check"><input type="checkbox" checked={!!cap.uppercase} onChange={(e) => set({ uppercase: e.target.checked })} /> {t('Capitals')}</label>
       <label className="check"><input type="checkbox" checked={!!cap.shadow} onChange={(e) => set({ shadow: e.target.checked })} /> {t('Shadow')}</label>
       <Field label={t('Box')}><Color value={cap.background || ''} allowNone onChange={(v) => set({ background: v })} /></Field>
-      {pending.length > 0 && <button className="block" disabled={busy} onClick={transcribeAll}><Icon name="mic" /> {busy ? '…' : t('Transcribe everything on the timeline')}</button>}
+      {pending.length > 0 && <button className="block" disabled={busy} onClick={transcribeAll}><Icon name="mic" /> {busy ? progressText(working, t) || '…' : t('Transcribe everything on the timeline')}</button>}
       <h4>{t('Subtitle files')}</h4>
       <div className="chips">
         <button onClick={() => exportSubtitles('srt')} title={t('For YouTube, Vimeo, Facebook and video players')}>SRT</button>
@@ -581,6 +586,43 @@ function BlockInspector({ project, ids }: { project: Project; ids: string[] }) {
   );
 }
 
+const TRANSITION_LABELS: Record<string, string> = {
+  crossfade: 'Crossfade',
+  dip: 'Through black',
+  'dip-white': 'Through white',
+  'slide-left': 'Push left',
+  'slide-right': 'Push right',
+  'slide-up': 'Push up',
+  'slide-down': 'Push down',
+  'wipe-left': 'Wipe left',
+  'wipe-right': 'Wipe right',
+  'wipe-up': 'Wipe up',
+  'wipe-down': 'Wipe down',
+  zoom: 'Zoom',
+};
+
+/** The transition into a clip from the one before it on its track. */
+function TransitionPicker({ project, clip }: { project: Project; clip: Clip }) {
+  const t = useT();
+  const track = findClip(project, clip.id)?.track;
+  const joined = !!track && trackTransitions(track).into.has(clip.id);
+  const before = !!track && track.clips.some((o: Clip) => o !== clip && Math.abs(o.start + o.duration - clip.start) < 0.05 && o.start < clip.start);
+  const set = (transition: any) => edit((p) => void updateClip(p, clip.id, { transition }), { key: clip.id + 'transition' });
+  return (
+    <>
+      <h4>{t('Transition')}</h4>
+      <Field label={t('From the clip before')}>
+        <select value={clip.transition?.kind || 'none'} onChange={(e) => set(e.target.value === 'none' ? null : { kind: e.target.value, duration: clip.transition?.duration ?? 0.5 })}>
+          <option value="none">{t('None (cut)')}</option>
+          {Object.keys(TRANSITIONS).map((k) => <option key={k} value={k}>{t(TRANSITION_LABELS[k] || k)}</option>)}
+        </select>
+      </Field>
+      {clip.transition && <Field label={t('Length')}><Num value={clip.transition.duration} min={0.1} max={3} step={0.1} onChange={(v) => set({ kind: clip.transition!.kind, duration: v })} /></Field>}
+      {clip.transition && !joined && <p className="hint">{before ? t('The clip before it cannot take part in a transition (text or a ring).') : t('No clip ends where this one starts on the same track, so there is nothing to mix with: move this clip right after another.')}</p>}
+    </>
+  );
+}
+
 function Inspector({ project }: { project: Project }) {
   const t = useT();
   const selection = useStore((s) => s.selection);
@@ -670,6 +712,12 @@ function Inspector({ project }: { project: Project }) {
         <label className="check"><input type="checkbox" checked={!!c.flip} onChange={(e) => set({ flip: e.target.checked })} /> {t('Mirror')}</label>
         <label className="check"><input type="checkbox" checked={!!c.shadow} onChange={(e) => set({ shadow: e.target.checked })} /> {t('Shadow')}</label>
       </>}
+      {c.type === 'lottie' && <>
+        <h4>{t('Lottie animation')}</h4>
+        <Field label={t('Speed')}><Num value={c.speed || 1} min={0.25} max={4} step={0.25} onChange={(v) => set({ speed: v })} /></Field>
+        <label className="check"><input type="checkbox" checked={!!c.loop} onChange={(e) => set({ loop: e.target.checked })} /> {t('Loop')}</label>
+        <Field label={t('Fit')}><select value={c.fit || 'contain'} onChange={(e) => set({ fit: e.target.value })}><option value="contain">{t('Whole picture')}</option><option value="cover">{t('Fill (crop)')}</option></select></Field>
+      </>}
       {(c.type === 'video' || c.type === 'image') && <>
         <Field label={t('Fit')}><select value={c.fit || 'cover'} onChange={(e) => set({ fit: e.target.value })}><option value="cover">{t('Fill (crop)')}</option><option value="contain">{t('Whole picture')}</option></select></Field>
         <Field label={t('Corners')}><Num value={c.radius || 0} min={0} step={4} onChange={(v) => set({ radius: v })} /></Field>
@@ -678,6 +726,7 @@ function Inspector({ project }: { project: Project }) {
           {Object.keys(motions).map((k) => <button key={k} className={(k === 'None') === !c.motion && k === 'None' ? 'on' : ''} onClick={() => edit((p) => void updateClip(p, c.id, { motion: motions[k] }))}>{t(k)}</button>)}
         </div>
       </>}
+      {TRANSITION_TYPES.includes(c.type) && <TransitionPicker project={project} clip={c} />}
       {c.type === 'text' && <>
         <h4>{t('Style')}</h4>
         <Field label={t('Font')}><select value={s.fontFamily} onChange={(e) => style({ fontFamily: e.target.value })}>{FONTS.map((f: string) => <option key={f} value={f}>{f.replace(' Variable', '')}</option>)}</select></Field>

@@ -25,6 +25,7 @@ You describe the video. Claude imports your footage, looks at it, writes and rec
 - **You edit by hand** in a normal timeline: split, trim, move, duplicate, keyboard shortcuts, undo. Every change, yours or Claude's, is a version you can go back to.
 - **Captions and subtitles**: word-by-word captions in 10 styles (highlight, box, pop, reveal, karaoke, classic subtitles…), corrected by double-clicking a line; **SRT / WebVTT / text** export, and SRT import as editable subtitles.
 - **ElevenLabs** with your own key: voiceover with word timings, transcription, sound effects, music.
+- **Free transcription on your computer** (whisper.cpp): captions without any key, and the sound never leaves the computer.
 - **Your files, on your computer**: projects are plain folders; **File → Save a copy as…** packs one into a single `.montaz` file you can back up, email or open on another computer. No account, no telemetry, no cloud ([privacy](PRIVACY.md)).
 
 <p align="center"><img src="docs/img/editor.jpg" width="820" alt="The Montaz editor with the same film open: media, preview, the settings of the selected graphic, and the timeline with titles, graphics, video and narration"><br><sub>The same film in the editor: every title, label and shot is an ordinary clip you can move, trim or rewrite.</sub></p>
@@ -104,19 +105,19 @@ How Claude edits (recipes, style rules) lives in [`.claude/skills/montaz-editor/
 1. At [elevenlabs.io](https://elevenlabs.io) → Developers → API Keys, create a key.
 2. In Montaz open **Settings** and paste it.
 
-The key stays in `~/.montaz/config.json` on your computer and is never shown to Claude or written into a project. You can also set `ELEVENLABS_API_KEY`. Montaz works without ElevenLabs too: import your own audio, import SRT subtitles, or let Claude use its own ElevenLabs connector.
+The key stays in `~/.montaz/config.json` on your computer and is never shown to Claude or written into a project. You can also set `ELEVENLABS_API_KEY`. Montaz works without ElevenLabs too: transcribe on your computer for free, import your own audio, import SRT subtitles, or let Claude use its own ElevenLabs connector.
 
 ## What it can do
 
 | | |
 |---|---|
-| Timeline | Video, audio, text and graphics tracks; drag, trim, split, ripple delete, duplicate, snapping, waveforms, zoom |
+| Timeline | Video, audio, text and graphics tracks; drag, trim, split, ripple delete, duplicate, snapping, waveforms, zoom; transitions (crossfade, through black or white, push, wipe, zoom) |
 | Formats | 9:16, 16:9, 1:1, 4:5; switching re-frames automatically |
 | Text | Titles, labels, lower thirds, entrance animations, fonts with full Greek support |
-| Captions | From word-level transcripts; follow every cut; 10 styles; edit a line by double-clicking it |
+| Captions | From word-level transcripts (free on your computer with whisper.cpp, or ElevenLabs); follow every cut; 10 styles; edit a line by double-clicking it |
 | Subtitle files | Export SRT, WebVTT, plain text; import SRT/VTT as editable clips; optional `.srt` next to every export |
 | Clean-up | Remove silences, cut mistakes from the transcript; find and remove background noise (hum, hiss, fans, wind, clicks) in one click, or keep only the voice with ElevenLabs |
-| Motion graphics | HTML/CSS written by Claude (or you), scrubbed in sync with the timeline, sandboxed |
+| Motion graphics | HTML/CSS written by Claude (or you), and Lottie animations (.json, .lottie); scrubbed in sync with the timeline, sandboxed |
 | Whole videos | A story in scenes from a narration, subtitles and pictures; looks you can save (your brand, colours, closing card); a map, cards, gauges, ready drawings |
 | Languages | The same video again in another language, with the same voice |
 | Checks | Layout (texts out of frame, overlaps), voice (cuts, question-like endings, clicks, loudness), stills per sentence |
@@ -143,7 +144,7 @@ What is planned and where help is most welcome: [Roadmap](docs/ROADMAP.md).
 
 The project model and every timeline operation are pure functions in `shared/`, used by the UI, the local server and the MCP server alike. Layout, commands and the things that are easy to get wrong: [CLAUDE.md](CLAUDE.md). Tests: `npm test`, `node test/accuracy.mjs`, `node test/mcp.mjs`, `node test/files.mjs`, `node test/elevenlabs.mjs`. Installers: `npm run dist:win` / `npm run dist:mac`, or Actions → CI → Run workflow.
 
-The exporter renders the same React stage as the preview in an offscreen window and verifies every captured frame, so what you see is what you get. FFmpeg is a separate program under its own licence ([third-party notices](THIRD-PARTY-NOTICES.md)). The Mediterranean map is drawn from [Natural Earth](https://www.naturalearthdata.com/) data (public domain).
+The exporter renders the same React stage as the preview in an offscreen window and verifies every captured frame, so what you see is what you get. FFmpeg is a separate program under its own licence ([third-party notices](THIRD-PARTY-NOTICES.md)). Lottie animations are drawn by [lottie-web](https://github.com/airbnb/lottie-web) (MIT); free transcription runs [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT) with OpenAI's Whisper model (MIT), downloaded the first time you use it. The Mediterranean map is drawn from [Natural Earth](https://www.naturalearthdata.com/) data (public domain).
 
 ---
 

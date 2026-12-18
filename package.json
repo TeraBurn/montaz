@@ -118,6 +118,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.6.1",
     "electron-builder": "^26.18.0",
+    "lottie-web": "^5.13.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "topojson-client": "^3.1.0",

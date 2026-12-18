@@ -69,7 +69,7 @@ For a video made with make_story. You translate; ElevenLabs reads every sentence
 3. Run it without dryRun. It reports the new length against the original and any Notes (a word it could not find). Then `check_voice`, `check_layout`, `render_frames` as for any story.
 
 ### Clean up a talking recording
-1. `transcribe`, then `get_transcript`.
+1. `transcribe`, then `get_transcript`. `engine: "local"` is free and private (whisper.cpp) but its word times are rougher: check cuts by ear. The first local run downloads about 580 MB: tell the person and wait for their yes. ElevenLabs is the most accurate and uses credits.
 2. Plain pauses: `remove_silences` (defaults are gentle; `minSilence` 0.6, `keep` 0.15).
 3. Mistakes and false starts: read the transcript, find repeated openings and abandoned sentences, and `cut_ranges` them (keep the last, complete take; cut from the start of the first word to the start of the kept one).
 4. `get_transcript` again to verify the result reads well. Fix wrong words with `fix_transcript`.
@@ -77,6 +77,10 @@ For a video made with make_story. You translate; ElevenLabs reads every sentence
 
 ### Repurpose landscape → vertical
 `duplicate_project` first, then `update_project` `{format:"9:16"}`. Video clips with `fit:"cover"` re-crop by themselves: check with `render_frames` and shift `x` where the subject is off-centre. Raise captions' size and move text into the safe middle (keep clear of the top 10% and bottom 18%).
+
+### Transitions and animations
+- `transition` on a clip mixes it in from the clip that ends where it starts on the same track: `crossfade` (calm, the default choice), `dip` / `dip-white` (a change of place or time), `slide-left|right|up|down` (a push, for lists and steps), `wipe-*`, `zoom`. `{kind, duration}` for a length other than 0.5 s. Videos, pictures, graphics and Lottie animations take one; text and rings do not. Use them sparingly: one kind per video, most cuts stay plain cuts.
+- A Lottie file (.json, .lottie) is imported with `import_media` and placed with `add_clips` like a picture: shown whole, for its own length; `speed`, `loop`, `x`, `y`, `scale`. Look at it with `render_frames` (`look_at_media` cannot).
 
 ### Motion graphics
 A clip of type `graphic` with `html`. The frame is the canvas, transparent. Rules:

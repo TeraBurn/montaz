@@ -62,6 +62,7 @@ Greek version: [Οδηγός χρήσης](el/ODIGOS.md)
 - **Undo / redo**: **Ctrl+Z / Ctrl+Shift+Z**, or go back further in History.
 - **Speed, volume, fades**: in the inspector.
 - **Ken Burns motion** on pictures: inspector → Motion (zoom in/out, pan).
+- **Transitions**: select the second of two clips that touch on the same track; inspector → *Transition*: crossfade, through black or white, push, wipe or zoom, and its length. The first clip keeps showing under it for that time; nothing moves on the timeline.
 - **Format**: with nothing selected, change the format (9:16, 16:9, 1:1, 4:5); text sizes adapt.
 
 ## Keyboard shortcuts
@@ -91,9 +92,11 @@ Press **?** in the editor to see them. On a Mac use Cmd instead of Ctrl.
 
 **Motion graphics** are small HTML/CSS pages shown over the video and scrubbed with the timeline. Claude writes them for you ("an animated label with the fish's Latin name"), or edit the HTML in the inspector. For safety they run in a sandbox: they can load fonts and pictures but cannot send anything anywhere.
 
+**Lottie animations** (`.json` or `.lottie`, from LottieFiles or After Effects with Bodymovin) are imported like any file and play with the timeline. Inspector: speed, *Loop*, *Fit*, position and size. They run in the same sandbox as motion graphics, and code inside a Lottie file (expressions) is not run.
+
 ## Captions
 
-Captions come from the **transcript** of the clips on the timeline. A voiceover made in Montaz already has one; for your own recordings press *Transcribe* (ElevenLabs) in the Media or Captions panel. Captions follow every cut automatically.
+Captions come from the **transcript** of the clips on the timeline. A voiceover made in Montaz already has one; for your own recordings press *Transcribe* in the Media or Captions panel. It runs free on your computer (Settings → Transcription; the first time it asks, then downloads about 580 MB, once) or with ElevenLabs, the most accurate, which uses credits. Captions follow every cut automatically.
 
 In the **Captions** panel:
 - **Show captions** on/off.

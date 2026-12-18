@@ -73,7 +73,7 @@ if (renderArg) {
         title: 'Import media',
         properties: ['openFile', 'multiSelections'],
         filters: [
-          { name: 'Media', extensions: ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi', 'mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'avif'] },
+          { name: 'Media', extensions: ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi', 'mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'json', 'lottie'] },
           { name: 'All files', extensions: ['*'] },
         ],
       });

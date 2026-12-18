@@ -1,9 +1,10 @@
 // The Stage draws the project at one moment in time. The editor preview and the exporter both use it,
 // so an exported video looks exactly like what was previewed.
-import { useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { mediaUrl } from './api';
+import lottieSource from 'lottie-web/build/player/lottie_light.min.js?raw';
 import type { Asset, Clip, Project } from './types';
-import { captionLines, findClip, pictureRect, swimAt, transformAt, unit, upper } from '../shared/model.js';
+import { captionLines, findClip, pictureRect, swimAt, trackTransitions, transformAt, transitionLook, unit, upper } from '../shared/model.js';
 
 interface Props {
   project: Project;
@@ -31,7 +32,7 @@ function fadeOf(clip: Clip, local: number) {
 
 // ---------- video and audio elements ----------
 
-function useMediaSync(ref: React.RefObject<HTMLMediaElement | null>, clip: Clip, asset: Asset, time: number, playing: boolean, active: boolean, render: boolean, trackMuted: boolean) {
+function useMediaSync(ref: React.RefObject<HTMLMediaElement | null>, clip: Clip, asset: Asset, time: number, playing: boolean, active: boolean, render: boolean, trackMuted: boolean, silent = false) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -46,7 +47,7 @@ function useMediaSync(ref: React.RefObject<HTMLMediaElement | null>, clip: Clip,
       if (Math.abs(el.currentTime - inPoint) > 0.05 && !el.seeking) el.currentTime = Math.min(inPoint, max);
       return;
     }
-    const vol = clip.muted || trackMuted ? 0 : (clip.volume ?? 1) * fadeOf(clip, local);
+    const vol = clip.muted || trackMuted || silent ? 0 : (clip.volume ?? 1) * fadeOf(clip, local);
     el.muted = render || vol <= 0;
     el.volume = clamp(vol, 0, 1);
     if (render) {
@@ -68,9 +69,9 @@ function useMediaSync(ref: React.RefObject<HTMLMediaElement | null>, clip: Clip,
   });
 }
 
-function VideoEl(props: { project: Project; clip: Clip; asset: Asset; time: number; playing: boolean; active: boolean; render: boolean; trackMuted: boolean; style: CSSProperties }) {
+function VideoEl(props: { project: Project; clip: Clip; asset: Asset; time: number; playing: boolean; active: boolean; render: boolean; trackMuted: boolean; silent?: boolean; style: CSSProperties }) {
   const ref = useRef<HTMLVideoElement>(null);
-  useMediaSync(ref, props.clip, props.asset, props.time, props.playing, props.active, props.render, props.trackMuted);
+  useMediaSync(ref, props.clip, props.asset, props.time, props.playing, props.active, props.render, props.trackMuted, props.silent);
   const src = mediaUrl(props.project.id, props.asset.id);
   if (!props.render) return <video ref={ref} src={src} preload="auto" playsInline style={props.style} />;
   // When exporting, the video element only decodes. Each frame is copied onto the canvas next to it (see
@@ -158,9 +159,10 @@ function graphicDoc(id: string, html: string) {
   return `<!doctype html><html><head><meta charset="utf-8">${GRAPHIC_CSP}${base}</head><body>${html}${runtime(id)}</body></html>`;
 }
 
-function GraphicEl({ clip, local, width, height }: { clip: Clip; local: number; width: number; height: number }) {
+function GraphicEl({ clip, local, width, height, html }: { clip: Clip; local: number; width: number; height: number; html?: string }) {
   const ref = useRef<HTMLIFrameElement>(null);
-  const doc = useMemo(() => graphicDoc(clip.id, clip.html || ''), [clip.id, clip.html]);
+  const source = html ?? clip.html ?? '';
+  const doc = useMemo(() => graphicDoc(clip.id, source), [clip.id, source]);
   useLayoutEffect(() => {
     graphics.set(clip.id, { win: null, ready: false, sent: 0, acked: 0, last: null });
     return () => void graphics.delete(clip.id);
@@ -174,6 +176,48 @@ function GraphicEl({ clip, local, width, height }: { clip: Clip; local: number; 
   });
   // colorScheme matches the frame's own (light) document; with a mismatch Chromium gives the frame an opaque background.
   return <iframe ref={ref} srcDoc={doc} sandbox="allow-scripts" referrerPolicy="no-referrer" data-graphic={clip.id} style={{ width, height, border: 0, display: 'block', pointerEvents: 'none', background: 'transparent', colorScheme: 'light' }} />;
+}
+
+// ---------- Lottie animations (drawn by lottie-web in the same sandboxed frame, scrubbed by time) ----------
+
+const lottieFiles = new Map<string, Promise<string>>();
+
+function lottieText(url: string) {
+  let p = lottieFiles.get(url);
+  if (!p) {
+    p = fetch(url).then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))));
+    p.catch(() => lottieFiles.delete(url));
+    lottieFiles.set(url, p);
+  }
+  return p;
+}
+
+/**
+ * The frame's page for an animation. lottie-web's light build has no expressions (no code from the file runs), and
+ * the animation is written in as data: a "<" in it is escaped so it cannot end the script.
+ */
+function lottieDoc(json: string, clip: Clip) {
+  const fit = clip.fit === 'cover' ? 'xMidYMid slice' : 'xMidYMid meet';
+  const data = json.replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  return `<div id="a" style="position:absolute;inset:0"></div><script>${lottieSource.replace(/<\/script/gi, '<\\/script')}</` + `script><script>(function(){
+var data=${data};
+var anim=lottie.loadAnimation({container:document.getElementById('a'),renderer:'svg',loop:false,autoplay:false,animationData:data,rendererSettings:{preserveAspectRatio:'${fit}'}});
+var total=anim.totalFrames||((data.op-data.ip)||1),fr=Number(data.fr)||30,speed=${Number(clip.speed) > 0 ? Number(clip.speed) : 1},loop=${clip.loop ? 'true' : 'false'};
+window.onFrame=function(t){var f=Math.max(0,t*speed*fr);f=loop?f%total:Math.min(f,total-1);anim.goToAndStop(f,true);};
+})();</` + 'script>';
+}
+
+function LottieEl({ project, clip, asset, local, width, height }: { project: Project; clip: Clip; asset: Asset; local: number; width: number; height: number }) {
+  const url = mediaUrl(project.id, asset.id);
+  const [json, setJson] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    lottieText(url).then((t) => live && setJson(t), () => live && setJson(''));
+    return () => void (live = false);
+  }, [url]);
+  const html = useMemo(() => (json ? lottieDoc(json, clip) : null), [json, clip.fit, clip.speed, clip.loop]);
+  // Until the file is read nothing is drawn; the export waits for the frame (data-graphic-active) meanwhile.
+  return html ? <GraphicEl clip={clip} local={local} width={width} height={height} html={html} /> : null;
 }
 
 // ---------- text ----------
@@ -314,11 +358,38 @@ export function Stage({ project, time, playing, render = false, selection }: Pro
   for (let ti = visual.length - 1; ti >= 0; ti--) {
     const track = visual[ti];
     if (track.hidden) continue;
+    const tx = trackTransitions(track);
     for (const clip of track.clips) {
       const end = clip.start + clip.duration;
-      if (time < clip.start - pre || time > end + 0.3) continue;
-      const active = time >= clip.start - 0.0005 && time < end - 0.0005;
-      const local = clamp(time - clip.start, 0, clip.duration);
+      const leaving = tx.out.get(clip.id);
+      if (time < clip.start - pre || time > end + Math.max(0.3, leaving ? leaving.duration + 0.1 : 0)) continue;
+      // The clip before a transition stays on for its length, under the new clip.
+      const held = !!leaving && time >= end - 0.0005 && time < end + leaving.duration - 0.0005;
+      const active = held || (time >= clip.start - 0.0005 && time < end - 0.0005);
+      const local = held ? time - clip.start : clamp(time - clip.start, 0, clip.duration);
+      const coming = tx.into.get(clip.id);
+      const seeThrough = (c: Clip) => c.type === 'graphic' || c.type === 'lottie' || (c.type === 'image' && c.fit === 'contain');
+      let look: any = null;
+      let cover: { color: string; opacity: number } | null = null;
+      if (held) look = transitionLook(leaving!.kind, (time - end) / leaving!.duration, seeThrough(leaving!.to)).out;
+      else if (coming && time >= clip.start - 0.0005 && time < clip.start + coming.duration) {
+        const l: any = transitionLook(coming.kind, (time - clip.start) / coming.duration, seeThrough(clip));
+        look = l.in;
+        cover = l.cover;
+      }
+      // Pictures, videos and graphics sit in a box the transition moves, cuts and fades (always there, so the
+      // video or frame inside is never made again when a transition starts).
+      const box: CSSProperties = { position: 'absolute', inset: 0, pointerEvents: 'none' };
+      if (look) {
+        if (look.opacity != null) box.opacity = look.opacity;
+        const moves = [look.dx || look.dy ? `translate(${(look.dx || 0) * W}px, ${(look.dy || 0) * H}px)` : '', look.scale ? `scale(${look.scale})` : ''].filter(Boolean).join(' ');
+        if (moves) box.transform = moves;
+        if (look.clip) box.clipPath = `inset(${look.clip.map((v: number) => `${(v * 100).toFixed(3)}%`).join(' ')})`;
+      }
+      const addPicture = (node: React.ReactNode) => {
+        layers.push(<div key={'box' + clip.id} style={box}>{node}</div>);
+        if (cover) layers.push(<div key={'cover' + clip.id} style={{ position: 'absolute', inset: 0, background: cover.color, opacity: cover.opacity, pointerEvents: 'none' }} />);
+      };
       const tr = transformAt(clip, local);
       let opacity = (clip.opacity ?? 1) * fadeOf(clip, local);
       const selected = !render && selection?.includes(clip.id);
@@ -392,7 +463,7 @@ export function Stage({ project, time, playing, render = false, selection }: Pro
         const pt = pictureTransform(clip, local, W, H, u, project.fps || 30);
         const r = pictureRect(asset, 'contain', W, H);
         const k = pt.tr.scale || 1;
-        layers.push(
+        addPicture(
           <div key={clip.id} style={{ position: 'absolute', inset: 0, transform: pt.css, opacity, visibility: active ? 'visible' : 'hidden', pointerEvents: 'none' }}>
             <img
               src={mediaUrl(project.id, asset.id)}
@@ -427,25 +498,32 @@ export function Stage({ project, time, playing, render = false, selection }: Pro
         visibility: active ? 'visible' : 'hidden',
         outline: selected ? `${4 * u}px solid #2dd4bf` : undefined,
         outlineOffset: -4 * u,
+        pointerEvents: 'auto',
         borderRadius: clip.radius ? clip.radius * u : undefined,
         overflow: clip.radius ? 'hidden' : undefined,
       };
       const fill: CSSProperties = { width: '100%', height: '100%', objectFit: clip.fit || 'cover', display: 'block' };
 
       if (clip.type === 'video' && asset) {
-        layers.push(
+        addPicture(
           <div key={clip.id} data-clip-id={clip.id} style={wrap}>
-            <VideoEl project={project} clip={clip} asset={asset} time={time} playing={playing} active={active} render={render} trackMuted={!!track.muted} style={fill} />
+            <VideoEl project={project} clip={clip} asset={asset} time={time} playing={playing} active={active} render={render} trackMuted={!!track.muted} silent={held} style={fill} />
           </div>,
         );
       } else if (clip.type === 'image' && asset) {
-        layers.push(
+        addPicture(
           <div key={clip.id} data-clip-id={clip.id} data-clip-type="picture" data-name={clip.name} style={wrap}>
             <img src={mediaUrl(project.id, asset.id)} draggable={false} style={fill} />
           </div>,
         );
+      } else if (clip.type === 'lottie' && asset) {
+        addPicture(
+          <div key={clip.id} data-clip-id={clip.id} data-graphic-active={active ? clip.id : undefined} style={wrap}>
+            <LottieEl project={project} clip={clip} asset={asset} local={local} width={W} height={H} />
+          </div>,
+        );
       } else if (clip.type === 'graphic') {
-        layers.push(
+        addPicture(
           <div key={clip.id} data-clip-id={clip.id} data-graphic-active={active ? clip.id : undefined} style={wrap}>
             <GraphicEl clip={clip} local={local} width={W} height={H} />
           </div>,

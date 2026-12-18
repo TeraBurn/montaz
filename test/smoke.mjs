@@ -171,4 +171,52 @@ const rc = model.addClip(pr, { type: 'ring', start: 0, points: [[0, 0], ['x', 1]
 model.updateClip(pr, rc.id, { points: 'nonsense' });
 ok(!('points' in rc), 'glow points are checked: bad pairs dropped, nonsense removed');
 
+
+console.log('8. transitions and Lottie animations');
+// The colour of one pixel of a rendered frame (JPEG), as [r, g, b].
+const pixel = async (jpeg, x, y) => {
+  const f = path.join(tmp, `px-${Math.random().toString(36).slice(2)}.jpg`);
+  fs.writeFileSync(f, jpeg);
+  const { stdout } = await run(['-v', 'error', '-i', f, '-vf', `crop=2:2:${x}:${y},scale=1:1`, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'], { binary: true });
+  return [...stdout.subarray(0, 3)];
+};
+const red = path.join(tmp, 'red.png');
+const blue = path.join(tmp, 'blue.png');
+await run(['-y', '-f', 'lavfi', '-i', 'color=c=0xff0000:s=640x360', '-frames:v', '1', red]);
+await run(['-y', '-f', 'lavfi', '-i', 'color=c=0x0000ff:s=640x360', '-frames:v', '1', blue]);
+const anim = {
+  v: '5.7.4', fr: 30, ip: 0, op: 60, w: 400, h: 400, nm: 'box', ddd: 0, assets: [],
+  layers: [{ ddd: 0, ind: 1, ty: 4, nm: 'box', sr: 1, ao: 0, ip: 0, op: 60, st: 0, bm: 0,
+    ks: { o: { a: 0, k: 100 }, r: { a: 0, k: 0 }, p: { a: 1, k: [{ t: 0, s: [50, 200, 0], i: { x: 1, y: 1 }, o: { x: 0, y: 0 } }, { t: 59, s: [350, 200, 0] }] }, a: { a: 0, k: [0, 0, 0] }, s: { a: 0, k: [100, 100, 100] } },
+    shapes: [{ ty: 'gr', nm: 'g', it: [
+      { ty: 'rc', d: 1, nm: 'r', s: { a: 0, k: [80, 80] }, p: { a: 0, k: [0, 0] }, r: { a: 0, k: 0 } },
+      { ty: 'fl', nm: 'f', c: { a: 0, k: [0, 1, 0, 1] }, o: { a: 0, k: 100 }, r: 1 },
+      { ty: 'tr', p: { a: 0, k: [0, 0] }, a: { a: 0, k: [0, 0] }, s: { a: 0, k: [100, 100] }, r: { a: 0, k: 0 }, o: { a: 0, k: 100 }, sk: { a: 0, k: 0 }, sa: { a: 0, k: 0 } },
+    ] }] }],
+};
+const lottieFile = path.join(tmp, 'box.json');
+fs.writeFileSync(lottieFile, JSON.stringify(anim));
+let tp = store.createProject('Transitions', '16:9', 30);
+const [ra, ba, la] = await importMedia(tp.id, [red, blue, lottieFile]);
+ok(la.type === 'lottie' && la.duration === 2 && la.width === 400, 'a Lottie .json is imported as an animation');
+tp = store.loadProject(tp.id);
+model.addClip(tp, { assetId: ra.id, start: 0, duration: 2 }, 'V1');
+const into = model.addClip(tp, { assetId: ba.id, start: 2, duration: 2, transition: 'crossfade' }, 'V1');
+ok(into.transition.kind === 'crossfade' && into.transition.duration === 0.5, 'a crossfade, 0.5 s by default');
+let refused = '';
+try { model.addClip(tp, { type: 'text', text: 'x', start: 0, duration: 1, transition: 'dip' }); } catch (e) { refused = e.message; }
+ok(/cannot have a transition/.test(refused), 'text cannot have a transition');
+model.addClip(tp, { assetId: la.id, start: 4 }, 'V1');
+model.addClip(tp, { assetId: ra.id, start: 6, duration: 1, transition: { kind: 'wipe-right', duration: 1 } }, 'V1');
+store.saveProject(tp);
+ok(/transition=crossfade 0\.5s/.test(model.describeProject(tp)), 'Claude reads the transition in the project description');
+const tf = await jobs.renderFrames(tp.id, [1.9, 2.25, 2.6, 4, 5.95, 6.5], { maxSize: 640 });
+const [before, mid, after] = await Promise.all([pixel(tf[0], 320, 180), pixel(tf[1], 320, 180), pixel(tf[2], 320, 180)]);
+ok(before[0] > 200 && before[2] < 60 && after[2] > 200 && after[0] < 60, `before red, after blue (${before} → ${after})`);
+ok(mid[0] > 70 && mid[0] < 190 && mid[2] > 70 && mid[2] < 190, `halfway through the crossfade both show (${mid})`);
+const [boxStart, boxEnd, boxEndLeft] = await Promise.all([pixel(tf[3], 184, 180), pixel(tf[4], 452, 180), pixel(tf[4], 184, 180)]);
+ok(boxStart[1] > 180 && boxStart[0] < 80 && boxEnd[1] > 180 && boxEndLeft[1] < 60, `the animation plays: its box moves from left to right (${boxStart} / ${boxEnd} / ${boxEndLeft})`);
+const [wipeLeft, wipeRight] = await Promise.all([pixel(tf[5], 100, 180), pixel(tf[5], 540, 180)]);
+ok(wipeLeft[0] > 200 && wipeRight[0] < 60, `a wipe from the left: the new clip on the left half only (${wipeLeft} / ${wipeRight})`);
+
 console.log(`\nAll good. Output in ${out} (job ${id})`);

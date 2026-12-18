@@ -59,6 +59,8 @@ jobs:
         run: node test/files.mjs
       - name: Background noise found and cleaned
         run: node test/audio.mjs
+      - name: Free transcription (a stand-in for whisper.cpp, nothing downloaded)
+        run: node test/whisper.mjs
 
   package:
     name: Installers (${{ matrix.os }})

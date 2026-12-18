@@ -93,6 +93,7 @@ function ClipBox({ project, track, clip, pps, selected, onDown }: { project: Pro
       title={`${clip.name || clip.type} — ${fmt(clip.start)} → ${fmt(clipEnd(clip))}`}
     >
       {thumb && <div className="strip" style={{ backgroundImage: thumb }} />}
+      {clip.transition && <div className="tx-mark" style={{ width: Math.max(6, clip.transition.duration * pps) }} title={clip.transition.kind} />}
       {asset && clip.type === 'audio' && <Wave project={project} asset={asset} clip={clip} pps={pps} />}
       <span className="name">{clip.type === 'text' ? clip.text : clip.name || clip.type}</span>
       <i className="grip l" onPointerDown={(e) => onDown(e, clip, track, 'left')} />

@@ -4,6 +4,12 @@ Where Montaz is going. Nothing here is a promise of dates; it is the order we th
 
 The guiding idea: **anything a person can do by hand, Claude can do with a tool, and the other way round**, on the same project file, with every change undoable.
 
+## Done, not yet released
+
+- **Transitions** between clips: crossfade, through black or white, push, wipe, zoom.
+- **Lottie animations** (.json, .lottie), drawn in the graphics sandbox.
+- **Free transcription on the computer** with whisper.cpp, no key needed.
+
 ## Done in 0.4.0
 
 - **Ask Claude** panel in the editor: ready requests copied with one click, and your own.
@@ -31,7 +37,6 @@ The guiding idea: **anything a person can do by hand, Claude can do with a tool,
 ## Next
 
 **Editing by hand**
-- Transitions between clips: crossfade, dip to black, slide, zoom.
 - Keyframes with more than two points for position, scale, opacity and volume.
 - Markers on the timeline, with a note ("tighten this part") that Claude can read and act on.
 - Ripple trim, roll and slip edits; a magnetic main track as an option.
@@ -53,7 +58,6 @@ The guiding idea: **anything a person can do by hand, Claude can do with a tool,
 - Watch folder: new recordings are imported, cleaned (silences, filler words), captioned and exported as drafts.
 - Chapters, a title, a description and hashtags from the transcript; a thumbnail export (PNG of any frame).
 - Templates and a brand kit: fonts, colours, logo, intro and outro, saved once and used by every project.
-- Local transcription without an ElevenLabs key (whisper.cpp), so captions work offline and free. **help wanted**
 
 **Export and sharing**
 - Export presets (fast / balanced / best) plus custom resolution, frame rate, bitrate and a time range.

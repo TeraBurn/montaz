@@ -8,6 +8,7 @@ import { UpdatePill, UpdateQuestion, UpdatesSection } from './Updates';
 import { startUpdatePolling } from './update-state';
 import { Field, Icon, Modal, fmt, useT } from './ui';
 import { ClaudeButton, ElevenLabsStatus, MadeBy, StatusPanel, TeraburnLink } from './Status';
+import { TranscriptionSection } from './Transcription';
 import { exportSettings, FORMATS } from '../shared/model.js';
 
 function Home() {
@@ -144,6 +145,7 @@ function Settings({ close }: { close: () => void }) {
         }}>{t('Change…')}</button>}
       </div>
       <p className="hint">{t('Each project is a folder there (project.json, media, versions). To move a project to another computer use File → Save a copy as…')}</p>
+      <TranscriptionSection />
       <UpdatesSection />
       <MadeBy />
       <footer><button onClick={close}>{t('Cancel')}</button><button className="primary" onClick={save}>{t('Save')}</button></footer>

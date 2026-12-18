@@ -80,6 +80,13 @@ const proj = await call('get_project');
 const textId = proj.txt.match(/- (t\w+) \| text/)[1];
 const pid = proj.txt.match(/\(id: ([^)]+)\)/)[1];
 await call('update_clips', { updates: [{ id: textId, style: { color: '#ffd60a' }, y: 0.25 }] });
+// Transitions: pictures, videos, graphics and animations take one; text does not.
+const noTx = await call('update_clips', { updates: [{ id: textId, transition: 'crossfade' }], __expectError: true });
+if (!/cannot have a transition/.test(noTx.txt)) throw new Error('a text clip took a transition');
+const gid = proj.txt.match(/- (g\w+) \| graphic/)[1];
+await call('update_clips', { updates: [{ id: gid, transition: { kind: 'wipe-up', duration: 0.4 } }] });
+if (!/transition=wipe-up 0\.4s/.test((await call('get_project')).txt)) throw new Error('the transition is not in the project');
+await call('update_clips', { updates: [{ id: gid, transition: null }] });
 await call('set_captions', { enabled: true, preset: 'karaoke' });
 await call('get_transcript');
 const fr = await call('render_frames', { times: [1, 2.8] });

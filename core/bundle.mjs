@@ -179,6 +179,23 @@ async function extractEntry(file, e, dest) {
   if ((crc >>> 0) !== e.crc) throw new Error(`"${e.name}" is damaged (checksum mismatch).`);
 }
 
+/**
+ * The small files of a ZIP (a .lottie animation) whose names pass the filter, as a Map name → Buffer. Names that
+ * could point outside the archive are skipped; more than maxTotal bytes in all is refused.
+ */
+export async function readZipFiles(file, filter = () => true, maxTotal = 64 * 1024 * 1024) {
+  const out = new Map();
+  let total = 0;
+  for (const e of await readZip(file)) {
+    const name = safeEntry(e.name);
+    if (!name || name.endsWith('/') || !filter(name)) continue;
+    total += e.usize;
+    if (total > maxTotal) throw new Error(`"${path.basename(file)}" is too big to read.`);
+    out.set(name, await readEntry(file, e));
+  }
+  return out;
+}
+
 /** A name inside the archive that cannot point outside the folder it is unpacked into. */
 function safeEntry(name) {
   const n = name.replace(/\\/g, '/');

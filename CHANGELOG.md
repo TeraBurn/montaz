@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+**Transitions between clips**
+- Select a clip: the inspector has **Transition** (from the clip before it): crossfade, through black, through white, push (left, right, up, down), wipe (left, right, up, down) and zoom, 0.1 to 3 seconds (0.5 by default). The clip before it on the same track keeps showing underneath for that time, so nothing moves on the timeline and the sound is not touched. A white mark at the start of the clip shows it on the timeline.
+- Videos, pictures, graphics and animations take a transition; text and rings keep their own entrance animations.
+- Claude: `transition` on `add_clips` and `update_clips` (a name, or `{kind, duration}`; `null` takes it away).
+
+**Lottie animations**
+- Import a Lottie animation (a `.json` from LottieFiles or After Effects with Bodymovin, or a `.lottie` file) like any other file. It plays in step with the timeline, in the preview and in the export, shown whole by default. The inspector has its speed, *Loop* and *Fit*, and position, scale, fades and transitions as for a picture.
+- For safety it is drawn by lottie-web's light player inside the same sandbox as motion graphics: code inside a Lottie file (expressions) is not run, and the animation cannot reach anything.
+
+**Free transcription on this computer**
+- Settings → **Transcription**: *On this computer (free)* uses whisper.cpp with OpenAI's Whisper model, and the sound never leaves the computer. The first time (after a yes) it downloads the program (9 MB, Windows) and the model (575 MB, the best for Greek; or 190 MB, smaller and faster) from their official pages, checks both against their known checksums and keeps them in `~/.montaz/whisper`. On a Mac, install whisper.cpp once with `brew install whisper-cpp`.
+- *ElevenLabs* stays the most accurate choice (it uses credits). Without a key Montaz now transcribes on the computer; with a key it keeps using ElevenLabs until you choose otherwise.
+- Claude: `transcribe` takes `engine: "local"` or `"elevenlabs"`.
+
 ## 0.5.3
 
 - Fish stories no longer lay the underwater sound under the narration: in headphones it was heard as a crackle behind the voice (fish-videos removed it too). A look can still ask for one with `ambience: {file, volume}`.

@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { workspaceDir } from '../core/config.mjs';
 import * as store from '../core/project.mjs';
 import * as media from '../core/media.mjs';
+import { isLottieFile } from '../core/lottie.mjs';
 import * as eleven from '../core/elevenlabs.mjs';
 import * as jobs from '../core/render-client.mjs';
 import * as m from '../shared/model.js';
@@ -26,6 +27,7 @@ import { mapFontCss } from '../core/fontdata.mjs';
 import { DRAW_KINDS, needsFonts } from '../shared/gfx.js';
 import { checkVoice } from '../core/voicecheck.mjs';
 import * as clean from '../core/audioclean.mjs';
+import * as whisper from '../core/whisper.mjs';
 import { CLEAN_IDS, CLEAN_PRESETS } from '../shared/clean.js';
 import * as deliver from '../core/deliver.mjs';
 import { layoutVoice, spoken } from '../core/translate.mjs';
@@ -166,7 +168,7 @@ tool('update_track', 'Rename, mute or hide a track.', {
 
 // ---------- media ----------
 
-tool('import_media', 'Add video, audio or image files from disk to the project so they can be placed on the timeline. Files are referenced where they are, not copied.', {
+tool('import_media', 'Add video, audio, image or Lottie (.json, .lottie) files from disk to the project so they can be placed on the timeline. Files are referenced where they are, not copied.', {
   project: projectArg,
   paths: z.array(z.string()).describe('Absolute file paths. A folder path imports the media files directly inside it.'),
 }, async ({ project, paths }) => {
@@ -175,7 +177,10 @@ tool('import_media', 'Add video, audio or image files from disk to the project s
   for (const given of paths) {
     const p = resolvePath(given);
     if (fs.existsSync(p) && fs.statSync(p).isDirectory()) {
-      for (const f of fs.readdirSync(p).sort()) if (/\.(mp4|mov|m4v|webm|mkv|avi|mp3|wav|m4a|aac|ogg|flac|png|jpe?g|webp|avif)$/i.test(f)) files.push(path.join(p, f));
+      for (const f of fs.readdirSync(p).sort()) {
+        if (/\.(mp4|mov|m4v|webm|mkv|avi|mp3|wav|m4a|aac|ogg|flac|png|jpe?g|webp|avif|lottie)$/i.test(f)) files.push(path.join(p, f));
+        else if (/\.json$/i.test(f) && (await isLottieFile(path.join(p, f)))) files.push(path.join(p, f));
+      }
     } else files.push(p);
   }
   if (!files.length) throw new Error('No media files found at those paths.');
@@ -195,6 +200,7 @@ tool('look_at_media', 'See what is in a video or image asset: returns a grid of 
   const a = p.assets[asset];
   if (!a) throw new Error(`Unknown asset "${asset}".`);
   if (a.type === 'audio') throw new Error('That asset is audio only. Use transcribe to read it.');
+  if (a.type === 'lottie') throw new Error(`That asset is a Lottie animation (${a.width}x${a.height}, ${r2(a.duration)}s). Place it with add_clips and look at it with render_frames.`);
   const sheet = await media.contactSheet(store.assetPath(id, a), a.type, a.duration, { frames, from: from ?? 0, to: to ?? null });
   const caption = a.type === 'image' ? `Image "${a.name}" (${a.width}x${a.height}).` : `"${a.name}" — frames left to right, top to bottom, at source seconds: ${sheet.times.join(', ')} (grid ${sheet.columns} wide).`;
   return { content: [{ type: 'text', text: caption }, { type: 'image', data: sheet.jpeg.toString('base64'), mimeType: 'image/jpeg' }] };
@@ -266,6 +272,8 @@ const clipProps = {
   color: z.string().optional(),
   strokeWidth: z.number().optional(),
   dashed: z.boolean().optional(),
+  loop: z.boolean().optional().describe('Lottie: replay when longer.'),
+  transition: z.union([z.string(), z.object({ kind: z.string(), duration: z.number().optional() })]).nullable().optional().describe('Into this clip from the one ending where it starts (same track): crossfade, dip (black), dip-white, slide-*/wipe-* (left|right|up|down), zoom. Or {kind, duration} (0.5 s); null removes.'),
   html: z.string().optional().describe('type graphic: HTML/CSS drawn over the canvas.'),
   name: z.string().optional(),
 };
@@ -279,7 +287,7 @@ function checkStyle(st, where) {
 
 const updateShape = z.object({ id: z.string(), track: z.string().optional(), assetId: z.string().optional(), ...clipProps, start: z.number().optional(), motion: motionShape.nullable().optional(), group: z.string().optional() }).strict();
 
-tool('add_clips', 'Put clips on the timeline: media from assets, text, or HTML motion graphics. Several at once, in order.', {
+tool('add_clips', 'Put clips on the timeline: media from assets (video, audio, image, Lottie), text, or HTML motion graphics. Several at once, in order.', {
   project: projectArg,
   clips: z.array(z.object({
     asset: z.string().optional().describe('Asset id for video/audio/image clips.'),
@@ -389,11 +397,12 @@ tool('remove_silences', 'Find silent stretches in the spoken audio on the timeli
 
 // ---------- speech, captions ----------
 
-tool('transcribe', 'Transcribe the speech of an asset with ElevenLabs (word-level timing). Needed for captions and for editing by transcript. Without "asset", transcribes every audible asset on the timeline that has no transcript yet.', {
+tool('transcribe', 'Transcribe the speech of an asset with word-level timing: free on this computer (whisper.cpp) or with ElevenLabs Scribe (most accurate, uses credits). Needed for captions and for editing by transcript. Without "asset", transcribes every audible asset on the timeline that has no transcript yet.', {
   project: projectArg,
   asset: z.string().optional(),
   language: z.string().optional().describe('ISO code such as "el" or "en". Leave out to auto-detect.'),
-}, async ({ project, asset, language }) => {
+  engine: z.enum(['local', 'elevenlabs']).optional().describe('local: free, nothing leaves the computer (the first time it downloads whisper.cpp and a ~575 MB model; on a Mac whisper.cpp comes from Homebrew). elevenlabs: most accurate, uses credits. Default: the choice in Montaz settings (ElevenLabs when a key is set, otherwise local).'),
+}, async ({ project, asset, language, engine }) => {
   const id = store.resolveProjectId(project);
   const p = store.loadProject(id);
   let targets = [];
@@ -412,10 +421,11 @@ tool('transcribe', 'Transcribe the speech of an asset with ElevenLabs (word-leve
   if (!targets.length) return text('Nothing to transcribe: every spoken asset on the timeline already has a transcript.');
   const lines = [];
   for (const t of targets) {
-    const a = await eleven.transcribeAsset(id, t, { languageCode: language });
+    const a = await whisper.transcribe(id, t, { languageCode: language, engine });
     lines.push(`- ${a.id} "${a.name}": ${a.transcript.words.length} words (${a.transcript.language || 'language unknown'})`);
   }
-  return text(`Transcribed:\n${lines.join('\n')}\n\nUse get_transcript to read it with timeline times.`);
+  const how = whisper.transcribeEngine(engine) === 'local' ? 'on this computer (whisper.cpp; word times are approximate, check cuts by ear)' : 'with ElevenLabs Scribe';
+  return text(`Transcribed ${how}:\n${lines.join('\n')}\n\nUse get_transcript to read it with timeline times.`);
 });
 
 tool('get_transcript', 'Read what is said on the timeline, with timeline times and pauses. Use it to find mistakes, false starts and silences, and to time text and graphics to the speech.', { project: projectArg }, async ({ project }) => {
