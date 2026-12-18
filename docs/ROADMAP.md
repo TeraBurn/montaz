@@ -4,7 +4,7 @@ Where Montaz is going. Nothing here is a promise of dates; it is the order we th
 
 The guiding idea: **anything a person can do by hand, Claude can do with a tool, and the other way round**, on the same project file, with every change undoable.
 
-## Done, not yet released
+## Done in 0.6.0
 
 - **Transitions** between clips: crossfade, through black or white, push, wipe, zoom.
 - **Lottie animations** (.json, .lottie), drawn in the graphics sandbox.

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 **Transitions between clips**
 - Select a clip: the inspector has **Transition** (from the clip before it): crossfade, through black, through white, push (left, right, up, down), wipe (left, right, up, down) and zoom, 0.1 to 3 seconds (0.5 by default). The clip before it on the same track keeps showing underneath for that time, so nothing moves on the timeline and the sound is not touched. A white mark at the start of the clip shows it on the timeline.
