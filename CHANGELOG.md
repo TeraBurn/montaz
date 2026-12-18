@@ -13,6 +13,7 @@
 
 **Free transcription on this computer**
 - Settings → **Transcription**: *On this computer (free)* uses whisper.cpp with OpenAI's Whisper model, and the sound never leaves the computer. The first time (after a yes) it downloads the program (9 MB, Windows) and the model (575 MB, the best for Greek; or 190 MB, smaller and faster) from their official pages, checks both against their known checksums and keeps them in `~/.montaz/whisper`. On a Mac, install whisper.cpp once with `brew install whisper-cpp`.
+- Each word gets its time from where the model heard it (whisper.cpp's DTW alignment): on a Greek narration the words started within about a tenth of a second of the voice, so captions and cuts by word land where they are spoken. Greek questions end in «;». On an 8-core PC the larger model takes about as long as the recording itself.
 - *ElevenLabs* stays the most accurate choice (it uses credits). Without a key Montaz now transcribes on the computer; with a key it keeps using ElevenLabs until you choose otherwise.
 - Claude: `transcribe` takes `engine: "local"` or `"elevenlabs"`.
 

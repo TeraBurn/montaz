@@ -57,8 +57,18 @@ console.log('2. reading whisper.cpp output');
 const seg = (from, to, text) => ({ offsets: { from, to }, text });
 const words = whisper.wordsFromWhisper({ transcription: [seg(0, 400, ' Καλημέρα'), seg(400, 450, ','), seg(500, 900, ' ψάρια'), seg(950, 1200, ' [Music]'), seg(1200, 1800, ' της Μεσογείου'), seg(1800, 1850, '.')] });
 ok(words.map((w) => w.text).join(' ') === 'Καλημέρα, ψάρια της Μεσογείου.', `words and punctuation: ${words.map((w) => w.text).join(' | ')}`);
-ok(words[0].start === 0 && words[0].end === 0.4 && words[1].start === 0.5, 'word times in seconds');
+ok(words[0].start === 0 && words[0].end === 0.5 && words[1].start === 0.5, 'word times in seconds; words that run together touch');
 ok(words[2].start === 1.2 && words[3].end === 1.8 && words[2].end < words[3].start + 0.001, 'two words in one piece share its time');
+// With -dtw each token has a time of its own (hundredths of a second): it wins over the segment's.
+const tok = (text, t_dtw) => ({ text, t_dtw });
+const dtw = whisper.wordsFromWhisper({ transcription: [
+  { offsets: { from: 0, to: 300 }, text: ' Αυτό', tokens: [tok('[_BEG_]', -1), tok(' Α', 42), tok('υτό', 50)] },
+  { offsets: { from: 300, to: 310 }, text: ' το', tokens: [tok(' το', 80)] },
+  { offsets: { from: 310, to: 900 }, text: ' ψάρι.', tokens: [tok(' ψ', 95), tok('άρι', 110), tok('.', 190)] },
+  { offsets: { from: 900, to: 950 }, text: ' Ναι', tokens: [tok(' Ναι', 260)] },
+] });
+ok(dtw[0].start === 0.42 && dtw[1].start === 0.8 && dtw[2].start === 0.95 && dtw[3].start === 2.6, `words start at their DTW times: ${dtw.map((w) => w.start)}`);
+ok(dtw[0].end === 0.8 && dtw[2].end === 1.25, `a word ends where the next starts, or after its last syllable before a pause, not at its punctuation (${dtw.map((w) => w.end)})`);
 
 console.log('3. which engine');
 ok(whisper.transcribeEngine() === 'local', 'no ElevenLabs key: on this computer');
@@ -85,9 +95,9 @@ const wav = fs.readFileSync(arg('-f'));
 const rate = wav.readUInt32LE(24), channels = wav.readUInt16LE(22);
 if (rate !== 16000 || channels !== 1) { console.error('not 16 kHz mono: ' + rate + ' ' + channels); process.exit(3); }
 if (!fs.existsSync(arg('-m'))) { console.error('no model'); process.exit(4); }
-for (const k of ['-ml', '-sow', '-oj']) if (!a.includes(k)) { console.error('missing ' + k); process.exit(5); }
+for (const k of ['-ml', '-sow', '-oj', '-ojf', '-dtw', '-nfa']) if (!a.includes(k)) { console.error('missing ' + k); process.exit(5); }
 console.error('whisper_print_progress_callback: progress =  50%');
-const words = [[0, 300, ' Γεια'], [300, 340, ','], [400, 900, ' σου'], [900, 950, '!']];
+const words = [[0, 300, ' Γεια'], [300, 340, ','], [400, 900, ' σου'], [900, 950, '?']];
 fs.writeFileSync(arg('-of') + '.json', JSON.stringify({ result: { language: arg('-l') === 'auto' ? 'el' : arg('-l') }, transcription: words.map(([f, t, text]) => ({ offsets: { from: f, to: t }, text })) }));
 `);
 const model = path.join(tmp, 'model.bin');
@@ -103,11 +113,21 @@ const p = store.createProject('Whisper', '9:16');
 const [asset] = await media.importMedia(p.id, [wav]);
 const done = await whisper.transcribe(p.id, asset.id, { engine: 'local' });
 ok(done.transcript.source === 'whisper' && done.transcript.language === 'el' && done.transcript.model === 'small', `kept as a whisper transcript: ${JSON.stringify({ ...done.transcript, words: undefined })}`);
-ok(done.transcript.words.map((w) => w.text).join(' ') === 'Γεια, σου!', `words: ${JSON.stringify(done.transcript.words)}`);
+ok(done.transcript.words.map((w) => w.text).join(' ') === 'Γεια, σου;', `words, with the Greek question mark: ${JSON.stringify(done.transcript.words)}`);
 ok(store.loadProject(p.id).assets[asset.id].transcript.words.length === 2, 'saved in the project');
 const left = fs.readdirSync(path.join(store.projectDir(p.id), 'media')).filter((f) => f.startsWith('.whisper'));
 ok(!left.length, 'no temporary files left in the project');
 await whisper.transcribe(p.id, asset.id, { engine: 'local', languageCode: 'ell' }).then((a) => ok(a.transcript.language === 'el', 'an ISO 639-3 code ("ell") becomes "el" for whisper.cpp'));
+// An older whisper.cpp that does not know -nfa / -dtw: transcribed again without them.
+const tried = path.join(tmp, 'tried.txt');
+fs.writeFileSync(fake, `import fs from 'node:fs';
+const a = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(tried)}, a.includes('-dtw') ? 'dtw ' : 'plain ');
+if (a.includes('-nfa')) { console.error('error: unknown argument: -nfa'); process.exit(1); }
+fs.writeFileSync(a[a.indexOf('-of') + 1] + '.json', JSON.stringify({ result: { language: 'el' }, transcription: [{ offsets: { from: 0, to: 500 }, text: ' Καλά' }] }));
+`);
+const older = await whisper.transcribe(p.id, asset.id, { engine: 'local' });
+ok(older.transcript.words.map((w) => w.text).join(' ') === 'Καλά' && fs.readFileSync(tried, 'utf8') === 'dtw plain ', `an older whisper.cpp still transcribes, without the exact word times (${fs.readFileSync(tried, 'utf8')})`);
 fs.writeFileSync(fake, `console.error('boom: something broke'); process.exit(7);`);
 await rejects(() => whisper.transcribe(p.id, asset.id, { engine: 'local' }), /stopped \(code 7\).*boom/, 'a failing program reports its last words');
 

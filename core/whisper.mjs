@@ -21,8 +21,8 @@ const BUILDS = {
 
 /** The models (huggingface.co/ggerganov/whisper.cpp). turbo: much better for Greek; small: a third of the size. */
 export const MODELS = {
-  turbo: { file: 'ggml-large-v3-turbo-q5_0.bin', size: 574041195, sha256: '394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2' },
-  small: { file: 'ggml-small-q5_1.bin', size: 190085487, sha256: 'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb' },
+  turbo: { file: 'ggml-large-v3-turbo-q5_0.bin', size: 574041195, sha256: '394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2', dtw: 'large.v3.turbo' },
+  small: { file: 'ggml-small-q5_1.bin', size: 190085487, sha256: 'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb', dtw: 'small' },
 };
 const modelUrl = (file) => `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${file}`;
 
@@ -185,10 +185,17 @@ const lang2 = (code) => {
   return ISO3[c] || 'auto';
 };
 
-/** Words from whisper.cpp's JSON (one segment per word: -ml 1 -sow). Punctuation stays with its word. */
+/**
+ * Words from whisper.cpp's JSON (one segment per word: -ml 1 -sow; -ojf -dtw for token times). Punctuation stays
+ * with its word.
+ * A word starts at the DTW time of its first token: within a tenth of a second of the voice on a real narration,
+ * where the segment times alone drift by up to two seconds inside a sentence. It ends where the next word starts,
+ * or shortly after its own last syllable when a pause follows, so pauses are not counted as speech.
+ */
 export function wordsFromWhisper(json) {
   const words = [];
   const r3 = (v) => Math.round(v * 1000) / 1000;
+  const segs = [];
   for (const s of json.transcription || []) {
     const text = String(s.text || '').trim();
     const from = Number(s.offsets?.from) / 1000;
@@ -196,15 +203,27 @@ export function wordsFromWhisper(json) {
     if (!text || !Number.isFinite(from) || !Number.isFinite(to)) continue;
     if (/^\[[^\]]*\]$|^\([^)]*\)$|^\*[^*]*\*$/.test(text)) continue; // [Music], (applause)
     if (/^[\p{P}\p{S}]+$/u.test(text)) {
-      if (words.length) words[words.length - 1].text += text;
+      if (segs.length) segs[segs.length - 1].text += text;
       continue;
     }
+    const toks = (s.tokens || []).filter((t) => !/^\[_/.test(String(t.text)) && Number(t.t_dtw) >= 0 && /[\p{L}\p{N}]/u.test(String(t.text)));
+    const first = toks.length ? toks[0].t_dtw / 100 : null;
+    const last = toks.length ? toks[toks.length - 1].t_dtw / 100 : null;
+    segs.push({ text, start: first ?? from, ownEnd: last != null ? Math.max(last + 0.15, to) : to });
+  }
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i];
+    const prev = words[words.length - 1];
+    const start = Math.max(s.start, prev ? prev.start + 0.01 : 0);
+    const next = segs[i + 1];
+    // Up to the next word when they run together; after its own last syllable when a real pause (0.3 s+) follows.
+    const end = Math.max(next ? (next.start - s.ownEnd < 0.3 ? next.start : s.ownEnd) : s.ownEnd, start + 0.05);
     // A segment with more than one word: share its time out by length.
-    const parts = text.split(/\s+/);
+    const parts = s.text.split(/\s+/);
     const total = parts.reduce((n, w) => n + w.length, 0) || 1;
-    let at = from;
+    let at = start;
     for (const w of parts) {
-      const len = ((to - from) * w.length) / total;
+      const len = ((end - start) * w.length) / total;
       words.push({ text: w, start: r3(at), end: r3(Math.max(at + len, at + 0.02)) });
       at += len;
     }
@@ -256,11 +275,24 @@ export async function transcribeLocal(projectId, assetId, { languageCode, model 
   const threads = Math.max(1, Math.min(8, os.availableParallelism?.() || os.cpus().length || 4));
   progress = { stage: 'transcribe', label: asset.name, done: 0, total: 100 };
   try {
-    await runWhisper(program, ['-m', weights, '-f', wav, '-l', lang2(languageCode), '-t', String(threads), '-ml', '1', '-sow', '-sns', '-pp', '-oj', '-of', base]);
+    // -ml 1 -sow: one segment per word. -dtw: word times from the attention (needs flash attention off, -nfa);
+    // the same speed on an 8-core PC.
+    const plain = ['-m', weights, '-f', wav, '-l', lang2(languageCode), '-t', String(threads), '-ml', '1', '-sow', '-sns', '-pp', '-oj', '-of', base];
+    try {
+      await runWhisper(program, [...plain, '-nfa', '-dtw', MODELS[k].dtw, '-ojf']);
+    } catch (e) {
+      // An older whisper.cpp (no -nfa), or a model of your own (MONTAZ_WHISPER_MODEL) that the alignment does not
+      // fit: once more without it, with whisper's own, rougher word times.
+      if (/could not be started|Visual C\+\+/.test(e.message)) throw e;
+      await runWhisper(program, plain);
+    }
     const json = JSON.parse(fs.readFileSync(base + '.json', 'utf8'));
+    const language = json.result?.language || lang2(languageCode).replace('auto', '');
     const words = wordsFromWhisper(json);
+    // Greek asks with ";", whisper writes "?".
+    if (language === 'el') for (const w of words) w.text = w.text.replace(/\?/g, ';');
     const fresh = loadProject(projectId);
-    fresh.assets[assetId].transcript = { language: json.result?.language || lang2(languageCode).replace('auto', ''), source: 'whisper', model: k, words };
+    fresh.assets[assetId].transcript = { language, source: 'whisper', model: k, words };
     saveProject(fresh);
     return fresh.assets[assetId];
   } finally {
