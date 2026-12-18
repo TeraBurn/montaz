@@ -107,12 +107,12 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@fontsource-variable/commissioner": "^5.3.0",
-    "@fontsource-variable/inter": "^5.3.0",
-    "@fontsource-variable/literata": "^5.3.0",
-    "@fontsource-variable/manrope": "^5.3.0",
-    "@fontsource-variable/noto-serif": "^5.3.0",
-    "@fontsource-variable/roboto-condensed": "^5.3.0",
+    "@fontsource-variable/commissioner": "^5.3.1",
+    "@fontsource-variable/inter": "^5.3.1",
+    "@fontsource-variable/literata": "^5.3.1",
+    "@fontsource-variable/manrope": "^5.3.2",
+    "@fontsource-variable/noto-serif": "^5.3.1",
+    "@fontsource-variable/roboto-condensed": "^5.3.1",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
