@@ -17,6 +17,9 @@
 - *ElevenLabs* stays the most accurate choice (it uses credits). Without a key Montaz now transcribes on the computer; with a key it keeps using ElevenLabs until you choose otherwise.
 - Claude: `transcribe` takes `engine: "local"` or `"elevenlabs"`.
 
+**Security**
+- The part that checks for updates uses semver 7.8.6, which fixes a newly reported flaw ([GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6)).
+
 ## 0.5.3
 
 - Fish stories no longer lay the underwater sound under the narration: in headphones it was heard as a crackle behind the voice (fish-videos removed it too). A look can still ask for one with `ambience: {file, volume}`.
