@@ -104,6 +104,8 @@ const el: Record<string, string> = {
   Speed: 'Ταχύτητα',
   Volume: 'Ένταση',
   Mute: 'Σίγαση',
+  'Quieter under speech': 'Χαμηλώνει όταν μιλάνε',
+  'Under speech': 'Όταν μιλάνε',
   'Fade in': 'Fade in',
   'Fade out': 'Fade out',
   Scale: 'Κλίμακα',

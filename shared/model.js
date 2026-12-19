@@ -346,7 +346,7 @@ export function addClip(p, clip, trackId) {
   return c;
 }
 
-const CLIP_FIELDS = ['start', 'duration', 'in', 'speed', 'volume', 'muted', 'x', 'y', 'scale', 'rotation', 'opacity', 'fit', 'fadeIn', 'fadeOut', 'motion', 'text', 'anim', 'html', 'name', 'radius', 'crop', 'swim', 'flip', 'shadow', 'target', 'rx', 'ry', 'color', 'strokeWidth', 'dashed', 'group', 'points', 'loop'];
+const CLIP_FIELDS = ['start', 'duration', 'in', 'speed', 'volume', 'muted', 'x', 'y', 'scale', 'rotation', 'opacity', 'fit', 'fadeIn', 'fadeOut', 'motion', 'text', 'anim', 'html', 'name', 'radius', 'crop', 'swim', 'flip', 'shadow', 'target', 'rx', 'ry', 'color', 'strokeWidth', 'dashed', 'group', 'points', 'loop', 'duck', 'duckRamp'];
 
 export function updateClip(p, id, patch) {
   const found = findClip(p, id);
@@ -380,6 +380,8 @@ export function updateClip(p, id, patch) {
     if (pr.anim && patch.anim === undefined) clip.anim = pr.anim;
   }
   if (patch.motion === null) delete clip.motion;
+  if (clip.duck === null) delete clip.duck;
+  if (clip.duckRamp === null) delete clip.duckRamp;
   clip.start = r3(Math.max(0, clip.start));
   clip.duration = r3(Math.max(0.04, clip.duration));
   if (clip.type === 'lottie') {
@@ -785,6 +787,188 @@ export function wordsFromAlignment(alignment) {
   return words.map((w) => ({ text: w.text, start: r3(w.start), end: r3(w.end) }));
 }
 
+// ---------- sentences: cutting where a sentence ends ----------
+
+const SENTENCE_END = /[.!?;…»"”]$/;
+// Lines Whisper makes up out of wind, music or silence: credits of subtitle groups, "thanks for watching" and the like.
+const PHANTOM = /υποτιτλ|subtitles? (by|from)|authorwave|amara\.org|thanks? for watching|ευχαριστω (πολυ )?(που|για την) (παρακολουθ|προσοχ)|like and subscribe|εγγραφειτε|κανετε εγγραφη/;
+const THANKS = /^(ευχαριστω|ευχαριστουμε|thank you|thanks)$/;
+const plainText = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim();
+
+/**
+ * A transcript's words grouped in sentences: { start, end, from, to (word indexes), text }. A sentence ends with
+ * . ! ? ; … or at a pause of `gap` seconds or more.
+ */
+export function sentencesOf(words, { gap = 1 } = {}) {
+  const out = [];
+  let cur = null;
+  words.forEach((w, i) => {
+    if (cur && w.start - cur.end >= gap) cur = null;
+    if (!cur) {
+      cur = { start: w.start, end: w.end, from: i, to: i, text: w.text };
+      out.push(cur);
+    } else {
+      cur.end = Math.max(cur.end, w.end);
+      cur.to = i;
+      cur.text += ' ' + w.text;
+    }
+    if (SENTENCE_END.test(w.text)) cur = null;
+  });
+  return out;
+}
+
+/**
+ * Takes out what speech recognition invents in wind or silence: subtitle credits ("Υπότιτλοι AUTHORWAVE"), a lone
+ * "Ευχαριστώ." with nothing said around it, a line repeated word for word, and "sentences" stretched over many seconds
+ * with hardly a word in them. Returns { words, dropped: [texts] }.
+ */
+export function dropPhantoms(words) {
+  const ss = sentencesOf(words);
+  const bad = new Set();
+  let prev = '';
+  ss.forEach((s, i) => {
+    const t = plainText(s.text);
+    const n = s.to - s.from + 1;
+    const len = s.end - s.start;
+    const before = i > 0 ? s.start - ss[i - 1].end : Infinity;
+    const after = i < ss.length - 1 ? ss[i + 1].start - s.end : Infinity;
+    const lone = before >= 1.5 && after >= 1.5;
+    const phantom =
+      (PHANTOM.test(t) && n <= 8) ||
+      (THANKS.test(t) && lone) ||
+      (t.length > 3 && t === prev) ||
+      (len > 6 && n / len < 0.5) ||
+      (len > 15 && n / len < 1.2);
+    if (phantom) bad.add(i);
+    prev = t;
+  });
+  if (!bad.size) return { words, dropped: [] };
+  const keep = new Set();
+  ss.forEach((s, i) => {
+    if (!bad.has(i)) for (let k = s.from; k <= s.to; k++) keep.add(k);
+  });
+  return { words: words.filter((_, k) => keep.has(k)), dropped: ss.filter((_, i) => bad.has(i)).map((s) => s.text) };
+}
+
+/**
+ * The in and out points (source seconds) of a piece of a recording moved so it starts where a sentence starts and ends
+ * where one ends, from the file's transcript. An edge that falls inside a sentence moves to the nearer of its two
+ * sentence boundaries (earlier or later), at most `maxShift` seconds; an edge already in a pause stays.
+ * Returns { in, out, moved: [strings] }.
+ */
+export function snapToSentences(words, from, to, { edges = 'both', maxShift = 6, padIn = 0.15, padOut = 0.3, length = Infinity } = {}) {
+  const ss = sentencesOf(words);
+  const moved = [];
+  let a = from;
+  let b = to;
+  const inside = (t) => ss.findIndex((s) => s.start < t - 0.02 && t < s.end - 0.02);
+  if (edges !== 'out') {
+    const i = inside(a);
+    if (i >= 0) {
+      const s = ss[i];
+      const back = Math.max(i > 0 ? ss[i - 1].end + 0.05 : 0, s.start - padIn, 0);
+      const next = ss[i + 1];
+      const fwd = next ? Math.max(s.end + 0.05, next.start - padIn) : null;
+      const opts = [back, fwd].filter((x) => x != null && Math.abs(x - a) <= maxShift && x < b - 0.5);
+      if (opts.length) {
+        const best = opts.reduce((x, y) => (Math.abs(y - a) < Math.abs(x - a) ? y : x));
+        moved.push(`in ${r3(a)} → ${r3(best)} (${best < a ? 'start of' : 'after'} "${s.text.slice(0, 40)}")`);
+        a = best;
+      }
+    }
+  }
+  if (edges !== 'in') {
+    const i = inside(b);
+    if (i >= 0) {
+      const s = ss[i];
+      const next = ss[i + 1];
+      const fwd = Math.min(next ? next.start - 0.05 : Infinity, s.end + padOut, length);
+      const prev = i > 0 ? ss[i - 1] : null;
+      const back = prev ? Math.min(prev.end + padOut, s.start - 0.05) : null;
+      const opts = [fwd, back].filter((x) => x != null && Math.abs(x - b) <= maxShift && x > a + 0.5);
+      if (opts.length) {
+        const best = opts.reduce((x, y) => (Math.abs(y - b) < Math.abs(x - b) ? y : x));
+        moved.push(`out ${r3(b)} → ${r3(best)} (${best > b ? 'end of' : 'before'} "${s.text.slice(0, 40)}")`);
+        b = best;
+      }
+    }
+  }
+  return { in: r3(a), out: r3(b), moved };
+}
+
+/**
+ * Moves a video or audio clip's cuts to sentence boundaries (snapToSentences). The clip keeps its start; with ripple,
+ * later clips on its track move by as much as it got longer or shorter.
+ */
+export function snapClipToSpeech(p, id, opts = {}) {
+  const f = findClip(p, id);
+  if (!f) throw new Error(`No clip with id "${id}".`);
+  const c = f.clip;
+  if (!isMedia(c)) throw new Error(`Clip "${id}" is ${c.type}; only video and audio clips have speech.`);
+  const asset = p.assets[c.assetId];
+  const words = asset?.transcript?.words;
+  if (!words?.length) throw new Error(`"${asset?.name || id}" has no transcript yet: transcribe it first.`);
+  const speed = c.speed || 1;
+  const from = c.in || 0;
+  const to = from + c.duration * speed;
+  const r = snapToSentences(words, from, to, { ...opts, length: asset.duration || Infinity });
+  const oldEnd = clipEnd(c);
+  c.in = r.in;
+  c.duration = r3(Math.max(0.04, (r.out - r.in) / speed));
+  const delta = r3(clipEnd(c) - oldEnd);
+  if (opts.ripple && delta) for (const o of f.track.clips) if (o !== c && o.start >= oldEnd - 0.001) o.start = r3(Math.max(0, o.start + delta));
+  sortTrack(f.track);
+  return { clip: c, moved: r.moved, delta };
+}
+
+// ---------- music that gets quieter under speech ----------
+
+/**
+ * The stretches of the timeline where someone speaks (from the transcripts), joined when the pause between them is
+ * shorter than the ramps down and up plus a little: { start, end } in timeline seconds. Clips that duck are not speech.
+ */
+export function speechRanges(p, ramp = 0.5) {
+  const ducking = new Set(allClips(p).filter(({ clip }) => clip.duck != null).map(({ clip }) => clip.id));
+  const out = [];
+  for (const w of timelineWords(p)) {
+    if (ducking.has(w.clipId)) continue;
+    const last = out[out.length - 1];
+    if (last && w.start - last.end < 2 * ramp + 0.3) last.end = Math.max(last.end, w.end);
+    else out.push({ start: w.start, end: w.end });
+  }
+  return out;
+}
+
+/** How much of a ducking clip's volume is left at timeline time t (1 = all of it, clip.duck under speech). */
+export function duckGain(clip, ranges, t) {
+  const level = clip.duck;
+  if (level == null || !ranges.length) return 1;
+  const r = clip.duckRamp > 0 ? clip.duckRamp : 0.5;
+  let w = 0;
+  for (const s of ranges) {
+    if (t < s.start - r) break;
+    if (t > s.end + r) continue;
+    w = Math.max(w, Math.min(1, (t - (s.start - r)) / r, (s.end + r - t) / r));
+  }
+  return 1 - (1 - level) * Math.max(0, w);
+}
+
+/**
+ * The same, as an FFmpeg expression in the time t of a stream that begins at timeline time `offset` and lasts `length`
+ * (for the volume filter with eval=frame). Null when nothing is said while the clip plays.
+ */
+export function duckExpression(clip, ranges, offset, length) {
+  const level = clip.duck;
+  if (level == null) return null;
+  const r = clip.duckRamp > 0 ? clip.duckRamp : 0.5;
+  const f = (n) => String(r3(n));
+  const parts = ranges
+    .filter((s) => s.end + r > offset && s.start - r < offset + length)
+    .map((s) => `min(clip((t-${f(s.start - r - offset)})/${f(r)},0,1),clip((${f(s.end + r - offset)}-t)/${f(r)},0,1))`);
+  if (!parts.length) return null;
+  return `1-${f(1 - level)}*(${parts.join('+')})`;
+}
+
 // ---------- description for people and for the AI ----------
 
 export function fmtTime(t) {
@@ -809,6 +993,7 @@ export function describeProject(p) {
       if (isMedia(c)) bits.push(`in=${c.in || 0}`);
       if (isMedia(c) && c.speed !== 1) bits.push(`speed=${c.speed}`);
       if (isMedia(c) && (c.volume !== 1 || c.muted)) bits.push(c.muted ? 'muted' : `vol=${c.volume}`);
+      if (c.duck != null) bits.push(`duck=${c.duck} under speech`);
       if (c.type === 'text') bits.push(`text=${JSON.stringify(c.text)}`);
       if (c.type !== 'audio' && (c.x !== 0.5 || c.y !== 0.5 || c.scale !== 1)) bits.push(`pos=(${c.x},${c.y}) scale=${c.scale}`);
       if (c.motion) bits.push('motion');

@@ -41,6 +41,9 @@ export interface Clip {
   in?: number;
   speed?: number;
   volume?: number;
+  /** Music under speech: the part of its volume left while someone speaks (0.35); ramps of duckRamp seconds. */
+  duck?: number;
+  duckRamp?: number;
   muted?: boolean;
   x?: number;
   y?: number;

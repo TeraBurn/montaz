@@ -66,10 +66,10 @@ const ALL_TOOLS = process.env.MONTAZ_ALL_TOOLS === '1';
 const extra = new Map();
 
 function tool(name, description, shape, handler, annotations = {}) {
-  const run = async (args) => {
+  const run = async (args, ex) => {
     presence.touch(name);
     try {
-      return await handler(args);
+      return await handler(args, ex);
     } catch (e) {
       return { isError: true, content: [{ type: 'text', text: e?.message || String(e) }] };
     }
@@ -168,10 +168,11 @@ tool('update_track', 'Rename, mute or hide a track.', {
 
 // ---------- media ----------
 
-tool('import_media', 'Add video, audio, image or Lottie (.json, .lottie) files from disk to the project so they can be placed on the timeline. Files are referenced where they are, not copied.', {
+tool('import_media', 'Add video, audio, image or Lottie (.json, .lottie) files from disk to the project so they can be placed on the timeline. Files are referenced where they are, not copied. Long HEVC/4K files: use ranges.', {
   project: projectArg,
   paths: z.array(z.string()).describe('Absolute file paths. A folder path imports the media files directly inside it.'),
-}, async ({ project, paths }) => {
+  ranges: z.array(z.object({ start: z.number(), end: z.number() })).optional().describe('One file: only these parts (s), each its own asset.'),
+}, async ({ project, paths, ranges }, ex) => {
   const id = store.resolveProjectId(project);
   const files = [];
   for (const given of paths) {
@@ -184,8 +185,10 @@ tool('import_media', 'Add video, audio, image or Lottie (.json, .lottie) files f
     } else files.push(p);
   }
   if (!files.length) throw new Error('No media files found at those paths.');
-  const assets = await media.importMedia(id, files);
-  return text(`Imported ${assets.length} file(s):\n` + assets.map((a) => `- ${a.id} | ${a.type} | "${a.name}"${a.duration ? ` | ${r2(a.duration)}s` : ''}${a.width ? ` | ${a.width}x${a.height}` : ''}${a.type === 'video' ? (a.hasAudio ? ' | has audio' : ' | no audio') : ''}${a.proxy ? ' | converted for playback' : ''}`).join('\n'));
+  if (ranges?.length && files.length !== 1) throw new Error('ranges are for one file at a time.');
+  // A conversion longer than 25 minutes is stopped (the request would have timed out) and its half-made file deleted.
+  const assets = await media.importMedia(id, files, { ranges, timeoutMinutes: 25, signal: ex?.signal });
+  return text(`Imported ${assets.length} ${ranges?.length ? 'part(s)' : 'file(s)'}:\n` + assets.map((a) => `- ${a.id} | ${a.type} | "${a.name}"${a.duration ? ` | ${r2(a.duration)}s` : ''}${a.width ? ` | ${a.width}x${a.height}` : ''}${a.type === 'video' ? (a.hasAudio ? ' | has audio' : ' | no audio') : ''}${a.proxy ? ' | converted for playback' : ''}${a.source ? ` | ${r2(a.source.start)}–${r2(a.source.end)}s of the file` : ''}`).join('\n'));
 });
 
 tool('look_at_media', 'See what is in a video or image asset: returns a grid of evenly spaced frames with their source timestamps. Use it to pick shots and in/out points.', {
@@ -230,7 +233,7 @@ const styleShape = z.object({
   maxWidth: z.number().optional().describe('Fraction of canvas width, default 0.88.'),
   uppercase: z.boolean().optional(),
   lineHeight: z.number().optional(),
-  letterSpacing: z.number().optional(),
+  letterSpacing: z.number().optional().describe('Canvas pixels (2–4 for a wide title); under 1 is a fraction of the font size (0.05).'),
 }).partial();
 
 const motionShape = z.object({
@@ -245,6 +248,7 @@ const clipProps = {
   in: z.number().optional().describe('Offset into the source.'),
   speed: z.number().optional(),
   volume: z.number().optional().describe('Music under a voice: 0.1–0.2.'),
+  duck: z.number().nullable().optional().describe('Music: share of volume left under speech (transcripts), 0.35.'),
   muted: z.boolean().optional(),
   x: z.number().optional(),
   y: z.number().optional(),
@@ -259,7 +263,7 @@ const clipProps = {
   text: z.string().optional(),
   preset: z.string().optional().describe('Text style: one of the project’s (get_project lists them: label, label-yellow, headline, name…) or title, subtitle, label, lowerThird, serif.'),
   // Listed as one line (it is checked against styleShape when used): the full shape would double this tool's size.
-  style: z.record(z.string(), z.any()).optional().describe('Text style fields: fontFamily (Inter|Manrope|Roboto Condensed|Noto Serif|Commissioner|Literata + " Variable"), fontWeight, fontSize, color, background (box), padding, radius, align, maxWidth (0.88), stroke, strokeWidth, shadow (true|"soft"), textShadow, boxShadow, italic, uppercase, nowrap, balance, valign (top|middle|bottom: edge at y), anchor (left|center|right: edge at x), lineHeight, letterSpacing.'),
+  style: z.record(z.string(), z.any()).optional().describe('Text style fields: fontFamily (Inter|Manrope|Roboto Condensed|Noto Serif|Commissioner|Literata + " Variable"), fontWeight, fontSize, color, background (box), padding, radius, align, maxWidth (0.88), stroke, strokeWidth, shadow (true|"soft"), textShadow, boxShadow, italic, uppercase, nowrap, balance, valign (top|middle|bottom: edge at y), anchor (left|center|right: edge at x), lineHeight, letterSpacing (px; <1: em).'),
   anim: z.enum(['none', 'fade', 'pop', 'slide-up', 'typewriter', 'chip', 'rise']).optional().describe('chip: label rises and grows in; rise: headline rises in. Leave with fadeOut.'),
   word: z.string().optional().describe('Start when this word is spoken (accents ignored, a prefix is enough); overrides start.'),
   after: z.number().optional().describe('With word: search from this second.'),
@@ -422,10 +426,27 @@ tool('transcribe', 'Transcribe the speech of an asset with word-level timing: fr
   const lines = [];
   for (const t of targets) {
     const a = await whisper.transcribe(id, t, { languageCode: language, engine });
-    lines.push(`- ${a.id} "${a.name}": ${a.transcript.words.length} words (${a.transcript.language || 'language unknown'})`);
+    const gone = a.transcript.dropped || [];
+    lines.push(`- ${a.id} "${a.name}": ${a.transcript.words.length} words (${a.transcript.language || 'language unknown'})${gone.length ? `; left out ${gone.length} line(s) made up from noise: ${gone.slice(0, 5).map((x) => JSON.stringify(x.slice(0, 50))).join(', ')}` : ''}`);
   }
   const how = whisper.transcribeEngine(engine) === 'local' ? 'on this computer (whisper.cpp; word times are approximate, check cuts by ear)' : 'with ElevenLabs Scribe';
   return text(`Transcribed ${how}:\n${lines.join('\n')}\n\nUse get_transcript to read it with timeline times.`);
+});
+
+tool('snap_to_speech', 'Move the cuts of video/audio clips to where sentences start and end (from each file\'s transcript), so nobody is cut off mid-sentence: an in or out point inside a sentence goes to the nearer boundary, earlier or later, at most maxShift seconds. Cuts already in a pause stay. Without ids: every video/audio clip with a transcript.', {
+  project: projectArg,
+  ids: z.array(z.string()).optional(),
+  edges: z.enum(['both', 'in', 'out']).default('both'),
+  maxShift: z.number().default(6).describe('Seconds an edge may move.'),
+  ripple: z.boolean().default(true).describe('Later clips on the same track move with the change in length. Sound of the same shot on another track does not: snap it too.'),
+}, async ({ project, ids, edges, maxShift, ripple }) => {
+  const { result } = mutate(project, 'snap cuts to sentences', (p) => {
+    const list = ids?.length ? ids : m.allClips(p).filter(({ clip }) => m.isMedia(clip) && p.assets[clip.assetId]?.transcript?.words?.length).sort((x, y) => x.clip.start - y.clip.start).map(({ clip }) => clip.id);
+    if (!list.length) throw new Error('No video or audio clip with a transcript on the timeline: transcribe first.');
+    return list.map((id) => ({ id, ...m.snapClipToSpeech(p, id, { edges, maxShift, ripple }) }));
+  });
+  const changed = result.filter((r) => r.moved.length);
+  return text(`${changed.length} of ${result.length} clip(s) changed.\n` + changed.map((r) => `- ${r.id}: ${r.moved.join('; ')}${r.delta ? ` (${r.delta > 0 ? '+' : ''}${r2(r.delta)}s)` : ''}`).join('\n'));
 });
 
 tool('get_transcript', 'Read what is said on the timeline, with timeline times and pauses. Use it to find mistakes, false starts and silences, and to time text and graphics to the speech.', { project: projectArg }, async ({ project }) => {
@@ -1145,7 +1166,7 @@ tool('restore_version', 'Go back to a saved version (undo). The current state is
 if (extra.size) {
   // By topic, names only: the first call with a name gives its description and parameters.
   const TOPICS = [
-    ['Speech', 'check_voice (pitch at sentence ends, pauses, clicks, levels), check_noise (hum, hiss, rumble, crackle), clean_audio (take the noise out), transcribe, get_transcript, fix_transcript, rewrite_transcript, cut_ranges, remove_silences, set_captions (burned-in captions)'],
+    ['Speech', 'check_voice (pitch at sentence ends, pauses, clicks, levels), check_noise (hum, hiss, rumble, crackle), clean_audio (take the noise out), transcribe, get_transcript, fix_transcript, rewrite_transcript, snap_to_speech, cut_ranges, remove_silences, set_captions (burned-in captions)'],
     ['Subtitle files', 'read_subtitles, import_subtitles, export_subtitles, find_material (narration, SRT, photos in a folder)'],
     ['Whole videos', 'make_narrated_video (narration + SRT + pictures), translate_story (another language), deliver (fish-videos handover), list_looks, save_look'],
     ['ElevenLabs', 'list_voices, generate_voiceover, generate_sound (effects, music)'],
@@ -1158,12 +1179,12 @@ if (extra.size) {
   server.registerTool('more', {
     description: `More Montaz tools, run through this one: "tool" alone shows its parameters, then "tool" and "args" ({} for none).\n${list}`,
     inputSchema: { tool: z.enum([...extra.keys()]), args: z.record(z.string(), z.any()).optional() },
-  }, async ({ tool: name, args }) => {
+  }, async ({ tool: name, args }, ex) => {
     const t = extra.get(name);
     if (!args) return text(paramsText(name, t));
     const parsed = z.object(t.shape).safeParse(args);
     if (!parsed.success) return { isError: true, content: [{ type: 'text', text: `Wrong args: ${parsed.error.issues.map((i) => `${i.path.join('.') || 'args'}: ${i.message}`).join('; ')}\n\n${paramsText(name, t)}` }] };
-    return t.run(parsed.data);
+    return t.run(parsed.data, ex);
   });
 }
 

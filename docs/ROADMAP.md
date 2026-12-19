@@ -4,6 +4,12 @@ Where Montaz is going. Nothing here is a promise of dates; it is the order we th
 
 The guiding idea: **anything a person can do by hand, Claude can do with a tool, and the other way round**, on the same project file, with every change undoable.
 
+## Done, not yet released
+
+- **Cuts at sentence ends** from the transcript, and Whisper's made-up lines left out.
+- **Music that gets quieter under speech** (from the transcripts, so wind does not set it off).
+- **Parts of long recordings** imported on their own; slow conversions stop and clean up.
+
 ## Done in 0.6.0
 
 - **Transitions** between clips: crossfade, through black or white, push, wipe, zoom.
@@ -49,7 +55,6 @@ The guiding idea: **anything a person can do by hand, Claude can do with a tool,
 - Burn-in for an imported SRT with the caption styles (not only as text clips).
 
 **Sound**
-- Automatic ducking: music gets quieter under speech.
 - Loudness normalisation for YouTube/Instagram (−14 LUFS) at export.
 - Noise reduction and a "voice clarity" switch, with FFmpeg filters.
 

@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+**Cuts at the end of a sentence**
+- Claude: `snap_to_speech` moves the cuts of video and audio clips to where sentences start and end, from each file's transcript, so nobody is cut off mid-sentence. A cut inside a sentence goes to the nearer end of it (earlier or later, up to 6 seconds); a cut that is already in a pause stays. Later clips on the track move along.
+- Free transcription leaves out what Whisper makes up from wind or silence: subtitle credits ("Υπότιτλοι AUTHORWAVE"), a lone "Ευχαριστώ." with nothing said around it, a line repeated word for word, and long stretches with hardly a word. `transcribe` says what it left out.
+
+**Music that gets quieter under speech**
+- Select a music clip: *Quieter under speech* in the inspector, with how much of its volume is left (35% by default). It follows the transcripts, not the loudness, so wind or noise in the footage does not set it off. It goes down over half a second before someone speaks and comes back up half a second after, in the preview and in the export.
+- Claude: `duck` on `add_clips` and `update_clips` (`null` turns it off).
+
+**Long recordings**
+- Claude: `import_media` with `ranges` converts only the parts of a file that are needed, each as its own clip source. A 2.7K or 4K HEVC recording (GoPro, phones) no longer has to be converted whole.
+- A conversion that takes longer than 25 minutes, or whose request is cancelled, now stops FFmpeg at once and deletes the half-made copy; it used to keep running and writing gigabytes.
+- Converting for playback is faster (x264 *veryfast* instead of *fast*, same quality setting).
+
+**Fixed**
+- Letter spacing of 2 to 4 in a text style made titles enormous: it was read as a multiple of the font size. 1 or more is now canvas pixels; less than 1 is still a fraction of the font size (0.05).
+
 ## 0.6.0
 
 **Transitions between clips**

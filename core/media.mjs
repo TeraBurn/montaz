@@ -26,9 +26,13 @@ export function ffmpegPath() {
   return (cachedFfmpeg = 'ffmpeg');
 }
 
-export function run(args, { input = null, binary = false, onStderr = null } = {}) {
+export function run(args, { input = null, binary = false, onStderr = null, signal = null } = {}) {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason || new Error('Stopped.'));
     const child = spawn(ffmpegPath(), args, { windowsHide: true });
+    // Stopped (a time limit, or the request was cancelled): FFmpeg is ended at once, not left writing.
+    const stop = () => child.kill();
+    signal?.addEventListener('abort', stop, { once: true });
     const out = [];
     let err = '';
     child.stdout.on('data', (d) => out.push(d));
@@ -39,6 +43,8 @@ export function run(args, { input = null, binary = false, onStderr = null } = {}
     });
     child.on('error', (e) => reject(new Error(`FFmpeg could not be started (${e.message}).`)));
     child.on('close', (code) => {
+      signal?.removeEventListener('abort', stop);
+      if (signal?.aborted) return reject(signal.reason || new Error('Stopped.'));
       const stdout = Buffer.concat(out);
       resolve({ code, stdout: binary ? stdout : stdout.toString(), stderr: err });
     });
@@ -120,12 +126,91 @@ export async function smallImage(file, width = 380) {
   return 'data:image/webp;base64,' + data;
 }
 
+const stamp = (t) => `${Math.floor(t / 60)}m${(t % 60).toFixed(1).padStart(4, '0')}s`;
+
+/**
+ * A signal that stops after `minutes` or when `signal` stops (the MCP request was cancelled). Its reason says which.
+ */
+function limit(minutes, signal, what) {
+  const ctl = new AbortController();
+  const timer = minutes > 0 ? setTimeout(() => ctl.abort(new Error(`Converting ${what} took more than ${minutes} minutes, so it was stopped and the half-made copy deleted. Import only the parts you need (ranges), they convert in a fraction of the time.`)), minutes * 60000) : null;
+  const onStop = () => ctl.abort(new Error(`Converting ${what} was stopped (the request was cancelled); the half-made copy was deleted.`));
+  if (signal) signal.aborted ? onStop() : signal.addEventListener('abort', onStop, { once: true });
+  return { signal: ctl.signal, done: () => (clearTimeout(timer), signal?.removeEventListener('abort', onStop)) };
+}
+
+/** Runs one FFmpeg conversion into `out`; on failure or when stopped, nothing half-written is left behind. */
+async function convert(args, out, { minutes, signal, what }) {
+  const l = limit(minutes, signal, what);
+  try {
+    const r = await run(args, { signal: l.signal });
+    if (r.code !== 0) throw new Error(`Could not convert ${what}: ${r.stderr.slice(-300)}`);
+  } catch (e) {
+    fs.rmSync(out, { force: true });
+    throw e;
+  } finally {
+    l.done();
+  }
+}
+
+const VIDEO_COPY = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart'];
+
+/**
+ * Parts of one long recording as their own assets: each range (source seconds) becomes a converted copy of just that
+ * part, so a 30-minute 2.7K HEVC file is not converted whole when three minutes of it are used.
+ */
+async function importRanges(projectId, p, file, ranges, { minutes, signal }) {
+  const info = await probe(file);
+  if (info.type !== 'video' && info.type !== 'audio') throw new Error(`"${path.basename(file)}" is not a video or audio file; ranges are for recordings.`);
+  const added = [];
+  for (const r of ranges) {
+    const start = Math.max(0, Number(r.start) || 0);
+    const end = Math.min(info.duration || Infinity, Number(r.end));
+    if (!(end - start >= 0.1)) throw new Error(`The range ${r.start}–${r.end} s is not inside "${path.basename(file)}" (${Math.round(info.duration * 100) / 100} s long).`);
+    const existing = Object.values(p.assets).find((a) => a.source && path.resolve(a.source.path) === file && Math.abs(a.source.start - start) < 0.01 && Math.abs(a.source.end - end) < 0.01);
+    if (existing) {
+      added.push(existing);
+      continue;
+    }
+    const ext = path.extname(file);
+    const label = `${stamp(start)}-${stamp(end)}`;
+    const out = mediaFile(projectId, `${path.basename(file, ext)}.${label}${info.type === 'video' ? '.mp4' : '.m4a'}`);
+    const what = `${path.basename(file)} ${label}`;
+    const args = ['-y', '-v', 'error', '-ss', String(start), '-i', file, '-t', String(end - start), '-map', '0:v:0?', '-map', '0:a:0?'];
+    args.push(...(info.type === 'video' ? VIDEO_COPY : ['-vn', '-c:a', 'aac', '-b:a', '192k']), out);
+    await convert(args, out, { minutes, signal, what });
+    const got = await probe(out);
+    const asset = {
+      id: uid('a'),
+      type: got.type,
+      name: `${path.basename(file)} [${label}]`,
+      path: path.relative(projectDir(projectId), out).split(path.sep).join('/'),
+      duration: got.duration,
+      width: got.width,
+      height: got.height,
+      fps: got.fps,
+      hasAudio: got.hasAudio,
+      source: { path: file, start: Math.round(start * 1000) / 1000, end: Math.round(end * 1000) / 1000 },
+    };
+    p.assets[asset.id] = asset;
+    saveProject(p);
+    added.push(asset);
+  }
+  return added;
+}
+
 /**
  * Adds files to a project. Files stay where they are (videos are big); only what Chromium can't play
- * (HEVC from phones, ProRes, …) gets an H.264 proxy inside the project.
+ * (HEVC from phones, ProRes, …) gets an H.264 proxy inside the project. With `ranges` (one file only), just those
+ * parts are converted, each as its own asset. `timeoutMinutes` stops a conversion that takes longer; `signal` stops it
+ * when the request is cancelled. Either way FFmpeg is ended and the half-made file deleted.
  */
-export async function importMedia(projectId, paths, { copy = false } = {}) {
+export async function importMedia(projectId, paths, { copy = false, ranges = null, timeoutMinutes = 0, signal = null } = {}) {
   const p = loadProject(projectId);
+  if (ranges?.length) {
+    if (paths.length !== 1) throw new Error('ranges are for one file at a time.');
+    return importRanges(projectId, p, path.resolve(paths[0]), ranges, { minutes: timeoutMinutes, signal });
+  }
   const added = [];
   for (const raw of paths) {
     const file = path.resolve(raw);
@@ -170,11 +255,14 @@ export async function importMedia(projectId, paths, { copy = false } = {}) {
     const needsProxy = (info.type === 'video' && !WEB_VIDEO_CODECS.has(info.videoCodec)) || (info.type === 'audio' && !WEB_AUDIO_EXT.has(ext));
     if (needsProxy) {
       const out = mediaFile(projectId, path.basename(file, ext) + (info.type === 'video' ? '.proxy.mp4' : '.proxy.m4a'));
-      const args = info.type === 'video'
-        ? ['-y', '-i', file, '-c:v', 'libx264', '-preset', 'fast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', out]
-        : ['-y', '-i', file, '-c:a', 'aac', '-b:a', '192k', out];
-      const r = await run(args);
-      if (r.code !== 0) throw new Error(`Could not convert "${asset.name}" for playback: ${r.stderr.slice(-300)}`);
+      const args = info.type === 'video' ? ['-y', '-v', 'error', '-i', file, ...VIDEO_COPY, out] : ['-y', '-v', 'error', '-i', file, '-c:a', 'aac', '-b:a', '192k', out];
+      // Files converted before this one stay imported (saved below as each finishes).
+      try {
+        await convert(args, out, { minutes: timeoutMinutes, signal, what: `"${asset.name}"` });
+      } catch (e) {
+        if (added.length) saveProject(p);
+        throw e;
+      }
       asset.proxy = path.relative(projectDir(projectId), out).split(path.sep).join('/');
     }
     p.assets[asset.id] = asset;

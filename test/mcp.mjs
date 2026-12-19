@@ -60,10 +60,11 @@ const call = async (name, args = {}) => {
 const tools = await client.listTools();
 listed = new Set(tools.tools.map((t) => t.name));
 console.log(`${tools.tools.length} tools: ${[...listed].join(', ')}`);
-// What every message carries: the listed tools and the instructions. Keep it small (it was ~43,000 characters).
+// What every message carries: the listed tools and the instructions. Keep it small (it was ~43,000 characters;
+// 20,338 since import ranges and music ducking).
 const carried = JSON.stringify(tools.tools).length + (client.getInstructions() || '').length;
 console.log(`Tool list + instructions: ${carried} characters`);
-if (!packaged && (carried > 20000 || tools.tools.length > 16)) throw new Error(`The tool list grew to ${carried} characters / ${tools.tools.length} tools`);
+if (!packaged && (carried > 20500 || tools.tools.length > 16)) throw new Error(`The tool list grew to ${carried} characters / ${tools.tools.length} tools`);
 if (!packaged) {
   const help = await call('more', { tool: 'save_look' });
   if (!/args:\n- name: string/.test(help.txt) || !/- base\?/.test(help.txt)) throw new Error('more without args should list the parameters');
@@ -299,6 +300,23 @@ if (!enp.txt.includes('text="The rainbow wrasse"') || !enp.txt.includes('text="c
 if (!/\nThe rainbow wrasse changes sex\.\n/.test(enSub.txt.replace(/\r/g, '')) || /μαύρη|Ο γύλος/.test(enSub.txt)) throw new Error(`English subtitles unexpected:\n${enSub.txt}`);
 const enSheet = await call('render_frames', { project: 'Γύλος – Short (EN)', times: [1, 4], sheet: true });
 fs.writeFileSync(path.join(process.env.MONTAZ_TEST_OUT || tmp, 'mcp-english.jpg'), Buffer.from(enSheet.imgs[0].data, 'base64'));
+
+// Parts of a long recording, a cut moved to the end of a sentence, music that gets quieter under the voice.
+await call('create_project', { name: 'Ρόδος', format: '16:9' });
+const partsImp = await call('import_media', { paths: [clip], ranges: [{ start: 0.5, end: 2 }, { start: 3, end: 4.5 }] });
+if (!/Imported 2 part\(s\)/.test(partsImp.txt) || !/3–4\.5s of the file/.test(partsImp.txt)) throw new Error('import with ranges should give two parts');
+const partId = partsImp.txt.match(/- (\S+) \| video/)[1];
+const vo = await call('generate_voiceover', { project: 'Ρόδος', text: 'Πάμε για μπάνιο. Το νερό είναι κρύο.', voiceId: 'test-voice', start: 0 });
+const voClip = vo.txt.match(/as clip (\S+) /)[1];
+await call('update_clips', { project: 'Ρόδος', updates: [{ id: voClip, duration: 1.2 }] });
+const snappedVo = await call('more', { tool: 'snap_to_speech', args: { project: 'Ρόδος', ids: [voClip] } });
+if (!/1 of 1 clip\(s\) changed/.test(snappedVo.txt) || !/out 1\.2 → 0\.8 \(before "Το νερό/.test(snappedVo.txt)) throw new Error('the cut should go back to the end of the first sentence');
+await call('add_clips', { project: 'Ρόδος', clips: [{ asset: partId, start: 0, volume: 0.3, duck: 0.35 }] });
+if (!/duck=0\.35 under speech/.test((await call('get_project', { project: 'Ρόδος' })).txt)) throw new Error('the project should say the music ducks');
+const duckEx = await call('export_video', { project: 'Ρόδος', quality: 'draft' });
+const duckJob = duckEx.txt.match(/jobId "([^"]+)"/);
+const duckDone = duckJob ? await call('export_status', { jobId: duckJob[1], wait: 55 }) : duckEx;
+if (!/\.mp4/.test(duckDone.txt) || /fail|error/i.test(duckDone.txt)) throw new Error('the export with ducked music should work');
 
 await client.close();
 fake.close();

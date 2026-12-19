@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { assetPath, loadProject } from '../core/project.mjs';
 import { ffmpegPath } from '../core/media.mjs';
-import { clipEnd, projectDuration } from '../shared/model.js';
+import { clipEnd, duckExpression, projectDuration, speechRanges } from '../shared/model.js';
 import { cancelJob, readStatus, startJob } from '../core/render-client.mjs';
 
 const even = (n) => Math.max(2, Math.round(n / 2) * 2);
@@ -38,6 +38,9 @@ function audioPlan(p, projectId, start, end) {
       while (s > 2) (f.push('atempo=2'), (s /= 2));
       if (Math.abs(s - 1) > 0.001) f.push(`atempo=${s}`);
       if (c.volume !== 1) f.push(`volume=${c.volume}`);
+      // Music that gets quieter while someone speaks: a gain that follows the transcripts, worked out per audio frame.
+      const duck = c.duck != null ? duckExpression(c, speechRanges(p, c.duckRamp > 0 ? c.duckRamp : 0.5), a, b - a) : null;
+      if (duck) f.push(`volume='${duck}':eval=frame`);
       if (c.fadeIn > 0 && a === c.start) f.push(`afade=t=in:st=0:d=${c.fadeIn}`);
       if (c.fadeOut > 0 && b === clipEnd(c)) f.push(`afade=t=out:st=${Math.max(0, b - a - c.fadeOut)}:d=${c.fadeOut}`);
       const delay = Math.round((a - start) * 1000);
@@ -328,7 +331,14 @@ export async function runJob(job, baseUrl, token) {
     fs.mkdirSync(path.dirname(job.output), { recursive: true });
     const args = ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list];
     if (audio) args.push(...audio.inputs);
-    if (audio?.filter) args.push('-filter_complex', audio.filter);
+    if (audio?.filter) {
+      // A long mix (many ducked stretches) goes in a file: Windows cuts command lines at 32 000 characters.
+      if (audio.filter.length > 6000) {
+        const script = path.join(tmp, 'mix.txt');
+        fs.writeFileSync(script, audio.filter);
+        args.push('-filter_complex_script', script);
+      } else args.push('-filter_complex', audio.filter);
+    }
     args.push('-map', '0:v');
     if (audio) args.push('-map', audio.map, '-c:a', 'aac', '-b:a', '192k', '-ar', '48000');
     args.push('-c:v', 'copy', '-t', String(total / fps), '-movflags', '+faststart', job.output);

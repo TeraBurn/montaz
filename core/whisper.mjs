@@ -12,6 +12,7 @@ import { readZipFiles } from './bundle.mjs';
 import * as eleven from './elevenlabs.mjs';
 import { run } from './media.mjs';
 import { assetPath, loadProject, mediaFile, saveProject } from './project.mjs';
+import { dropPhantoms } from '../shared/model.js';
 
 /** whisper.cpp's own Windows builds (release v1.9.6 = nightly b5907 of github.com/ggml-org/whisper.cpp). */
 const BUILDS = {
@@ -288,11 +289,12 @@ export async function transcribeLocal(projectId, assetId, { languageCode, model 
     }
     const json = JSON.parse(fs.readFileSync(base + '.json', 'utf8'));
     const language = json.result?.language || lang2(languageCode).replace('auto', '');
-    const words = wordsFromWhisper(json);
+    // Lines made up from wind or silence ("Υπότιτλοι AUTHORWAVE", a lone "Ευχαριστώ.") are left out.
+    const { words, dropped } = dropPhantoms(wordsFromWhisper(json));
     // Greek asks with ";", whisper writes "?".
     if (language === 'el') for (const w of words) w.text = w.text.replace(/\?/g, ';');
     const fresh = loadProject(projectId);
-    fresh.assets[assetId].transcript = { language, source: 'whisper', model: k, words };
+    fresh.assets[assetId].transcript = { language, source: 'whisper', model: k, words, ...(dropped.length ? { dropped } : {}) };
     saveProject(fresh);
     return fresh.assets[assetId];
   } finally {

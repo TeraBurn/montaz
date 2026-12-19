@@ -684,6 +684,8 @@ function Inspector({ project }: { project: Project }) {
         {(c.type === 'audio' || asset?.hasAudio) && <>
           <Field label={t('Volume')}><Slider value={c.volume ?? 1} min={0} max={2} onChange={(v) => set({ volume: v })} /></Field>
           <label className="check"><input type="checkbox" checked={!!c.muted} onChange={(e) => set({ muted: e.target.checked })} /> {t('Mute')}</label>
+          <label className="check"><input type="checkbox" checked={c.duck != null} onChange={(e) => set({ duck: e.target.checked ? 0.35 : null })} /> {t('Quieter under speech')}</label>
+          {c.duck != null && <Field label={t('Under speech')}><Slider value={c.duck} min={0} max={1} onChange={(v) => set({ duck: v })} /></Field>}
         </>}
       </>}
       {media && (c.type === 'audio' || asset?.hasAudio) && <CleanSound key={asset?.cleanOf || c.assetId} project={project} clip={c} />}

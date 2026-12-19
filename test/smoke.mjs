@@ -219,4 +219,68 @@ ok(boxStart[1] > 180 && boxStart[0] < 80 && boxEnd[1] > 180 && boxEndLeft[1] < 6
 const [wipeLeft, wipeRight] = await Promise.all([pixel(tf[5], 100, 180), pixel(tf[5], 540, 180)]);
 ok(wipeLeft[0] > 200 && wipeRight[0] < 60, `a wipe from the left: the new clip on the left half only (${wipeLeft} / ${wipeRight})`);
 
+console.log('9. sentences, music under speech, parts of long recordings');
+const W = (text, start, end) => ({ text, start, end });
+const said = [W('Πάμε', 1, 1.3), W('για', 1.35, 1.5), W('μπάνιο.', 1.55, 2.1), W('Το', 3.5, 3.6), W('νερό', 3.65, 3.9), W('είναι', 3.95, 4.2), W('κρύο.', 4.25, 4.8), W('Έλα', 6, 6.3), W('γρήγορα!', 6.35, 7)];
+const ss = model.sentencesOf(said);
+ok(ss.length === 3 && ss[1].text === 'Το νερό είναι κρύο.', `three sentences (${ss.map((s) => s.text).join(' | ')})`);
+let sn = model.snapToSentences(said, 3.8, 5.5);
+ok(sn.in === 3.35 && sn.out === 5.5, `a cut in mid-sentence goes back to its start, one in a pause stays (${sn.in}–${sn.out})`);
+sn = model.snapToSentences(said, 0, 4.6);
+ok(sn.in === 0 && sn.out === 5.1, `an out point just before a sentence ends goes to its end (${sn.out})`);
+sn = model.snapToSentences(said, 0, 3.7);
+ok(sn.out === 2.4, `an out point just after a sentence starts goes back before it (${sn.out})`);
+sn = model.snapToSentences(said, 0, 3.7, { maxShift: 0.5 });
+ok(sn.out === 3.7 && !sn.moved.length, 'no further than maxShift');
+const noisy = [...said, W('Υπότιτλοι', 8.5, 9.3), W('AUTHORWAVE', 9.3, 10), W('Ευχαριστώ.', 12, 12.6), W('Έλα', 14.5, 14.8), W('γρήγορα!', 14.85, 15), W('Έλα', 16, 16.3), W('γρήγορα!', 16.35, 17)];
+const dp = model.dropPhantoms(noisy);
+ok(dp.words.length === said.length + 2 && dp.dropped.length === 3 && dp.dropped[0] === 'Υπότιτλοι AUTHORWAVE', `made-up lines are left out (${dp.dropped.join(' | ')})`);
+ok(model.dropPhantoms(said).words === said, 'real speech is left alone');
+
+let talk = store.createProject('Speech cuts', '16:9', 30);
+const [speech] = await importMedia(talk.id, [video]);
+talk = store.loadProject(talk.id);
+talk.assets[speech.id].transcript = { language: 'el', words: said.filter((w) => w.end < 6) };
+const c1 = model.addClip(talk, { assetId: speech.id, start: 0, in: 0, duration: 4 }, 'V1');
+const c2 = model.addClip(talk, { assetId: speech.id, start: 4, in: 5, duration: 1 }, 'V1');
+const snapped = model.snapClipToSpeech(talk, c1.id, { ripple: true });
+ok(snapped.clip.duration === 5.1 && snapped.delta === 1.1 && model.findClip(talk, c2.id).clip.start === 5.1, `the clip ends after its sentence and the next one moves along (${snapped.moved.join('; ')})`);
+
+const duckRanges = model.speechRanges(talk);
+ok(duckRanges.length === 2 && duckRanges[0].start === 1 && duckRanges[1].end === 4.8, `speech from 1 to 2.1 and 3.5 to 4.8 s (${JSON.stringify(duckRanges)})`);
+const [bed] = await importMedia(talk.id, [tone]);
+talk.assets[bed.id] = bed;
+const music = model.addClip(talk, { assetId: bed.id, start: 0, volume: 0.3, duck: 0.35 }, 'A2');
+ok(model.speechRanges(talk).length === 2, 'music that ducks is not speech itself');
+const g = (t) => Math.round(model.duckGain(music, duckRanges, t) * 1000) / 1000;
+ok(g(0.2) === 1 && g(0.75) === 0.675 && g(2) === 0.35 && g(5.05) === 0.675 && g(5.6) === 1, `the music goes down over 0.5 s, stays down, comes back (${[0.2, 0.75, 2, 5.05, 5.6].map(g)})`);
+// The same curve as FFmpeg draws it at export: a steady tone, measured every 0.1 s.
+const expr = model.duckExpression(music, duckRanges, 0, 6);
+r = await run(['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=6', '-af', `volume='${expr}':eval=frame`, '-f', 's16le', '-ac', '1', 'pipe:1'], { binary: true });
+const rms = (t) => {
+  const a = Math.round(t * 48000), b = a + 4800;
+  let s = 0;
+  for (let i = a; i < b; i++) s += r.stdout.readInt16LE(i * 2) ** 2;
+  return Math.sqrt(s / (b - a));
+};
+const full = rms(0.1);
+const ratio = (t) => Math.round((rms(t) / full) * 100) / 100;
+ok(r.code === 0 && Math.abs(ratio(2) - 0.35) < 0.03 && Math.abs(ratio(5.7) - 1) < 0.03 && ratio(0.7) > 0.5 && ratio(0.7) < 0.9, `FFmpeg follows it (${[0.7, 2, 5.7].map(ratio)})`);
+
+const parts = await importMedia(talk.id, [video], { ranges: [{ start: 1, end: 2.5 }, { start: 3, end: 5 }] });
+ok(parts.length === 2 && Math.abs(parts[0].duration - 1.5) < 0.1 && Math.abs(parts[1].duration - 2) < 0.1 && parts[1].source.start === 3, `two parts of a recording, each its own asset (${parts.map((a) => a.name).join(', ')})`);
+const again = await importMedia(talk.id, [video], { ranges: [{ start: 3, end: 5 }] });
+ok(again[0].id === parts[1].id, 'the same part is not converted twice');
+// A conversion stopped half way: FFmpeg ends at once and leaves nothing behind.
+const slow = path.join(tmp, 'slow.avi');
+r = await run(['-y', '-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=30:duration=40', '-c:v', 'mpeg4', '-q:v', '8', slow]);
+ok(r.code === 0, 'a file that needs converting');
+const stopper = new AbortController();
+setTimeout(() => stopper.abort(), 400);
+const stopAt = Date.now();
+let stopped = '';
+try { await importMedia(talk.id, [slow], { signal: stopper.signal }); } catch (e) { stopped = e.message; }
+const left = fs.readdirSync(path.join(store.projectDir(talk.id), 'media')).filter((f) => f.startsWith('slow'));
+ok(/stopped/.test(stopped) && Date.now() - stopAt < 5000 && !left.length && !Object.values(store.loadProject(talk.id).assets).some((a) => a.name === 'slow.avi'), `a cancelled import stops within moments and deletes its half-made copy (${Date.now() - stopAt} ms)`);
+
 console.log(`\nAll good. Output in ${out} (job ${id})`);

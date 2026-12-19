@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { mediaUrl } from './api';
 import lottieSource from 'lottie-web/build/player/lottie_light.min.js?raw';
 import type { Asset, Clip, Project } from './types';
-import { captionLines, findClip, pictureRect, swimAt, trackTransitions, transformAt, transitionLook, unit, upper } from '../shared/model.js';
+import { captionLines, duckGain, findClip, pictureRect, speechRanges, swimAt, trackTransitions, transformAt, transitionLook, unit, upper } from '../shared/model.js';
 
 interface Props {
   project: Project;
@@ -32,7 +32,19 @@ function fadeOf(clip: Clip, local: number) {
 
 // ---------- video and audio elements ----------
 
-function useMediaSync(ref: React.RefObject<HTMLMediaElement | null>, clip: Clip, asset: Asset, time: number, playing: boolean, active: boolean, render: boolean, trackMuted: boolean, silent = false) {
+// Where someone speaks, worked out once per version of the project (music that ducks follows it).
+const speechCache = new WeakMap<Project, Map<number, { start: number; end: number }[]>>();
+function duckAt(project: Project, clip: Clip, t: number) {
+  if (clip.duck == null) return 1;
+  const ramp = clip.duckRamp && clip.duckRamp > 0 ? clip.duckRamp : 0.5;
+  let byRamp = speechCache.get(project);
+  if (!byRamp) speechCache.set(project, (byRamp = new Map()));
+  let ranges = byRamp.get(ramp);
+  if (!ranges) byRamp.set(ramp, (ranges = speechRanges(project, ramp)));
+  return duckGain(clip, ranges, t);
+}
+
+function useMediaSync(ref: React.RefObject<HTMLMediaElement | null>, project: Project, clip: Clip, asset: Asset, time: number, playing: boolean, active: boolean, render: boolean, trackMuted: boolean, silent = false) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -47,7 +59,7 @@ function useMediaSync(ref: React.RefObject<HTMLMediaElement | null>, clip: Clip,
       if (Math.abs(el.currentTime - inPoint) > 0.05 && !el.seeking) el.currentTime = Math.min(inPoint, max);
       return;
     }
-    const vol = clip.muted || trackMuted || silent ? 0 : (clip.volume ?? 1) * fadeOf(clip, local);
+    const vol = clip.muted || trackMuted || silent ? 0 : (clip.volume ?? 1) * fadeOf(clip, local) * duckAt(project, clip, time);
     el.muted = render || vol <= 0;
     el.volume = clamp(vol, 0, 1);
     if (render) {
@@ -71,7 +83,7 @@ function useMediaSync(ref: React.RefObject<HTMLMediaElement | null>, clip: Clip,
 
 function VideoEl(props: { project: Project; clip: Clip; asset: Asset; time: number; playing: boolean; active: boolean; render: boolean; trackMuted: boolean; silent?: boolean; style: CSSProperties }) {
   const ref = useRef<HTMLVideoElement>(null);
-  useMediaSync(ref, props.clip, props.asset, props.time, props.playing, props.active, props.render, props.trackMuted, props.silent);
+  useMediaSync(ref, props.project, props.clip, props.asset, props.time, props.playing, props.active, props.render, props.trackMuted, props.silent);
   const src = mediaUrl(props.project.id, props.asset.id);
   if (!props.render) return <video ref={ref} src={src} preload="auto" playsInline style={props.style} />;
   // When exporting, the video element only decodes. Each frame is copied onto the canvas next to it (see
@@ -87,7 +99,7 @@ function VideoEl(props: { project: Project; clip: Clip; asset: Asset; time: numb
 
 function AudioEl(props: { project: Project; clip: Clip; asset: Asset; time: number; playing: boolean; active: boolean; trackMuted: boolean }) {
   const ref = useRef<HTMLAudioElement>(null);
-  useMediaSync(ref, props.clip, props.asset, props.time, props.playing, props.active, false, props.trackMuted);
+  useMediaSync(ref, props.project, props.clip, props.asset, props.time, props.playing, props.active, false, props.trackMuted);
   return <audio ref={ref} src={mediaUrl(props.project.id, props.asset.id)} preload="auto" />;
 }
 
@@ -222,6 +234,12 @@ function LottieEl({ project, clip, asset, local, width, height }: { project: Pro
 
 // ---------- text ----------
 
+/** Letter spacing: 1 or more is canvas pixels (2–4 is a wide title); less than 1 is a fraction of the font size (0.05 em). */
+function letterSpacingCss(v: number | undefined, u: number) {
+  if (!v) return undefined;
+  return Math.abs(v) >= 1 ? v * u : `${v}em`;
+}
+
 function textCss(style: NonNullable<Clip['style']>, u: number, W: number): CSSProperties {
   const size = (style.fontSize || 64) * u;
   const css: CSSProperties = {
@@ -230,7 +248,7 @@ function textCss(style: NonNullable<Clip['style']>, u: number, W: number): CSSPr
     fontStyle: style.italic ? 'italic' : undefined,
     fontSize: size,
     lineHeight: style.lineHeight || 1.15,
-    letterSpacing: style.letterSpacing ? `${style.letterSpacing}em` : undefined,
+    letterSpacing: letterSpacingCss(style.letterSpacing, u),
     color: style.color || '#fff',
     textAlign: style.align || 'center',
     whiteSpace: style.nowrap ? 'pre' : 'pre-wrap',

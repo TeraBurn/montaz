@@ -26,7 +26,7 @@ The main tools are listed directly (projects, media, clips, `make_story`, `check
 4. Picture: `add_clips` on V1, one clip per sentence or idea, timed to the voiceover's timings so each cut lands at the start of a sentence. Still images get `motion` (`{from:{scale:1},to:{scale:1.15}}`, alternate direction) so nothing sits still. The last clip ends with the voice plus about 0.5s.
 5. `set_captions` `{enabled:true, preset:"bold"}`; put them where the subject is not (y around 0.72–0.8 for 9:16).
 6. A title in the first seconds (`add_clips`, type `text`, preset `title`, `anim:"pop"`); name labels as `lowerThird`.
-7. Music: `generate_sound` kind `music`, volume about 0.12 under a voice, as long as the video.
+7. Music: `generate_sound` kind `music`, volume about 0.12 under a voice, as long as the video. Under recorded speech with pauses (a vlog, an interview), give it volume about 0.3 and `duck: 0.35` instead: it drops to about 0.11 while the transcripts say someone speaks (wind does not set it off).
 8. `render_frames`, fix what is off, then `export_video`.
 
 ### A finished video from narration that already exists (one call)
@@ -69,11 +69,16 @@ For a video made with make_story. You translate; ElevenLabs reads every sentence
 3. Run it without dryRun. It reports the new length against the original and any Notes (a word it could not find). Then `check_voice`, `check_layout`, `render_frames` as for any story.
 
 ### Clean up a talking recording
-1. `transcribe`, then `get_transcript`. `engine: "local"` is free and private (whisper.cpp) but its word times are rougher: check cuts by ear. The first local run downloads about 580 MB: tell the person and wait for their yes. ElevenLabs is the most accurate and uses credits.
+1. `transcribe`, then `get_transcript`. `engine: "local"` is free and private (whisper.cpp) but its word times are rougher: check cuts by ear. The first local run downloads about 580 MB: tell the person and wait for their yes. ElevenLabs is the most accurate and uses credits. Local transcription leaves out lines Whisper invents from wind or silence and says which.
 2. Plain pauses: `remove_silences` (defaults are gentle; `minSilence` 0.6, `keep` 0.15).
 3. Mistakes and false starts: read the transcript, find repeated openings and abandoned sentences, and `cut_ranges` them (keep the last, complete take; cut from the start of the first word to the start of the kept one).
 4. `get_transcript` again to verify the result reads well. Fix wrong words with `fix_transcript`.
 5. Background noise (a recorded voice, not an ElevenLabs one): `check_noise` (via `more`) listens to the pauses and names what is there (hum, hiss, rumble, crackle, clipping) with the preset to use. `clean_audio {preset}` cleans a copy and switches the clips to it (`original` switches back). Use the preset it advises; `strong` only when several noises are there. `isolate` (the ElevenLabs Voice Isolator, for music, people or street behind the voice) costs about 1,000 credits a minute: tell the person and wait for their yes. Clipping cannot be cleaned: say so (the voice was recorded too loud).
+
+### Holiday or family footage (long camera files, people talking)
+1. Long 2.7K/4K HEVC files (GoPro, phones) take very long to convert whole: `import_media` with `ranges` (source seconds) for the parts the person wants; each part is its own asset.
+2. `transcribe` the parts with speech, `add_clips` them, then `snap_to_speech` (via `more`) so no clip starts or ends mid-sentence. Snap sound of the same shot on other tracks too.
+3. Music with `duck` (step 7 above), then `render_frames` and `export_video`.
 
 ### Repurpose landscape → vertical
 `duplicate_project` first, then `update_project` `{format:"9:16"}`. Video clips with `fit:"cover"` re-crop by themselves: check with `render_frames` and shift `x` where the subject is off-centre. Raise captions' size and move text into the safe middle (keep clear of the top 10% and bottom 18%).
