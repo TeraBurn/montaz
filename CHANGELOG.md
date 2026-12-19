@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
 
 **Cuts at the end of a sentence**
 - Claude: `snap_to_speech` moves the cuts of video and audio clips to where sentences start and end, from each file's transcript, so nobody is cut off mid-sentence. A cut inside a sentence goes to the nearer end of it (earlier or later, up to 6 seconds); a cut that is already in a pause stays. Later clips on the track move along.
