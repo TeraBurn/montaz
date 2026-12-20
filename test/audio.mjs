@@ -35,8 +35,10 @@ const make = async (name, noise = null, extra = []) => {
 const files = {
   clean: await make('clean.wav'),
   hum: await make('hum.wav', "aevalsrc='0.006*sin(2*PI*50*t)+0.003*sin(2*PI*100*t)+0.002*sin(2*PI*150*t)':s=48000"),
-  hiss: await make('hiss.wav', 'anoisesrc=c=white:a=0.02:r=48000,highpass=f=3000'),
-  rumble: await make('rumble.wav', 'anoisesrc=c=brown:a=1:r=48000,lowpass=f=90,volume=0.15'),
+  hiss: await make('hiss.wav', 'anoisesrc=c=white:a=0.02:r=48000:s=1,highpass=f=3000'),
+  // Made the same on every run (s is the seed). In the second one the rumble breaks nearly every pause into short pieces.
+  rumble: await make('rumble.wav', 'anoisesrc=c=brown:a=1:r=48000:s=1,lowpass=f=90,volume=0.15'),
+  gusts: await make('gusts.wav', 'anoisesrc=c=brown:a=1:r=48000:s=49,lowpass=f=90,volume=0.15'),
   clicks: await make('clicks.wav', "aevalsrc='if(lt(random(0),0.00004),0.3*(random(1)-0.5),0)+0.0005*(random(2)-0.5)':s=48000"),
 };
 
@@ -45,7 +47,7 @@ try {
   const an = {};
   for (const [k, f] of Object.entries(files)) an[k] = clean.analyzeNoise(await clean.readSamples(f));
   ok(an.clean.measured && !an.clean.findings.length && an.clean.advice === null, `a voice that pauses in digital silence (generated) is clean`);
-  const quiet = clean.analyzeNoise(await clean.readSamples(await make('quiet.wav', 'anoisesrc=c=pink:a=0.0007:r=48000')));
+  const quiet = clean.analyzeNoise(await clean.readSamples(await make('quiet.wav', 'anoisesrc=c=pink:a=0.0007:r=48000:s=1')));
   ok(quiet.pauseSeconds > 3 && !quiet.findings.length && quiet.advice === null, `a quiet room under a voice is clean (noise ${quiet.floorDb} dB)`);
   const steady = new Float32Array(48000 * 4).map((_, i) => 0.3 * Math.sin((2 * Math.PI * 140 * i) / 24000));
   const ns = clean.analyzeNoise(steady);
@@ -53,6 +55,7 @@ try {
   ok(an.hum.hum === 50 && an.hum.advice === 'hum', `50 Hz mains hum is found (${an.hum.findings})`);
   ok(an.hiss.hiss && an.hiss.advice === 'hiss', `hiss is found (${an.hiss.findings})`);
   ok(an.rumble.rumble && an.rumble.advice === 'rumble', `low rumble is found (${an.rumble.findings})`);
+  ok(an.gusts.rumble && an.gusts.advice === 'rumble', `and when it breaks the pauses into short pieces (${an.gusts.findings})`);
   ok(an.clicks.crackle && an.clicks.advice === 'crackle', `clicks are found (${an.clicks.clicksPerMin} a minute)`);
   ok(!an.hum.crackle && !an.hiss.crackle && !an.rumble.crackle && !an.clean.crackle, 'steady noises and the voice are not taken for clicks');
 

@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.8.1
+## 0.8.2
 
-(0.8.0 was never released.)
+(0.8.0 and 0.8.1 were never released.)
 
 **Finding moments**
 - *Find shots* on a video or audio clip marks gunshots and other sudden loud sounds on the timeline; a click on the list goes there. In video it also sees the kick that throws the picture off, so shots through a scope camera are found in files without sound. Moments that may be something else get a question mark.
@@ -28,6 +28,9 @@
 - *Automatic* measures a clip and sets its correction; *Match the others to this* gives every other video clip the look of the selected one. Both look at a few frames of each clip: black and white levels, brightness, colour cast and saturation. The black frame around a scope camera's round picture is left out.
 - The preview and the exported video use the same drawing code.
 - Claude: `grade_clips` gives several clips the same correction (and reads a `.cube` from its path); `grade` on `add_clips` and `update_clips`. `match_color` brings many clips to one common look, or to a reference clip's.
+
+**Fixed**
+- *Check for noise* sometimes called a low rumble (wind, traffic) plain steady noise and suggested the wrong cleaning, when the rumble broke the pauses into short pieces.
 
 ## 0.7.0
 

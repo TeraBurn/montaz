@@ -122,9 +122,10 @@ export function analyzeNoise(x) {
   };
   let runs = pausesIn(lev);
   // A low rumble swings so much from one 20 ms frame to the next that its pauses break up: then look again with the
-  // level over 100 ms (the median of five frames). Not when the sound stops in digital silence: there the quiet
+  // level over 100 ms (the median of five frames). The same when the pieces are too short to take a spectrum of. Not when the sound stops in digital silence: there the quiet
   // frames are a clean voice's fades and breaths, which the longer view would take for noise.
-  if (runs.reduce((n, [x, y]) => n + y - x, 0) < 25 && digitalSilence <= 0.02) {
+  const spectra = (found) => found.reduce((n, [x, y]) => n + Math.max(0, Math.floor(((y - x) * FRAME - N) / (N / 2)) + 1), 0);
+  if ((runs.reduce((n, [x, y]) => n + y - x, 0) < 25 || spectra(runs) < 2) && digitalSilence <= 0.02) {
     const sm = new Float64Array(frames);
     for (let f = 0; f < frames; f++) sm[f] = median([lev[f - 2], lev[f - 1], lev[f], lev[f + 1], lev[f + 2]].filter((v) => v !== undefined && v > -90));
     runs = pausesIn(sm);
