@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**Motion through several points**
+- Select a video or picture: *Zoom here and back* goes closer at the playhead and back again. *Add motion point* keeps the place and size of that moment; then go to another moment and drag the picture, or change its scale, and it moves from one to the other. Any number of points, shown as diamonds on the clip.
+- The way through the points is one smooth movement that never goes past a point, and a picture that fills the frame never shows its edge on the way. In video clips the points belong to moments of the file, so they stay on the action when the clip is trimmed, cut, split or slowed down.
+- Claude: `move_picture` zooms in on a spot and back, at one or more moments, or takes exact points.
+
 **Speed along a clip**
 - Select a video or audio clip: *Slow motion here* slows down around the playhead and speeds up again, smoothly. *Add speed point* and the list of points change the speed anywhere in the clip, from 0.1x to 8x. Points belong to moments of the file, so they stay in place when the clip is trimmed, cut or split. Later clips on the track move as the clip gets longer or shorter.
 - The exported video takes the real frames of 60 and 120 fps files in slow parts. The sound follows the picture at the same pitch.

@@ -74,7 +74,7 @@ export interface Clip {
   grade?: Grade;
   fadeIn?: number;
   fadeOut?: number;
-  motion?: { from?: { x?: number; y?: number; scale?: number }; to?: { x?: number; y?: number; scale?: number }; ease?: string };
+  motion?: { keys?: MotionKey[]; t0?: number; t1?: number; from?: { x?: number; y?: number; scale?: number }; to?: { x?: number; y?: number; scale?: number }; ease?: string };
   text?: string;
   style?: TextStyle;
   anim?: string;
@@ -145,6 +145,8 @@ export interface Asset {
 
 /** What is repaired in a picture, and how strongly. */
 export type Level = 'light' | 'medium' | 'strong';
+/** Where a picture is at one moment (shared/motion.js): `at` is a second of the file for videos, else into the clip. */
+export interface MotionKey { at: number; x: number; y: number; scale: number }
 export interface Repairs { steady?: Level; denoise?: Level; dehaze?: Level; sharpen?: Level }
 
 /** What check-for-noise found in one file (core/audioclean.mjs analyzeNoise). */

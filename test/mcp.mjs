@@ -349,6 +349,13 @@ const shakyId = (await call('add_clips', { project: 'Ρόδος', clips: [{ asse
 if (!/repaired \(steady light\); shake [\d.]+ → [\d.]+, enlarged by/.test((await call('repair_picture', { project: 'Ρόδος', ids: [shakyId], steady: 'light' })).txt)) throw new Error('the clip should be made steady');
 if (!/back on the original picture/.test((await call('repair_picture', { project: 'Ρόδος', ids: [shakyId], steady: 'off' })).txt)) throw new Error('off should bring the original picture back');
 if (!/one speed/.test((await call('speed_ramp', { project: 'Ρόδος', id: filmed[1], clear: true })).txt)) throw new Error('clear should bring one speed back');
+// Closer at one moment and back, kept through a split, refused outside the clip, taken off again.
+const closer = await call('move_picture', { project: 'Ρόδος', id: filmed[1], moments: [{ at: 1, zoom: 2, x: 0.7, y: 0.4, hold: 0.3, move: 0.4 }] });
+if (!/\(1\): x 0\.1, y 0\.7, scale 2;/.test(closer.txt)) throw new Error('the spot should be in the middle at second 1 of the file');
+if (!/motion\(source s:x,y,scale\)=/.test((await call('get_project', { project: 'Ρόδος' })).txt)) throw new Error('the motion should be in the project description');
+await call('render_frames', { project: 'Ρόδος', times: [2.5, 4.5], sheet: true });
+if (!/is not in this clip/.test((await call('move_picture', { project: 'Ρόδος', id: filmed[1], moments: [{ at: 999 }], __expectError: true })).txt)) throw new Error('a zoom outside the clip should be an error');
+if (!/no motion/.test((await call('move_picture', { project: 'Ρόδος', id: filmed[1], clear: true })).txt)) throw new Error('clear should take the motion off');
 const badGrade = await call('update_clips', { project: 'Ρόδος', updates: [{ id: filmed[0], grade: { brightnes: 1 } }], __expectError: true });
 if (!/Unknown colour setting/.test(badGrade.txt)) throw new Error('a wrong colour setting should be an error');
 

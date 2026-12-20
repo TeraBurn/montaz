@@ -7,6 +7,7 @@
 // core/grain.mjs measure them. A copy is always made from the original in one go, never from another repaired copy;
 // in-between pictures (shared/smooth.js) are made from the repaired one.
 import { onOriginal } from './smooth.js';
+import { shiftKeys } from './motion.js';
 
 const r3 = (n) => Math.round(n * 1000) / 1000;
 
@@ -27,12 +28,12 @@ export function recipeOf(now, changes = {}) {
 
 export const sameRecipe = (a, b) => REPAIRS.every((k) => (a?.[k] || null) === (b?.[k] || null));
 
-/** The clip as it would be on the file nobody changed: { asset, in, ramp, repair, smooth } (the last two: what it has now). */
+/** The clip as it would be on the file nobody changed: { asset, in, ramp, motion, repair, smooth } (the last two: what it has now). */
 export function onUntouched(p, clip) {
   const smooth = p.assets[clip.assetId]?.smooth || null;
   const o = onOriginal(p, clip);
   const repair = o.asset?.repair || null;
   const root = repair && p.assets[repair.of];
   if (!root) return { ...o, repair: null, smooth };
-  return { asset: root, in: r3(o.in + repair.start), ramp: o.ramp?.map((q) => ({ ...q, at: r3(q.at + repair.start) })), repair, smooth };
+  return { asset: root, in: r3(o.in + repair.start), ramp: o.ramp?.map((q) => ({ ...q, at: r3(q.at + repair.start) })), motion: shiftKeys(o.motion, repair.start), repair, smooth };
 }

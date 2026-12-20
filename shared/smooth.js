@@ -4,6 +4,7 @@
 // `of` the original's id, `start`–`end` the seconds of it that the copy holds (the copy starts at 0), `fps` the original's
 // pictures a second, `times` how many the copy has for each, `slow` the stretches [from, to] with real in-between ones.
 import { sourceAt, speedAtSource } from './speed.js';
+import { shiftKeys } from './motion.js';
 
 const r3 = (n) => Math.round(n * 1000) / 1000;
 
@@ -27,13 +28,13 @@ export function slowSpans(clip, fps, projectFps) {
   return { spans: spans.map(([a, b]) => [r3(a), r3(b)]), slowest };
 }
 
-/** The clip as it would be on the original file: { asset, in, ramp }. */
+/** The clip as it would be on the original file: { asset, in, ramp, motion }. */
 export function onOriginal(p, clip) {
   const a = p.assets[clip.assetId];
   const root = a?.smooth && p.assets[a.smooth.of];
-  if (!root) return { asset: a, in: clip.in || 0, ramp: clip.ramp };
+  if (!root) return { asset: a, in: clip.in || 0, ramp: clip.ramp, motion: clip.motion };
   const by = a.smooth.start;
-  return { asset: root, in: r3((clip.in || 0) + by), ramp: clip.ramp?.map((q) => ({ ...q, at: r3(q.at + by) })) };
+  return { asset: root, in: r3((clip.in || 0) + by), ramp: clip.ramp?.map((q) => ({ ...q, at: r3(q.at + by) })), motion: shiftKeys(clip.motion, by) };
 }
 
 /**
@@ -58,4 +59,5 @@ export function moveClipTo(clip, original, assetId, start) {
   clip.assetId = assetId;
   clip.in = r3(Math.max(0, original.in - start));
   if (original.ramp) clip.ramp = original.ramp.map((q) => ({ ...q, at: r3(q.at - start) }));
+  if (original.motion) clip.motion = shiftKeys(original.motion, -start);
 }

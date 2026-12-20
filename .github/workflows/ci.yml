@@ -53,6 +53,8 @@ jobs:
         run: node test/accuracy.mjs
       - name: Speed ramps test
         run: node test/speed.mjs
+      - name: Motion through several points
+        run: node test/motion.mjs
       - name: Picture repair test
         run: node test/repair.mjs
       - name: Smooth slow motion test

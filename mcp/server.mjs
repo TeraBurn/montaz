@@ -30,6 +30,7 @@ import * as clean from '../core/audioclean.mjs';
 import * as whisper from '../core/whisper.mjs';
 import { GRADE } from '../shared/colour.js';
 import { RAMP_MAX, RAMP_MIN, localAt, rampMoment, sourceAt } from '../shared/speed.js';
+import { keyLocal, zoomKeys } from '../shared/motion.js';
 import { smoothClips } from '../core/smooth.mjs';
 import { repairClips } from '../core/repair.mjs';
 import { matchColour } from '../core/colourmatch.mjs';
@@ -246,7 +247,7 @@ const motionShape = z.object({
   from: z.object({ x: z.number().optional(), y: z.number().optional(), scale: z.number().optional() }).optional(),
   to: z.object({ x: z.number().optional(), y: z.number().optional(), scale: z.number().optional() }).optional(),
   ease: z.enum(['inOut', 'linear', 'out']).optional(),
-}).describe('Ken Burns / pan, e.g. {from:{scale:1},to:{scale:1.15}}.');
+}).strict().describe('Ken Burns, e.g. {from:{scale:1},to:{scale:1.15}}.');
 
 const clipProps = {
   start: z.union([z.number(), z.literal('end')]).optional().describe('Seconds, or "end" (default): after the track’s last clip.'),
@@ -456,6 +457,38 @@ tool('repair_picture', 'Put right what is wrong with footage: shake, grain (dark
     ].filter(Boolean).join('; ')),
     ...r.skipped.map((x) => `- ${x.id}: left as it is, ${x.why}`),
   ].join('\n') || 'Nothing changed.');
+});
+
+tool('move_picture', 'Move a picture through several places: zoom in on something and back, follow an animal across the frame, go from one detail to the next; or move a label or overlay along a path. Give moments (zoom on a spot, hold, back: the easy way) or exact points. It flows through the points without stopping at those on the way and stands still between two equal ones. Times: for a video clip, seconds of the source FILE (as in look_at_media and speed_ramp), so the moves stay on what happens in the picture when the clip is trimmed, split or slowed down; for anything else, seconds into the clip. It replaces the motion the clip had. Find the spot with render_frames or look_at_media first, and look at the result.', {
+  project: projectArg,
+  id: z.string().describe('Clip id (not a sound).'),
+  moments: z.array(z.object({
+    at: z.number().describe('When it is fully zoomed in.'),
+    zoom: z.number().min(1).max(8).default(1.6).describe('Above about 2 a 1080p file gets soft.'),
+    x: z.number().min(0).max(1).default(0.5).describe('The spot to look at, as a fraction of the frame without zoom: 0 left, 1 right.'),
+    y: z.number().min(0).max(1).default(0.5).describe('0 top, 1 bottom.'),
+    hold: z.number().min(0).default(1.2).describe('Seconds on the timeline that it stays there.'),
+    move: z.number().min(0.05).default(0.8).describe('Seconds to get there, and back.'),
+    stay: z.boolean().default(false).describe('No way back.'),
+  })).optional(),
+  points: z.array(z.object({ at: z.number(), x: z.number().optional(), y: z.number().optional(), scale: z.number().positive().optional() })).optional().describe('Exact places: x, y, scale as in add_clips (what is left out is as on the clip). To look at spot (px, py) at scale s: x = 0.5 - (px - 0.5) * s, y likewise.'),
+  linear: z.boolean().default(false).describe('Straight lines between points, for following something at an even pace.'),
+  clear: z.boolean().default(false).describe('No motion.'),
+}, async ({ project, id, moments, points, linear, clear }) => {
+  if (!moments?.length && !points?.length && !clear) throw new Error('Give moments, points or clear: true.');
+  if (moments?.length && points?.length) throw new Error('Give either moments or points, not both.');
+  const { result: clip } = mutate(project, clear ? 'no motion' : 'move picture', (p) => {
+    const c = m.findClip(p, id)?.clip;
+    if (!c) throw new Error(`No clip with id "${id}".`);
+    for (const x of moments || points || []) {
+      const local = keyLocal(c, x.at);
+      if (moments && (local < -0.01 || local > c.duration + 0.01)) throw new Error(c.type === 'video' ? `Second ${x.at} of the file is not in this clip, which shows ${r2(c.in || 0)}–${r2(sourceAt(c, c.duration))}.` : `Second ${x.at} is not in this clip, which lasts ${c.duration}s.`);
+    }
+    if (clear && !moments && !points) return m.updateClip(p, id, { motion: null });
+    const keys = moments ? zoomKeys(c, moments.map(({ at, ...x }) => ({ ...x, local: keyLocal(c, at) }))) : points;
+    return m.updateClip(p, id, { motion: { keys, ...(linear ? { ease: 'linear' } : {}) } });
+  });
+  return text(`${clipLine(clip)}: ${clip.motion ? clip.motion.keys.map((k) => `timeline ${r2(clip.start + keyLocal(clip, k.at))}s (${k.at}): x ${k.x}, y ${k.y}, scale ${k.scale}`).join('; ') : 'no motion'}.`);
 });
 
 tool('split_clip', 'Cut one clip in two at a timeline time.', { project: projectArg, id: z.string(), at: z.number() }, async ({ project, id, at }) => {
@@ -1292,11 +1325,11 @@ tool('restore_version', 'Go back to a saved version (undo). The current state is
 if (extra.size) {
   // By topic, names only: the first call with a name gives its description and parameters.
   const TOPICS = [
-    ['Speech', 'check_voice (pitch, pauses, clicks, levels), check_noise (hum, hiss), clean_audio, transcribe, get_transcript, fix_transcript, rewrite_transcript, snap_to_speech, cut_ranges, remove_silences, set_captions (burned-in captions)'],
+    ['Speech', 'check_voice (pitch, pauses, levels), check_noise, clean_audio, transcribe, get_transcript, fix_transcript, rewrite_transcript, snap_to_speech, cut_ranges, remove_silences, set_captions'],
     ['Subtitle files', 'read_subtitles, import_subtitles, export_subtitles, find_material'],
-    ['Whole videos', 'make_narrated_video (narration + SRT + pictures), translate_story, deliver (fish videos), list_looks, save_look'],
+    ['Whole videos', 'make_narrated_video (SRT + pictures), translate_story, deliver (fish videos), list_looks, save_look'],
     ['ElevenLabs', 'list_voices, generate_voiceover, generate_sound (effects, music)'],
-    ['Clips and tracks', 'split_clip, speed_ramp, smooth_motion, repair_picture (shake, grain, haze), duplicate_clips, update_track, grade_clips, match_color (colour)'],
+    ['Clips and tracks', 'split_clip, speed_ramp, smooth_motion, move_picture (zoom), repair_picture (shake, grain), duplicate_clips, update_track, grade_clips, match_color (colour)'],
     ['Projects', 'duplicate_project, save_project_file, open_project_file (.montaz), list_versions, restore_version (undo)'],
   ];
   const named = new Set(TOPICS.flatMap(([, l]) => l.split(', ').map((x) => x.split(' ')[0])));

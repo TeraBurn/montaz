@@ -5,6 +5,7 @@ import type { Asset, Clip, Project, Track } from './types';
 import { Icon, fmt, useT } from './ui';
 import { addClip, clipEnd, findClip, groupIds, projectDuration, removeClips, splitClip, updateClip } from '../shared/model.js';
 import { localAt, sourceAt } from '../shared/speed.js';
+import { keyLocal, shiftKeys } from '../shared/motion.js';
 
 const HEAD = 104; // width of the track labels
 const ROW = 46;
@@ -95,6 +96,10 @@ function ClipBox({ project, track, clip, pps, selected, onDown }: { project: Pro
       {thumb && <div className="strip" style={{ backgroundImage: thumb }} />}
       {clip.transition && <div className="tx-mark" style={{ width: Math.max(6, clip.transition.duration * pps) }} title={clip.transition.kind} />}
       {asset && clip.type === 'audio' && <Wave project={project} asset={asset} clip={clip} pps={pps} />}
+      {clip.motion?.keys?.map((k, i) => {
+        const at = keyLocal(clip, k.at);
+        return at >= 0 && at <= clip.duration && <i key={i} className="key-mark" style={{ left: at * pps }} />;
+      })}
       <span className="name">{clip.type === 'text' ? clip.text : clip.name || clip.type}</span>
       <i className="grip l" onPointerDown={(e) => onDown(e, clip, track, 'left')} />
       <i className="grip r" onPointerDown={(e) => onDown(e, clip, track, 'right')} />
@@ -234,6 +239,7 @@ export function Timeline() {
           if (media) start = Math.max(start, o.start + localAt(o, 0));
           const patch: any = { start, duration: end - start };
           if (media) patch.in = Math.max(0, sourceAt(o, start - o.start));
+          else if (o.motion?.keys) patch.motion = shiftKeys(o.motion, o.start - start);
           updateClip(p, d.id, patch);
         } else {
           const end = snap(Math.max(o.start + 0.1, o.start + o.duration + delta));

@@ -7,8 +7,9 @@ import { Timeline, deleteSelection, splitAtPlayhead } from './Timeline';
 import { UpdatePill } from './Updates';
 import type { Asset, Clip, Grade, NoiseReport, Project, Repairs } from './types';
 import { Color, Field, Icon, Num, Slider, fmt, useT } from './ui';
-import { CAPTION_PRESETS, CAPTION_PRESET_NOTES, FONTS, FORMATS, TEXT_PRESETS, TRANSITIONS, TRANSITION_TYPES, addClip, captionLines, duplicateClips, findClip, formatOf, groupIds, pictureRect, projectDuration, rewriteWords, setFormat, rampClip, trackTransitions, updateClip } from '../shared/model.js';
+import { CAPTION_PRESETS, CAPTION_PRESET_NOTES, FONTS, FORMATS, TEXT_PRESETS, TRANSITIONS, TRANSITION_TYPES, addClip, captionLines, duplicateClips, findClip, formatOf, groupIds, pictureRect, projectDuration, rewriteWords, setFormat, rampClip, trackTransitions, motionHere, placeClip, transformAt, updateClip } from '../shared/model.js';
 import { RAMP_MAX, RAMP_MIN, localAt, rampMoment, sourceAt, speedAtSource } from '../shared/speed.js';
+import { keyLocal } from '../shared/motion.js';
 import { onUntouched, recipeOf, sameRecipe } from '../shared/repair.js';
 import { onOriginal, smoothState } from '../shared/smooth.js';
 import { GRADE } from '../shared/colour.js';
@@ -71,13 +72,13 @@ function SizeHandle({ k, id, time }: { k: number; id: string; time: number }) {
     const cx = stage.left + (box.x + box.w / 2) * k;
     const cy = stage.top + (box.y + box.h / 2) * k;
     const d0 = Math.max(4, Math.hypot(e.clientX - cx, e.clientY - cy));
-    const o = { scale: c.scale ?? 1, rx: c.rx ?? 0.08, ry: c.ry ?? c.rx ?? 0.08 };
+    const o = { scale: transformAt(c, time - c.start).scale, rx: c.rx ?? 0.08, ry: c.ry ?? c.rx ?? 0.08 };
     let moved = false;
     const move = (ev: PointerEvent) => {
       const f = Math.max(0.05, Math.hypot(ev.clientX - cx, ev.clientY - cy) / d0);
       if (!moved) (moved = true, pushHistory());
       const r3 = (v: number) => Math.round(v * 1000) / 1000;
-      edit((p) => void updateClip(p, c.id, c.type === 'ring' ? { rx: r3(o.rx * f), ry: r3(o.ry * f) } : { scale: r3(o.scale * f) }), { history: false });
+      edit((p) => void (c.type === 'ring' ? updateClip(p, c.id, { rx: r3(o.rx * f), ry: r3(o.ry * f) }) : placeClip(p, c.id, time, { scale: r3(o.scale * f) })), { history: false });
     };
     const up = () => {
       window.removeEventListener('pointermove', move);
@@ -139,7 +140,9 @@ function Preview() {
     const moving = selection.map((sid) => findClip(p0, sid)).filter((f): f is NonNullable<typeof f> => !!f && f.clip.type !== 'audio' && (selection.length === 1 || !fillsFrame(f.clip)));
     if (!moving.length) return;
     const single = moving.length === 1 ? moving[0].clip : null;
-    const orig = new Map(moving.map((f) => [f.clip.id, { x: f.clip.x ?? 0.5, y: f.clip.y ?? 0.5 }]));
+    // One that moves through points is where it is seen now, and changes there.
+    const now = getState().time;
+    const orig = new Map(moving.map(({ clip: c }) => [c.id, c.motion?.keys ? transformAt(c, now - c.start) : { x: c.x ?? 0.5, y: c.y ?? 0.5 }]));
     // A ring sits on a picture: it moves in that picture's own fractions (its drawn size on the canvas).
     let kx = 1;
     let ky = 1;
@@ -172,7 +175,7 @@ function Preview() {
             if (Math.abs(x - 0.5) < 0.012) x = 0.5;
             if (Math.abs(y - 0.5) < 0.012) y = 0.5;
           }
-          updateClip(p, cid, { x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 });
+          placeClip(p, cid, now, { x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 });
         }
       }, { history: false });
     };
@@ -700,9 +703,7 @@ function Inspector({ project }: { project: Project }) {
       {c.type === 'video' && <RepairPicture key={`repair-${c.id}`} project={project} clip={c} />}
       {visual && <>
         <h4>{t('Position')}</h4>
-        <Field label="X"><Slider value={c.x ?? 0.5} min={-0.5} max={1.5} onChange={(v) => set({ x: v })} /></Field>
-        <Field label="Y"><Slider value={c.y ?? 0.5} min={-0.5} max={1.5} onChange={(v) => set({ y: v })} /></Field>
-        <Field label={t('Scale')}><Slider value={c.scale ?? 1} min={0.05} max={4} onChange={(v) => set({ scale: v })} /></Field>
+        <Place clip={c} />
         <Field label={t('Rotation')}><Slider value={c.rotation || 0} min={-180} max={180} step={1} onChange={(v) => set({ rotation: v })} /></Field>
         <Field label={t('Opacity')}><Slider value={c.opacity ?? 1} onChange={(v) => set({ opacity: v })} /></Field>
       </>}
@@ -734,6 +735,7 @@ function Inspector({ project }: { project: Project }) {
         <div className="chips">
           {Object.keys(motions).map((k) => <button key={k} className={(k === 'None') === !c.motion && k === 'None' ? 'on' : ''} onClick={() => edit((p) => void updateClip(p, c.id, { motion: motions[k] }))}>{t(k)}</button>)}
         </div>
+        <MotionPath clip={c} />
       </>}
       {(c.type === 'video' || c.type === 'image') && <Colours project={project} clip={c} />}
       {TRANSITION_TYPES.includes(c.type) && <TransitionPicker project={project} clip={c} />}
@@ -760,6 +762,55 @@ function Inspector({ project }: { project: Project }) {
 }
 
 // ---------- speed along a clip ----------
+
+/** Place and size: of the whole clip, or at the playhead for one that moves through points. */
+function Place({ clip }: { clip: Clip }) {
+  const t = useT();
+  const time = useStore((s) => (clip.motion?.keys ? s.time : 0));
+  const at = clip.motion?.keys ? transformAt(clip, Math.min(clip.duration, Math.max(0, time - clip.start))) : { x: clip.x ?? 0.5, y: clip.y ?? 0.5, scale: clip.scale ?? 1 };
+  const set = (patch: Record<string, number>) => edit((p) => void placeClip(p, clip.id, time, patch), { key: clip.id + 'place' + Object.keys(patch).join() });
+  return <>
+    <Field label="X"><Slider value={at.x} min={-0.5} max={1.5} onChange={(v) => set({ x: v })} /></Field>
+    <Field label="Y"><Slider value={at.y} min={-0.5} max={1.5} onChange={(v) => set({ y: v })} /></Field>
+    <Field label={t('Scale')}><Slider value={at.scale} min={0.05} max={4} onChange={(v) => set({ scale: v })} /></Field>
+  </>;
+}
+
+/** A picture that moves through several points: add one at the playhead, go to one, take one away. */
+function MotionPath({ clip }: { clip: Clip }) {
+  const t = useT();
+  const keys = clip.motion?.keys || [];
+  const time = useStore((s) => (keys.length ? s.time : 0));
+  const add = (what: 'point' | 'zoom') => {
+    const now = getState().time;
+    if (now < clip.start || now > clip.start + clip.duration) return toast(t('Put the playhead on this clip first.'));
+    edit((p) => void motionHere(p, clip.id, now, what));
+  };
+  const remove = (i: number) => edit((p) => void updateClip(p, clip.id, { motion: { ...clip.motion, keys: keys.filter((_, k) => k !== i) } }));
+  return (
+    <div className="motion-path">
+      <div className="chips" style={{ marginTop: 6 }}>
+        <button onClick={() => add('zoom')}>{t('Zoom here and back')}</button>
+        <button onClick={() => add('point')}>{t('Add motion point')}</button>
+      </div>
+      {keys.length > 0 && <>
+        <div className="key-list">
+          {keys.map((k, i) => {
+            const at = clip.start + keyLocal(clip, k.at);
+            const inside = at >= clip.start - 0.01 && at <= clip.start + clip.duration + 0.01;
+            return (
+              <span key={i} className={Math.abs(at - time) < 0.06 ? 'on' : ''}>
+                <button disabled={!inside} title={t('Go there')} onClick={() => (pause(), seek(Math.min(at, clip.start + clip.duration - 0.001)))}>{fmt(Math.max(0, at))} · {Math.round(k.scale * 100)}%</button>
+                <button title={t('Delete')} onClick={() => remove(i)}>×</button>
+              </span>
+            );
+          })}
+        </div>
+        <p className="hint">{t('Put the playhead at a moment, then drag the picture or change its scale: it is kept for that moment.')}</p>
+      </>}
+    </div>
+  );
+}
 
 /** Runs a job that makes a video copy; `progress` is 0–1 while it works, else null. */
 function useMaking() {

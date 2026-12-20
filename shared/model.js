@@ -3,6 +3,7 @@
 
 import { normalGrade } from './colour.js';
 import { localAt, normalRamp, sourceAt } from './speed.js';
+import { addKey, keysAt, normalKeys, placeKey, shiftKeys, zoomMoment } from './motion.js';
 
 export const FORMATS = {
   '9:16': [1080, 1920],
@@ -354,8 +355,18 @@ export function normalizeClip(p, clip) {
   return c;
 }
 
+/** Motion points (shared/motion.js) checked and in order; without any, no motion. */
+function tidyMotion(clip) {
+  if (!clip.motion?.keys) return;
+  if (clip.type === 'audio') throw new Error('A sound has no picture to move.');
+  const keys = normalKeys(clip, clip.motion.keys);
+  if (keys) clip.motion = { keys, ...(clip.motion.ease === 'linear' ? { ease: 'linear' } : {}) };
+  else delete clip.motion;
+}
+
 export function addClip(p, clip, trackId) {
   const c = normalizeClip(p, clip);
+  tidyMotion(c);
   const track = ensureTrack(p, trackId || defaultTrackFor(p, c), kindOfClip(c));
   if (clip.start === 'end' || clip.start == null) c.start = r3(trackEnd(track));
   track.clips.push(c);
@@ -409,6 +420,7 @@ export function updateClip(p, id, patch) {
     clip.preset = patch.preset;
     if (pr.anim && patch.anim === undefined) clip.anim = pr.anim;
   }
+  tidyMotion(clip);
   if (patch.motion === null) delete clip.motion;
   if (clip.duck === null) delete clip.duck;
   if (clip.duckRamp === null) delete clip.duckRamp;
@@ -483,12 +495,14 @@ const EASES = { out: bezier(0.16, 1, 0.3, 1), inOut: bezier(0.65, 0, 0.35, 1) };
 
 /**
  * Position/scale of a clip at a local time, with its optional motion applied: over the whole clip (Ken Burns), or
- * from t0 to t1 seconds into it. ease: linear, out, inOut, or the default gentle in-out.
+ * from t0 to t1 seconds into it, or through several points (shared/motion.js). ease: linear, out, inOut, or the
+ * default gentle in-out.
  */
 export function transformAt(clip, local) {
   const base = { x: clip.x ?? 0.5, y: clip.y ?? 0.5, scale: clip.scale ?? 1 };
   const m = clip.motion;
   if (!m) return base;
+  if (m.keys?.length) return keysAt(clip, local);
   const t0 = m.t0 ?? 0;
   const t1 = m.t1 ?? clip.duration;
   const k0 = Math.min(1, Math.max(0, t1 > t0 ? (local - t0) / (t1 - t0) : local >= t0 ? 1 : 0));
@@ -597,6 +611,23 @@ export function rampClip(p, id, ramp, { ripple = true } = {}) {
   return { clip: f.clip, delta };
 }
 
+/**
+ * Moves or resizes a clip (patch: x, y, scale) as it is seen at `time`: one that moves through points changes there
+ * (shared/motion.js), any other one as a whole.
+ */
+export function placeClip(p, id, time, patch) {
+  const c = findClip(p, id)?.clip;
+  if (!c?.motion?.keys) return updateClip(p, id, patch);
+  return updateClip(p, id, { motion: placeKey(c, Math.min(c.duration, Math.max(0, time - c.start)), patch) });
+}
+
+/** A motion point at `time`, or ('zoom') closer at that moment and back. */
+export function motionHere(p, id, time, what = 'point') {
+  const c = findClip(p, id).clip;
+  const local = Math.min(c.duration, Math.max(0, time - c.start));
+  return updateClip(p, id, { motion: what === 'zoom' ? zoomMoment(c, local) : addKey(c, local) });
+}
+
 export function splitClip(p, id, at) {
   const f = findClip(p, id);
   if (!f) throw new Error(`No clip with id "${id}".`);
@@ -608,7 +639,9 @@ export function splitClip(p, id, at) {
   right.start = r3(at);
   right.duration = r3(c.duration - local);
   if (isMedia(c)) right.in = r3(sourceAt(c, local));
-  if (c.motion) {
+  if (c.motion?.keys) {
+    if (c.type !== 'video') right.motion = shiftKeys(c.motion, -local);
+  } else if (c.motion) {
     const mid = transformAt(c, local);
     const from = { x: c.x, y: c.y, scale: c.scale, ...(c.motion.from || {}) };
     const to = { x: c.x, y: c.y, scale: c.scale, ...(c.motion.to || {}) };
@@ -694,6 +727,8 @@ export function cutRanges(p, ranges, { ripple = true, trackIds = null } = {}) {
         // Text, images and graphics are shortened, not chopped into pieces.
         c._a = kept[0].a;
         c._d = kept.reduce((s, k) => s + (k.b - k.a), 0);
+        const [from, to] = [c.start, shift(c._a)];
+        if (c.motion?.keys) c.motion = { ...c.motion, keys: c.motion.keys.map((q) => ({ ...q, at: r3(shift(from + q.at) - to) })) };
         next.push(c);
       }
     }
@@ -1040,7 +1075,7 @@ export function describeProject(p) {
       if (c.duck != null) bits.push(`duck=${c.duck} under speech`);
       if (c.type === 'text') bits.push(`text=${JSON.stringify(c.text)}`);
       if (c.type !== 'audio' && (c.x !== 0.5 || c.y !== 0.5 || c.scale !== 1)) bits.push(`pos=(${c.x},${c.y}) scale=${c.scale}`);
-      if (c.motion) bits.push('motion');
+      if (c.motion) bits.push(c.motion.keys ? `motion(${c.type === 'video' ? 'source s' : 's into clip'}:x,y,scale)=${c.motion.keys.map((k) => `${k.at}:${k.x},${k.y},${k.scale}`).join(' ')}` : 'motion');
       if (c.grade) bits.push(`grade=${JSON.stringify(c.grade).replace(/"/g, '')}`);
       if (c.type === 'lottie' && (c.loop || (c.speed && c.speed !== 1))) bits.push([c.loop ? 'loop' : '', c.speed && c.speed !== 1 ? `speed=${c.speed}` : ''].filter(Boolean).join(' '));
       if (c.fadeIn) bits.push(`fadeIn=${c.fadeIn}`);
