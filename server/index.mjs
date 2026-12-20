@@ -13,6 +13,7 @@ import * as eleven from '../core/elevenlabs.mjs';
 import * as jobs from '../core/render-client.mjs';
 import * as bundle from '../core/bundle.mjs';
 import * as clean from '../core/audioclean.mjs';
+import { matchColour } from '../core/colourmatch.mjs';
 import * as whisper from '../core/whisper.mjs';
 import { connectedClients } from '../core/presence.mjs';
 import { addClip } from '../shared/model.js';
@@ -260,6 +261,12 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
       if (on('POST', 'clean')) {
         const b = await readJson(req);
         return sendJson(res, 200, await clean.cleanClips(id, b.clipIds || [], b.preset, { source: 'user' }));
+      }
+      // The colours of some clips brought to one look, or to a reference clip's.
+      if (on('POST', 'match')) {
+        const b = await readJson(req);
+        const r = await matchColour(id, b.clipIds || [], { reference: b.reference || null, strength: b.strength ?? 0.8, source: 'user' });
+        return sendJson(res, 200, { project: r.project, changed: r.results.length, failed: r.failed });
       }
       // Save a copy of the project as one .montaz file.
       if (on('POST', 'bundle')) {

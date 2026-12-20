@@ -63,7 +63,7 @@ export function gradeCurves(grade, n = 256) {
   const temp = g('temperature');
   const tint = g('tint');
   // Gains that leave the brightness of grey where it was.
-  let gains = [2 ** (temp * 0.6 + tint * 0.35), 2 ** (-tint * 0.5), 2 ** (-temp * 0.6 + tint * 0.35)];
+  let gains = [2 ** (temp * 0.9 + tint * 0.35), 2 ** (-tint * 0.5), 2 ** (-temp * 0.9 + tint * 0.35)];
   const luma = 0.2126 * gains[0] + 0.7152 * gains[1] + 0.0722 * gains[2];
   gains = gains.map((x) => (x / luma) * light);
   const gamma = 1 / g('gamma');

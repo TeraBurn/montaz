@@ -50,7 +50,49 @@ ok(px({}, [200, 80, 40], lut).every((v, i) => Math.abs(v - [40, 80, 200][i]) <= 
 ok(px({ lutAmount: 0.5 }, [200, 80, 40], lut).every((v, i) => Math.abs(v - [120, 80, 120][i]) <= 1), 'half of it');
 ok(/1D LUT/.test(fails(() => colour.parseCube('LUT_1D_SIZE 4'))) && /damaged/.test(fails(() => colour.parseCube('LUT_3D_SIZE 2\n0 0 0'))) && /no LUT_3D_SIZE/.test(fails(() => colour.parseCube('hello'))), 'other files are refused with a reason');
 
-console.log('3. project');
+console.log('3. matching');
+const cm = await import('../core/colourmatch.mjs');
+{
+  // The same scene filmed in four ways: as it is, dark and yellow, washed out, blue. A lossless copy of each.
+  const scene = 'testsrc2=size=640x360:rate=30:duration=1,eq=saturation=0.35';
+  const ways = { good: 'null', yellow: "lutrgb=r='val*0.62':g='val*0.55':b='val*0.36'", flat: "lutrgb=r='55+val*0.55':g='55+val*0.55':b='55+val*0.55'", blue: "lutrgb=r='val*0.7':g='val*0.85':b='val'" };
+  let q = store.createProject('Match', '16:9', 30);
+  const made = {};
+  for (const [k, f] of Object.entries(ways)) {
+    const file = path.join(tmp, k + '.mp4');
+    const x = await run(['-y', '-f', 'lavfi', '-i', scene, '-vf', `format=rgb24,${f},scale=out_color_matrix=bt709:out_range=tv,format=yuv420p`, '-c:v', 'libx264', '-crf', '8', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', file]);
+    if (x.code) throw new Error(x.stderr.slice(-300));
+    const [a] = await importMedia(q.id, [file]);
+    q = store.loadProject(q.id);
+    made[k] = model.addClip(q, { assetId: a.id, start: 'end', duration: 0.9 }, 'V1').id;
+    store.saveProject(q);
+  }
+  const off = (a, b) => Math.max(Math.abs(a.mid - b.mid), Math.abs(a.warm - b.warm), Math.abs(a.pink - b.pink), Math.abs(a.white - b.white));
+  const t0 = Date.now();
+  const m = await cm.matchColour(q.id, Object.values(made), { reference: made.good, strength: 1 });
+  const name = (id) => Object.keys(made).find((k) => made[k] === id);
+  for (const x of m.results) ok(off(x.after, m.look) < 0.05 && off(x.after, m.look) < off(x.before, m.look) / 3, `${name(x.id)}: ${off(x.before, m.look).toFixed(3)} from the reference, then ${off(x.after, m.look).toFixed(3)}`);
+  ok(m.results.length === 3 && !model.findClip(m.project, made.good).clip.grade, `the reference is not changed (${Date.now() - t0} ms)`);
+  const self = await cm.matchColour(q.id, [made.yellow], { reference: made.yellow }).catch((e) => e.message);
+  ok(/No clips to match/.test(self), 'a clip is not matched to itself');
+  const common = await cm.matchColour(q.id, Object.values(made), {});
+  const spread = (key, k) => Math.max(...common.results.map((x) => x[key][k])) - Math.min(...common.results.map((x) => x[key][k]));
+  ok(['mid', 'white'].every((k) => spread('after', k) < spread('before', k) / 2) && spread('after', 'warm') < spread('before', 'warm') * 0.8, `without a reference they come together (brightness ${spread('before', 'mid').toFixed(2)} → ${spread('after', 'mid').toFixed(2)}, cast ${spread('before', 'warm').toFixed(2)} → ${spread('after', 'warm').toFixed(2)})`);
+  ok(common.results.every((x) => Math.abs(x.grade?.temperature || 0) <= 0.35 && Math.abs(x.grade?.tint || 0) <= 0.15), 'and colours move only a little, as the place itself may have them');
+  const none = await cm.matchColour(q.id, [made.yellow], { strength: 0 });
+  ok(!none.results[0].grade, 'strength 0 changes nothing');
+  // A scope camera: a round picture in a black frame must not count as a dark shot.
+  const round = new Uint8ClampedArray(48 * 27 * 4 * 2).fill(255);
+  for (let i = 0; i < round.length; i += 4) {
+    const x = (i / 4) % 48, y = Math.floor(i / 4 / 48) % 27;
+    const v = (x - 24) ** 2 + (y - 13) ** 2 < 12 ** 2 ? 120 : 2;
+    round[i] = round[i + 1] = round[i + 2] = v;
+  }
+  const r = cm.measure(cm.usefulPixels(round));
+  ok(Math.abs(r.black - 120 / 255) < 0.01 && Math.abs(r.mid - 120 / 255) < 0.01, 'the black frame around a round picture is left out');
+}
+
+console.log('4. project');
 // Bars of known colours, as a lossless-looking video and as a picture.
 const bars = [[200, 80, 40], [60, 60, 60], [40, 120, 200], [220, 210, 160]];
 const pic = path.join(tmp, 'bars.png');
@@ -79,7 +121,7 @@ ok(graded.grade.exposure === 1 && graded.grade.contrast === 0.2, 'one setting ch
 model.updateClip(p, graded.id, { grade: { exposure: 0.5 } });
 store.saveProject(p);
 
-console.log('4. what is drawn'); // within 12 levels: JPEG and H.264 alone move these colours by up to 6
+console.log('5. what is drawn'); // within 12 levels: JPEG and H.264 alone move these colours by up to 6
 const want = [bars, bars.map((c) => px(look, c)), bars.map((c) => px({ ...look, lutAmount: 0.8 }, c, lut)), bars.map((c) => px(look, c)), bars.map((c) => px({}, c, lut))];
 const names = ['a video without correction', 'a video', 'a video with a LUT', 'a picture', 'a whole picture with a LUT'];
 const times = [0.2, 0.7, 1.2, 1.7, 2.2];

@@ -5,8 +5,9 @@
 **Colour correction**
 - Select a video or picture: *Colour correction* in the inspector, with exposure, contrast, midtones, shadows, highlights, black and white points, saturation, temperature and tint. Colours can be copied from one clip and pasted on another, and *Original colours* takes everything off. The file itself is never changed.
 - LUT files: import a 3D `.cube` file like any other media, choose it under *Colour correction* and set its strength.
+- *Automatic* measures a clip and sets its correction; *Match the others to this* gives every other video clip the look of the selected one. Both look at a few frames of each clip: black and white levels, brightness, colour cast and saturation. The black frame around a scope camera's round picture is left out.
 - The preview and the exported video use the same drawing code.
-- Claude: `grade_clips` gives several clips the same correction (and reads a `.cube` from its path); `grade` on `add_clips` and `update_clips`.
+- Claude: `grade_clips` gives several clips the same correction (and reads a `.cube` from its path); `grade` on `add_clips` and `update_clips`. `match_color` brings many clips to one common look, or to a reference clip's.
 
 ## 0.7.0
 

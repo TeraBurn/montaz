@@ -29,6 +29,7 @@ import { checkVoice } from '../core/voicecheck.mjs';
 import * as clean from '../core/audioclean.mjs';
 import * as whisper from '../core/whisper.mjs';
 import { GRADE } from '../shared/colour.js';
+import { matchColour } from '../core/colourmatch.mjs';
 import { CLEAN_IDS, CLEAN_PRESETS } from '../shared/clean.js';
 import * as deliver from '../core/deliver.mjs';
 import { layoutVoice, spoken } from '../core/translate.mjs';
@@ -365,6 +366,23 @@ tool('grade_clips', 'Correct the colours of video and picture clips: same number
     return m.updateClip(p, c, { grade: { ...fields, lut: lutId } });
   }));
   return text(result.map((c) => `- ${c.id}: ${c.grade ? JSON.stringify(c.grade) : 'original colours'}`).join('\n'));
+});
+
+tool('match_color', 'Make clips from different cameras or light look alike: measures each clip (black and white levels, brightness, colour cast, saturation) and sets its colour correction, to one common look or to a reference clip as it is drawn now. Replaces the clips\' earlier correction, keeps their LUT. It only sees numbers: compare the result with render_frames and adjust odd ones with grade_clips.', {
+  project: projectArg,
+  ids: z.array(z.string()).optional().describe('Clip ids. Default: every video clip.'),
+  reference: z.string().optional().describe('A clip whose look the others take; it is not changed. Choose one with similar content and light. Without it colour casts are only softened.'),
+  strength: z.number().min(0).max(1).default(0.8).describe('How far towards the look: 1 all the way, 0.5 half.'),
+}, async ({ project, ids, reference, strength }, ex) => {
+  const id = store.resolveProjectId(project);
+  const list = ids || store.loadProject(id).tracks.flatMap((t) => t.clips).filter((c) => c.type === 'video').map((c) => c.id);
+  const r = await matchColour(id, list, { reference, strength, signal: ex?.signal });
+  const say = (s) => `black ${r2(s.black)} mid ${r2(s.mid)} white ${r2(s.white)} warm ${r2(s.warm)} pink ${r2(s.pink)} sat ${r2(s.saturation)}`;
+  return text([
+    `Matched ${r.results.length} clip(s) to ${reference ? `clip ${reference}` : 'a common look'}: ${say(r.look)}`,
+    ...r.results.map((x) => `- ${x.id}: ${say(x.before)} → ${say(x.after)} | ${x.grade ? JSON.stringify(x.grade) : 'no change needed'}`),
+    ...r.failed.map((x) => `- ${x.id}: left as it was (${x.error})`),
+  ].join('\n'));
 });
 
 tool('split_clip', 'Cut one clip in two at a timeline time.', { project: projectArg, id: z.string(), at: z.number() }, async ({ project, id, at }) => {
@@ -1201,11 +1219,11 @@ tool('restore_version', 'Go back to a saved version (undo). The current state is
 if (extra.size) {
   // By topic, names only: the first call with a name gives its description and parameters.
   const TOPICS = [
-    ['Speech', 'check_voice (pitch at sentence ends, pauses, clicks, levels), check_noise (hum, hiss, rumble, crackle), clean_audio (take the noise out), transcribe, get_transcript, fix_transcript, rewrite_transcript, snap_to_speech, cut_ranges, remove_silences, set_captions (burned-in captions)'],
+    ['Speech', 'check_voice (pitch at sentence ends, pauses, clicks, levels), check_noise (hum, hiss, rumble), clean_audio (take the noise out), transcribe, get_transcript, fix_transcript, rewrite_transcript, snap_to_speech, cut_ranges, remove_silences, set_captions (burned-in captions)'],
     ['Subtitle files', 'read_subtitles, import_subtitles, export_subtitles, find_material (narration, SRT, photos in a folder)'],
     ['Whole videos', 'make_narrated_video (narration + SRT + pictures), translate_story (another language), deliver (fish-videos handover), list_looks, save_look'],
     ['ElevenLabs', 'list_voices, generate_voiceover, generate_sound (effects, music)'],
-    ['Clips and tracks', 'split_clip, duplicate_clips, update_track, grade_clips (colour, LUT)'],
+    ['Clips and tracks', 'split_clip, duplicate_clips, update_track, grade_clips, match_color (colour)'],
     ['Projects', 'duplicate_project, save_project_file, open_project_file (.montaz), list_versions, restore_version (undo)'],
   ];
   const named = new Set(TOPICS.flatMap(([, l]) => l.split(', ').map((x) => x.split(' ')[0])));

@@ -328,6 +328,9 @@ await call('update_clips', { project: 'Ρόδος', updates: [{ id: filmed[0], g
 if (!/grade=\{exposure:0\.3,temperature:-0\.4/.test((await call('get_project', { project: 'Ρόδος' })).txt)) throw new Error('one setting should be gone, the rest kept');
 await call('render_frames', { project: 'Ρόδος', times: [2.5, 4.5], sheet: true });
 if (!/original colours/.test((await call('grade_clips', { project: 'Ρόδος', ids: filmed, reset: true })).txt)) throw new Error('reset should bring the original colours back');
+const matched = await call('match_color', { project: 'Ρόδος', ids: filmed });
+if (!/Matched 2 clip\(s\) to a common look/.test(matched.txt)) throw new Error('both clips should be matched');
+await call('match_color', { project: 'Ρόδος', ids: [filmed[1]], reference: filmed[0], strength: 0.5 });
 const badGrade = await call('update_clips', { project: 'Ρόδος', updates: [{ id: filmed[0], grade: { brightnes: 1 } }], __expectError: true });
 if (!/Unknown colour setting/.test(badGrade.txt)) throw new Error('a wrong colour setting should be an error');
 

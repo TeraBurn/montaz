@@ -768,9 +768,25 @@ function Colours({ project, clip }: { project: Project; clip: Clip }) {
   const g: Record<string, any> = clip.grade || {};
   const set = (grade: Record<string, any> | null, key = '') => edit((p) => void updateClip(p, clip.id, { grade }), { key: key && clip.id + 'grade' + key });
   const files = Object.values(project.assets).filter((a) => a.type === 'lut');
+  const [busy, setBusy] = useState('');
+  const others = project.tracks.flatMap((tr) => tr.clips).filter((c) => c.type === 'video' && c.id !== clip.id).map((c) => c.id);
+  const match = async (what: string, ids: string[], reference: string | null) => {
+    setBusy(what);
+    try {
+      const r = await api.match(project.id, ids, reference);
+      replaceProject(r.project, r.failed.length ? `${t('Colours matched')} (${r.changed}/${r.changed + r.failed.length})` : t('Colours matched'));
+    } catch (e) {
+      fail(e);
+    }
+    setBusy('');
+  };
   return (
     <>
       <h4>{t('Colour correction')}</h4>
+      <div className="chips">
+        <button disabled={!!busy} title={t('Measures the picture and sets the numbers below.')} onClick={() => match('auto', [clip.id], null)}>{busy === 'auto' ? t('Measuring…') : t('Automatic')}</button>
+        <button disabled={!!busy || !others.length} title={t('Every other video clip takes the look of this one. Their own corrections are replaced.')} onClick={() => match('others', others, clip.id)}>{busy === 'others' ? t('Measuring…') : t('Match the others to this')}</button>
+      </div>
       {COLOURS.map(([k, label]) => <Field key={k} label={t(label)}><Slider value={g[k] ?? GRADE[k as keyof typeof GRADE].off} min={GRADE[k as keyof typeof GRADE].min} max={GRADE[k as keyof typeof GRADE].max} onChange={(v) => set({ [k]: v }, k)} /></Field>)}
       <Field label="LUT">
         <select value={g.lut || ''} disabled={!files.length} onChange={(e) => set({ lut: e.target.value || null })}>
