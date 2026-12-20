@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
 
 **Finding moments**
 - *Find shots* on a video or audio clip marks gunshots and other sudden loud sounds on the timeline; a click on the list goes there. In video it also sees the kick that throws the picture off, so shots through a scope camera are found in files without sound. Moments that may be something else get a question mark.
