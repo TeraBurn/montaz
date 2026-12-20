@@ -61,6 +61,9 @@ input[type='color'] { width: 26px; height: 26px; padding: 0; border: 1px solid v
 .chips button { padding: 4px 9px; font-size: 12px; }
 .chips button.on { border-color: var(--accent); color: var(--accent); }
 .chips button.advised { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
+.repair .field { grid-template-columns: 62px 1fr; gap: 5px; }
+.repair .field .chips { flex-wrap: nowrap; gap: 3px; }
+.repair .field .chips button { padding: 4px 5px; font-size: 11px; white-space: nowrap; }
 .noise-report { font-size: 12px; line-height: 1.5; margin: 6px 0 8px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--text) 6%, transparent); }
 .noise-report p { margin: 2px 0; }
 .noise-report .advice { margin-top: 6px; }

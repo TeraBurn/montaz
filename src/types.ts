@@ -136,12 +136,16 @@ export interface Asset {
   generated?: { by: string; text?: string; prompt?: string; voiceId?: string };
   /** A cleaned copy of another asset (core/audioclean.mjs): the original's id and the preset used. */
   cleanOf?: string;
-  /** A copy of a part of another asset with a steady picture (shared/repair.js). */
-  repair?: { of: string; start: number; end: number; steady: 'light' | 'medium' | 'strong'; zoom: number; shake: [number, number] };
+  /** A copy of a part of another asset with its picture repaired (shared/repair.js). */
+  repair?: { of: string; start: number; end: number; zoom?: number; shake?: [number, number]; grain?: number[] } & Repairs;
   /** A copy of a part of another asset with in-between pictures (shared/smooth.js). */
   smooth?: { of: string; start: number; end: number; fps: number; times: number; slow: [number, number][] };
   clean?: string;
 }
+
+/** What is repaired in a picture, and how strongly. */
+export type Level = 'light' | 'medium' | 'strong';
+export interface Repairs { steady?: Level; denoise?: Level; dehaze?: Level; sharpen?: Level }
 
 /** What check-for-noise found in one file (core/audioclean.mjs analyzeNoise). */
 export interface NoiseReport {

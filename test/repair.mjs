@@ -1,6 +1,7 @@
-// Steadying shaky footage: a made-up hand-held recording with a known shake, followed by a white mark in its scene.
+// Repairing pictures. Shake: a made-up hand-held recording with a known shake, followed by a white mark in its scene.
+// Grain and haze: a clean recording with known grain or haze put on it, compared with the clean one afterwards.
 // Needs FFmpeg only.
-// Run: node test/steady.mjs
+// Run: node test/repair.mjs
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,7 +14,8 @@ const store = await import('../core/project.mjs');
 const model = await import('../shared/model.js');
 const sp = await import('../shared/speed.js');
 const { smoothState } = await import('../shared/smooth.js');
-const { steadyClips } = await import('../core/repair.mjs');
+const { makeRepaired, repairClips } = await import('../core/repair.mjs');
+const { grainOf, grainOfPicture } = await import('../core/grain.mjs');
 const { shakeOf, shakesMore } = await import('../core/shake.mjs');
 const { smoothClips } = await import('../core/smooth.mjs');
 const ok = (cond, msg) => {
@@ -71,7 +73,7 @@ const odd = path.join(tmp, "it's, [odd]; 100%");
 fs.mkdirSync(odd);
 const keep = { TEMP: process.env.TEMP, TMP: process.env.TMP, TMPDIR: process.env.TMPDIR };
 Object.assign(process.env, { TEMP: odd, TMP: odd, TMPDIR: odd });
-let r = await steadyClips(p.id, [c.id], 'medium');
+let r = await repairClips(p.id, [c.id], { steady: 'medium' });
 for (const [k, v] of Object.entries(keep)) v == null ? delete process.env[k] : (process.env[k] = v);
 console.log('      ' + JSON.stringify(r.done));
 p = r.project;
@@ -92,8 +94,8 @@ await ff('-loop', '1', '-framerate', '30', '-t', '2', '-i', still, '-vf', `crop=
 ok((await shakeOf(path.join(tmp, 'pan.mp4'), 0, 2)) < 1 && shakesMore(22.7, 35) && shakesMore(13.4, 15.6) && !shakesMore(2.6, 1.3) && !shakesMore(0.5, 0.7), 'an even pan does not count as shake; a result that shakes more is told apart');
 ok(copy.repair.zoom > 0 && copy.repair.zoom <= 14, `enlarged by ${copy.repair.zoom}%`);
 
-r = await steadyClips(p.id, [c.id], 'medium');
-ok(!r.done.length && /already steady/.test(r.skipped[0].why), 'asked again: nothing to do');
+r = await repairClips(p.id, [c.id], { steady: 'medium' });
+ok(!r.done.length && /already repaired/.test(r.skipped[0].why), 'asked again: nothing to do');
 
 // Slow motion on top of it, then another strength: made from the original again.
 p = store.loadProject(p.id);
@@ -103,13 +105,13 @@ p = (await smoothClips(p.id, [c.id], 'smooth')).project;
 const both = p.assets[clip(p).assetId];
 ok(both.smooth.of === copy.id && smoothState(p, clip(p)) === 'on', 'in-between pictures are made from the steady copy');
 const shown = [0, 1, 2].map((t) => sp.sourceAt(clip(p), t) + both.smooth.start + copy.repair.start);
-r = await steadyClips(p.id, [c.id], 'light');
+r = await repairClips(p.id, [c.id], { steady: 'light' });
 p = r.project;
 const light = p.assets[clip(p).assetId];
 ok(light.repair.of === a.id && light.repair.steady === 'light' && r.done[0].lost.join() === 'smooth' && smoothState(p, clip(p)) === 'off', 'another strength is made from the original, and says that the slow motion has to be made smooth again');
 ok([0, 1, 2].every((t, i) => Math.abs(sp.sourceAt(clip(p), t) + light.repair.start - shown[i]) < 0.005), 'and shows the same moments');
 const files = Object.keys(p.assets).length;
-r = await steadyClips(p.id, [c.id], 'off');
+r = await repairClips(p.id, [c.id], { steady: 'off' });
 p = r.project;
 ok(clip(p).assetId === a.id && Math.abs(clip(p).in - was.in) < 0.003 && Object.keys(p.assets).length === files, 'off: the original picture is back');
 
@@ -117,7 +119,58 @@ const stop = new AbortController();
 setTimeout(() => stop.abort(), 300);
 const media = () => fs.readdirSync(path.join(store.projectDir(p.id), 'media')).length;
 const n = media();
-const error = await steadyClips(p.id, [other.id], 'strong', { signal: stop.signal }).then(() => '', (e) => e.message);
+const error = await repairClips(p.id, [other.id], { steady: 'strong' }, { signal: stop.signal }).then(() => '', (e) => e.message);
 ok(/^Stopped/.test(error) && media() === n && model.findClip(store.loadProject(p.id), other.id).clip.assetId === a.id, 'stopped half way: nothing changed and nothing left behind');
+// Grain and haze, put on a clean dark recording that moves.
+const like = async (x, y) => {
+  const out = (await run(['-i', x, '-i', y, '-lavfi', 'psnr', '-f', 'null', '-'])).stderr;
+  return Number(/average:([\d.]+)/.exec(out)[1]);
+};
+const at = (name) => path.join(tmp, name);
+const enc = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:v', 'libx264', '-crf', '8', '-preset', 'veryfast'];
+const pan = `crop=${W}:${H}:x='60+n*2':y=60`;
+const yuv = 'scale=out_color_matrix=bt709,format=yuv420p';
+await ff('-loop', '1', '-framerate', '30', '-t', '1', '-i', still, '-vf', `${pan},${yuv}`, ...enc, at('clean.mp4'));
+await Promise.all([
+  ff('-i', at('clean.mp4'), '-vf', 'noise=alls=16:allf=t', ...enc, at('grain.mp4')),
+  ff('-loop', '1', '-framerate', '30', '-t', '1', '-i', still, '-vf', `${pan},format=gbrp,lutrgb=r='val*0.6+96':g='val*0.6+100':b='val*0.6+106',${yuv}`, ...enc, at('haze.mp4')),
+]);
+const fix = (name, recipe, out) => makeRepaired(at(name), at(out), { fps: 30, width: W, height: H, start: 0, end: 1, recipe, hasAudio: false });
+const size = { width: W, height: H };
+ok((await grainOf(at('clean.mp4'), 0, 1, size)) < 0.6 && (await grainOf(at('grain.mp4'), 0, 1, size)) > 2, 'grain is measured: little in the clean recording, much in the other');
+// Foliage: as restless as grain from pixel to pixel, but with calm places in between.
+const leaves = Uint8Array.from({ length: W * H }, (_, i) => (i % W < W * 0.88 ? 70 + ((i * 7919 + (i >> 3) * 104729) % 90) : 90));
+ok(grainOfPicture(leaves, W, H) < 0.6, 'busy leaves beside a calm place are not taken for grain');
+for (const level of ['light', 'medium', 'strong']) {
+  const g = await fix('grain.mp4', { denoise: level }, `g-${level}.mp4`);
+  const [was, is] = [await like(at('grain.mp4'), at('clean.mp4')), await like(at(`g-${level}.mp4`), at('clean.mp4'))];
+  ok(is > was + (level === 'strong' ? 2 : 4) && g.facts.grain[1] < g.facts.grain[0] / 2, `grain, ${level}: ${was.toFixed(1)} → ${is.toFixed(1)} dB like the clean recording (grain ${g.facts.grain.join(' → ')})`);
+}
+const none = await fix('clean.mp4', { denoise: 'medium' }, 'none.mp4');
+ok(!Object.keys(none.recipe).length && none.dropped[0].needless && !fs.existsSync(at('none.mp4')), 'a clean recording is left alone');
+let last = await like(at('haze.mp4'), at('clean.mp4'));
+for (const level of ['light', 'medium', 'strong']) {
+  await fix('haze.mp4', { dehaze: level }, `h-${level}.mp4`);
+  const is = await like(at(`h-${level}.mp4`), at('clean.mp4'));
+  ok(is > last + 1, `haze, ${level}: ${last.toFixed(1)} → ${is.toFixed(1)} dB like the clear recording`);
+  last = is;
+}
+const all = await fix('grain.mp4', { steady: 'medium', denoise: 'medium', dehaze: 'light', sharpen: 'medium' }, 'all.mp4');
+ok(all.recipe.denoise && all.recipe.dehaze && all.recipe.sharpen && (await run(['-i', at('all.mp4'), '-map', '0:v', '-f', 'null', '-'])).stderr.match(/frame=\s*(\d+)/g).pop().match(/\d+/)[0] === '30', 'all of them at once, with every picture');
+
+// Through the clips: one repair is added to another, and taken away again.
+p = store.loadProject(p.id);
+const [gr] = await importMedia(p.id, [at('grain.mp4')]);
+p = store.loadProject(p.id);
+const dim = model.addClip(p, { assetId: gr.id, start: 'end' }, 'V1');
+store.saveProject(p);
+const recipe = (q) => { const { denoise, sharpen, steady, dehaze, of } = q.assets[model.findClip(q, dim.id).clip.assetId].repair || {}; return JSON.stringify({ denoise, sharpen, steady, dehaze, of }); };
+r = await repairClips(p.id, [dim.id], { denoise: 'light' });
+ok(recipe(r.project) === JSON.stringify({ denoise: 'light', of: gr.id }), 'grain on a clip');
+r = await repairClips(p.id, [dim.id], { sharpen: 'medium' });
+ok(recipe(r.project) === JSON.stringify({ denoise: 'light', sharpen: 'medium', of: gr.id }), 'sharpness added: both, made from the original');
+r = await repairClips(p.id, [dim.id], { denoise: 'off', sharpen: 'off' });
+ok(recipe(r.project) === '{}' && model.findClip(r.project, dim.id).clip.assetId === gr.id, 'both off: the original is back');
+ok(/Unknown strength/.test(await repairClips(p.id, [dim.id], { dehaze: 'huge' }).then(() => '', (e) => e.message)), 'a strength that does not exist is refused');
 fs.rmSync(tmp, { recursive: true, force: true });
-console.log('\nsteady: all good');
+console.log('\nrepair: all good');

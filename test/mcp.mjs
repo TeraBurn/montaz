@@ -341,13 +341,13 @@ const smooth = await call('smooth_motion', { project: 'Ρόδος', ids: [filmed
 if (!/smooth, 4 pictures for each/.test(smooth.txt) || !/left as it is, its file has enough/.test(smooth.txt)) throw new Error('only the slow clip should get in-between pictures');
 if (!/back on the original file/.test((await call('smooth_motion', { project: 'Ρόδος', ids: [filmed[1]], mode: 'original' })).txt)) throw new Error('original should bring the file back');
 // A still clip keeps its picture; a shaky one gets a steady copy, and goes back.
-if (!/left as it is, it hardly shakes/.test((await call('steady_clips', { project: 'Ρόδος', ids: [filmed[0]] })).txt)) throw new Error('a still clip should keep its picture');
+if (!/left as it is, it hardly shakes/.test((await call('repair_picture', { project: 'Ρόδος', ids: [filmed[0]], steady: 'medium' })).txt)) throw new Error('a still clip should keep its picture');
 const shakyFile = path.join(tmp, 'shaky.mp4');
 await run(['-y', '-v', 'error', '-f', 'lavfi', '-t', '1.5', '-i', 'mandelbrot=s=1000x500:maxiter=200:start_scale=0.3:end_scale=0.3:r=30', '-vf', "crop=640:360:x='100+8*sin(n*0.9)':y='60+7*sin(n*0.7+1)',format=yuv420p", shakyFile]);
 const shakyAsset = (await call('import_media', { project: 'Ρόδος', paths: [shakyFile] })).txt.match(/\ba[a-z0-9]{6}\b/)[0];
 const shakyId = (await call('add_clips', { project: 'Ρόδος', clips: [{ asset: shakyAsset, start: 12 }] })).txt.match(/c\w+(?= \(video\))/)[0];
-if (!/steady \(light\), shake [\d.]+ → [\d.]+, enlarged by/.test((await call('steady_clips', { project: 'Ρόδος', ids: [shakyId], strength: 'light' })).txt)) throw new Error('the clip should be made steady');
-if (!/back on the original picture/.test((await call('steady_clips', { project: 'Ρόδος', ids: [shakyId], strength: 'off' })).txt)) throw new Error('off should bring the original picture back');
+if (!/repaired \(steady light\); shake [\d.]+ → [\d.]+, enlarged by/.test((await call('repair_picture', { project: 'Ρόδος', ids: [shakyId], steady: 'light' })).txt)) throw new Error('the clip should be made steady');
+if (!/back on the original picture/.test((await call('repair_picture', { project: 'Ρόδος', ids: [shakyId], steady: 'off' })).txt)) throw new Error('off should bring the original picture back');
 if (!/one speed/.test((await call('speed_ramp', { project: 'Ρόδος', id: filmed[1], clear: true })).txt)) throw new Error('clear should bring one speed back');
 const badGrade = await call('update_clips', { project: 'Ρόδος', updates: [{ id: filmed[0], grade: { brightnes: 1 } }], __expectError: true });
 if (!/Unknown colour setting/.test(badGrade.txt)) throw new Error('a wrong colour setting should be an error');

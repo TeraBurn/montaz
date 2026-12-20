@@ -31,7 +31,7 @@ import * as whisper from '../core/whisper.mjs';
 import { GRADE } from '../shared/colour.js';
 import { RAMP_MAX, RAMP_MIN, localAt, rampMoment, sourceAt } from '../shared/speed.js';
 import { smoothClips } from '../core/smooth.mjs';
-import { steadyClips } from '../core/repair.mjs';
+import { repairClips } from '../core/repair.mjs';
 import { matchColour } from '../core/colourmatch.mjs';
 import { CLEAN_IDS, CLEAN_PRESETS } from '../shared/clean.js';
 import * as deliver from '../core/deliver.mjs';
@@ -433,15 +433,27 @@ tool('smooth_motion', 'Make slow motion smooth when the file has too few frames 
   ].join('\n') || 'Nothing changed.');
 });
 
-tool('steady_clips', 'Take the shake out of hand-held or body-worn footage. Makes a steady copy of the part each clip shows and switches the clip to it; place, length, speed and sound stay the same. The picture is enlarged a few percent to hide its moving edges (the answer says how much), so check that nothing at the edge is needed. light evens out tremble, medium is right for most, strong looks like a tripod or a glide but enlarges more. The result is measured: a clip that did not get steadier (something large close to the camera, heavy blur) keeps its original and the answer says so. Footage through a scope, or with anything fixed to the camera in view, can mislead both: look at it. Steady first, then smooth_motion. off brings the original back. For 1080p about 5 seconds of work for every second of footage, more on a busy computer.', {
+const level = z.enum(['off', 'light', 'medium', 'strong']).optional();
+tool('repair_picture', 'Put right what is wrong with footage: shake, grain (dark rooms, dusk), haze or a misted lens, softness. All of it is done in one go in a copy of the part each clip shows, and the clip switches to the copy; place, length, speed and sound stay the same. Name only what is to change; "off" takes one away, all off brings the original back. medium is right for most. Montaz measures shake and grain and leaves out what is not needed or did not help (the answer says so). Look at a frame before and after with render_frames. Do this before grade_clips / match_color (a brightened dark clip shows its grain) and before smooth_motion. For 1080p roughly 3–12 seconds of work for every second of footage, more on a busy computer.', {
   project: projectArg,
   ids: z.array(z.string()).describe('Video clip ids.'),
-  strength: z.enum(['off', 'light', 'medium', 'strong']).default('medium'),
-}, async ({ project, ids, strength }, ex) => {
-  const r = await steadyClips(store.resolveProjectId(project), ids, strength, { source: 'ai', signal: ex?.signal });
-  const again = (x) => (x.lost.length ? `; do again: ${x.lost.map((k) => (k === 'smooth' ? 'smooth_motion' : 'clean_audio')).join(', ')}` : '');
+  steady: level.describe('Shake. light evens out tremble, strong looks like a glide. Enlarges the picture a few percent to hide its moving edges. Footage through a scope, or with anything fixed to the camera in view, can mislead it: look at the result.'),
+  denoise: level.describe('Grain; as strong as the grain that is measured. strong smooths fine texture too.'),
+  dehaze: level.describe('Haze, mist, a washed-out distance. Where the picture is clear it changes nothing.'),
+  sharpen: level.describe('Crisper edges. It cannot bring back what is out of focus, and with grain use denoise too.'),
+}, async ({ project, ids, ...changes }, ex) => {
+  if (!Object.values(changes).some(Boolean)) throw new Error('Say what to repair: steady, denoise, dehaze, sharpen.');
+  const r = await repairClips(store.resolveProjectId(project), ids, changes, { source: 'ai', signal: ex?.signal });
+  const named = { steady: 'shake', denoise: 'grain' };
   return text([
-    ...r.done.map((x) => (strength === 'off' ? `- ${x.id}: back on the original picture` : `- ${x.id}: steady (${strength}), shake ${x.shake[0]} → ${x.shake[1]}, enlarged by ${x.zoom}% (${x.seconds}s of footage, ${x.took}s of work)`) + again(x)),
+    ...r.done.map((x) => `- ${x.id}: ` + [
+      Object.keys(x.recipe).length ? `repaired (${Object.entries(x.recipe).map(([k, v]) => `${k} ${v}`).join(', ')})` : 'back on the original picture',
+      x.shake && `shake ${x.shake[0]} → ${x.shake[1]}, enlarged by ${x.zoom}%`,
+      x.grain && `grain ${x.grain.join(' → ')}`,
+      x.took != null && `${x.seconds}s of footage, ${x.took}s of work`,
+      ...x.dropped.map((d) => `${named[d.part]} left as it is: ${d.why}`),
+      x.lost.length && `do again: ${x.lost.map((k) => (k === 'smooth' ? 'smooth_motion' : 'clean_audio')).join(', ')}`,
+    ].filter(Boolean).join('; ')),
     ...r.skipped.map((x) => `- ${x.id}: left as it is, ${x.why}`),
   ].join('\n') || 'Nothing changed.');
 });
@@ -1280,11 +1292,11 @@ tool('restore_version', 'Go back to a saved version (undo). The current state is
 if (extra.size) {
   // By topic, names only: the first call with a name gives its description and parameters.
   const TOPICS = [
-    ['Speech', 'check_voice (pitch, pauses, clicks, levels), check_noise (hum, hiss, rumble), clean_audio (remove noise), transcribe, get_transcript, fix_transcript, rewrite_transcript, snap_to_speech, cut_ranges, remove_silences, set_captions (burned-in captions)'],
+    ['Speech', 'check_voice (pitch, pauses, clicks, levels), check_noise (hum, hiss), clean_audio, transcribe, get_transcript, fix_transcript, rewrite_transcript, snap_to_speech, cut_ranges, remove_silences, set_captions (burned-in captions)'],
     ['Subtitle files', 'read_subtitles, import_subtitles, export_subtitles, find_material'],
     ['Whole videos', 'make_narrated_video (narration + SRT + pictures), translate_story, deliver (fish videos), list_looks, save_look'],
     ['ElevenLabs', 'list_voices, generate_voiceover, generate_sound (effects, music)'],
-    ['Clips and tracks', 'split_clip, speed_ramp, smooth_motion, steady_clips, duplicate_clips, update_track, grade_clips, match_color (colour)'],
+    ['Clips and tracks', 'split_clip, speed_ramp, smooth_motion, repair_picture (shake, grain, haze), duplicate_clips, update_track, grade_clips, match_color (colour)'],
     ['Projects', 'duplicate_project, save_project_file, open_project_file (.montaz), list_versions, restore_version (undo)'],
   ];
   const named = new Set(TOPICS.flatMap(([, l]) => l.split(', ').map((x) => x.split(' ')[0])));

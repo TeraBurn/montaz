@@ -1,15 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { api, desktop, thumbUrl } from './api';
+import { api, desktop, thumbUrl, type Dropped } from './api';
 import { Stage } from './Stage';
 import { closeProject, edit, fail, getState, pause, play, pushHistory, redo, replaceProject, seek, setState, toast, togglePlay, undo, useStore } from './store';
 import { exportSubtitles, importSubtitlesFile, openProjectFile, saveCopy, saveNow, showProjectFolder } from './files';
 import { Timeline, deleteSelection, splitAtPlayhead } from './Timeline';
 import { UpdatePill } from './Updates';
-import type { Asset, Clip, Grade, NoiseReport, Project } from './types';
+import type { Asset, Clip, Grade, NoiseReport, Project, Repairs } from './types';
 import { Color, Field, Icon, Num, Slider, fmt, useT } from './ui';
 import { CAPTION_PRESETS, CAPTION_PRESET_NOTES, FONTS, FORMATS, TEXT_PRESETS, TRANSITIONS, TRANSITION_TYPES, addClip, captionLines, duplicateClips, findClip, formatOf, groupIds, pictureRect, projectDuration, rewriteWords, setFormat, rampClip, trackTransitions, updateClip } from '../shared/model.js';
 import { RAMP_MAX, RAMP_MIN, localAt, rampMoment, sourceAt, speedAtSource } from '../shared/speed.js';
-import { onUntouched } from '../shared/repair.js';
+import { onUntouched, recipeOf, sameRecipe } from '../shared/repair.js';
 import { onOriginal, smoothState } from '../shared/smooth.js';
 import { GRADE } from '../shared/colour.js';
 import { CLEAN_PRESETS } from '../shared/clean.js';
@@ -687,7 +687,6 @@ function Inspector({ project }: { project: Project }) {
         <Field label={t('Speed')}><Num value={c.speed || 1} min={0.25} max={4} step={0.25} onChange={(v) => set({ speed: v })} /></Field>
         <SpeedRamp clip={c} />
         {c.type === 'video' && <SmoothMotion key={`smooth-${c.id}`} project={project} clip={c} />}
-        {c.type === 'video' && <SteadyPicture key={`steady-${c.id}`} project={project} clip={c} />}
         {(c.type === 'audio' || asset?.hasAudio) && <>
           <Field label={t('Volume')}><Slider value={c.volume ?? 1} min={0} max={2} onChange={(v) => set({ volume: v })} /></Field>
           <label className="check"><input type="checkbox" checked={!!c.muted} onChange={(e) => set({ muted: e.target.checked })} /> {t('Mute')}</label>
@@ -698,6 +697,7 @@ function Inspector({ project }: { project: Project }) {
       {media && (c.type === 'audio' || asset?.hasAudio) && <CleanSound key={asset?.cleanOf || c.assetId} project={project} clip={c} />}
       <Field label={t('Fade in')}><Num value={c.fadeIn || 0} min={0} max={10} onChange={(v) => set({ fadeIn: v })} /></Field>
       <Field label={t('Fade out')}><Num value={c.fadeOut || 0} min={0} max={10} onChange={(v) => set({ fadeOut: v })} /></Field>
+      {c.type === 'video' && <RepairPicture key={`repair-${c.id}`} project={project} clip={c} />}
       {visual && <>
         <h4>{t('Position')}</h4>
         <Field label="X"><Slider value={c.x ?? 0.5} min={-0.5} max={1.5} onChange={(v) => set({ x: v })} /></Field>
@@ -782,29 +782,50 @@ function useMaking() {
   return { progress, busy, run };
 }
 
-/** Shaky footage made steady, in a copy of the part that the clip shows. */
-function SteadyPicture({ project, clip }: { project: Project; clip: Clip }) {
+/** Shake, grain, haze and softness put right, in a copy of the part that the clip shows. */
+function RepairPicture({ project, clip }: { project: Project; clip: Clip }) {
   const t = useT();
   const { progress, busy, run } = useMaking();
+  const [changes, setChanges] = useState<Record<string, string>>({});
   const now = onUntouched(project, clip).repair as Asset['repair'] | null;
+  const want = recipeOf(now, changes) as Repairs;
+  const changed = !sameRecipe(want, now);
+  const parts: [keyof Repairs, string][] = [['steady', t('Shake')], ['denoise', t('Grain')], ['dehaze', t('Haze')], ['sharpen', t('Sharpness')]];
   const levels: [string, string][] = [['off', t('Off')], ['light', t('Light')], ['medium', t('Medium')], ['strong', t('A lot')]];
-  const make = (steady: string) => run(async () => {
-    const r = await api.steady(project.id, [clip.id], steady);
-    if (r.skipped[0]?.worse) throw new Error(t('This clip did not get steadier, so it keeps its picture: something large moves close to the camera, or it is too blurred.'));
-    if (r.skipped[0]?.still) throw new Error(t('This clip hardly shakes, so it keeps its picture.'));
+  const say = (d: Dropped) => d.part === 'denoise' ? t('This clip has hardly any grain.')
+    : d.needless ? t('This clip hardly shakes.')
+    : t('This clip did not get steadier: something large moves close to the camera, or it is too blurred.');
+  const make = (what: Record<string, string>) => run(async () => {
+    const r = await api.repair(project.id, [clip.id], what);
+    setChanges({});
+    const left = r.skipped[0]?.dropped;
+    if (left?.length) throw new Error(left.map(say).join(' '));
     if (!r.done.length) return;
-    const lost = r.done[0].lost;
-    replaceProject(r.project, lost.includes('smooth') ? t('Done. Make the slow motion smooth again.') : lost.includes('clean') ? t('Done. Clean the sound again.') : steady === 'off' ? t('Original picture') : t('The picture is steady'));
+    const { lost, dropped } = r.done[0];
+    replaceProject(r.project, [
+      ...dropped.map(say),
+      lost.includes('smooth') ? t('Done. Make the slow motion smooth again.') : lost.includes('clean') ? t('Done. Clean the sound again.') : Object.keys(want).length ? t('The picture is repaired') : t('Original picture'),
+    ].join(' '));
   });
   return (
-    <div className="steady">
-      <Field label={t('Steady picture')}>
-        <div className="chips">
-          {levels.map(([id, name]) => <button key={id} className={(now?.steady || 'off') === id ? 'on' : ''} disabled={busy} onClick={() => make(id)}>{name}</button>)}
-        </div>
-      </Field>
-      {busy && <div className="chips"><button disabled>{t('Steadying…')} {Math.round(progress! * 100)}%</button><button onClick={() => api.stopMaking()}>{t('Stop')}</button></div>}
-      {!busy && now && <p className="hint">{t('Montaz steadied a copy of the file and enlarged the picture to hide its edges:')} {now.zoom}%</p>}
+    <div className="repair">
+      <h4>{t('Repair the picture')}</h4>
+      {parts.map(([part, name]) => (
+        <Field key={part} label={name}>
+          <div className="chips">
+            {levels.map(([id, label]) => <button key={id} className={(want[part] || 'off') === id ? 'on' : ''} disabled={busy} onClick={() => setChanges((was) => ({ ...was, [part]: id }))}>{label}</button>)}
+          </div>
+        </Field>
+      ))}
+      <div className="chips">
+        {busy ? <><button disabled>{t('Repairing…')} {Math.round(progress! * 100)}%</button><button onClick={() => api.stopMaking()}>{t('Stop')}</button></>
+          : <>
+            {changed && <button className="primary" onClick={() => make(changes)}>{t('Apply')}</button>}
+            {now && <button onClick={() => make({ steady: 'off', denoise: 'off', dehaze: 'off', sharpen: 'off' })}>{t('Original picture')}</button>}
+          </>}
+      </div>
+      {!busy && changed && Object.keys(want).length > 0 && <p className="hint">{t('Montaz makes a repaired copy of the part that this clip shows. It can take a few minutes; the original stays.')}</p>}
+      {!busy && !changed && now?.zoom ? <p className="hint">{t('The picture was enlarged to hide its moving edges:')} {now.zoom}%</p> : null}
     </div>
   );
 }

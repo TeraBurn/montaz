@@ -33,6 +33,9 @@ async function req<T = any>(method: string, path: string, body?: any, raw = fals
 
 const P = (id: string) => `/api/projects/${encodeURIComponent(id)}`;
 
+/** A repair that was not done: there was no need, or it did not help. */
+export interface Dropped { part: string; needless?: boolean; why: string }
+
 export const api = {
   state: () => req<{ config: Config; projects: ProjectInfo[]; native: string[] }>('GET', '/api/state'),
   setConfig: (patch: Record<string, any>) => req<{ config: Config }>('POST', '/api/config', patch),
@@ -54,7 +57,7 @@ export const api = {
   clean: (id: string, clipIds: string[], preset: string) => req<{ project: Project; changed: number; files: number }>('POST', P(id) + '/clean', { clipIds, preset }),
   match: (id: string, clipIds: string[], reference: string | null) => req<{ project: Project; changed: number; failed: { id: string; error: string }[] }>('POST', P(id) + '/match', { clipIds, reference }),
   smooth: (id: string, clipIds: string[], mode: 'smooth' | 'original') => req<{ project: Project; done: { id: string; lost: string[] }[]; skipped: { id: string; why: string }[] }>('POST', P(id) + '/smooth', { clipIds, mode }),
-  steady: (id: string, clipIds: string[], steady: string) => req<{ project: Project; done: { id: string; lost: string[] }[]; skipped: { id: string; why: string; worse?: boolean; still?: boolean }[] }>('POST', P(id) + '/steady', { clipIds, steady }),
+  repair: (id: string, clipIds: string[], changes: Record<string, string>) => req<{ project: Project; done: { id: string; lost: string[]; dropped: Dropped[] }[]; skipped: { id: string; why: string; dropped?: Dropped[] }[] }>('POST', P(id) + '/repair', { clipIds, changes }),
   making: () => req<{ progress: number | null }>('GET', '/api/making'),
   stopMaking: () => req('POST', '/api/making/stop'),
   voices: () => req<{ voices: { id: string; name: string; category: string; language: string; description: string; previewUrl: string }[] }>('GET', '/api/voices'),

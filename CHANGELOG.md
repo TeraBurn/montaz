@@ -6,8 +6,8 @@
 - Select a video or audio clip: *Slow motion here* slows down around the playhead and speeds up again, smoothly. *Add speed point* and the list of points change the speed anywhere in the clip, from 0.1x to 8x. Points belong to moments of the file, so they stay in place when the clip is trimmed, cut or split. Later clips on the track move as the clip gets longer or shorter.
 - The exported video takes the real frames of 60 and 120 fps files in slow parts. The sound follows the picture at the same pitch.
 - *Make it smooth*: when a file has too few pictures for its slow motion (30 fps slowed down), Montaz works out the missing ones from the movement, in a copy of the part that the clip shows. Only the slowed stretch is worked on, on several cores. *Original file* goes back.
-- *Steady picture*: takes the shake out of hand-held and body-worn footage, a little, medium or a lot, in a copy of the part that the clip shows. The picture is enlarged a few percent to hide its moving edges; *Off* brings the original back. Montaz measures the result, and a clip that did not get steadier keeps its original.
-- Claude: `speed_ramp`, `smooth_motion` and `steady_clips`.
+- *Repair the picture*: shake, grain, haze and softness put right, each a little, medium or a lot, in one copy of the part that the clip shows. Against shake the picture is enlarged a few percent to hide its moving edges. Montaz measures shake and grain, and leaves out what is not needed or did not help. *Original picture* goes back.
+- Claude: `speed_ramp`, `smooth_motion` and `repair_picture`.
 - Fixed: cutting several stretches out of one clip, the first at its start, gave the later pieces the wrong part of the file.
 
 **Colour correction**
