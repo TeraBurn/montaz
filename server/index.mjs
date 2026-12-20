@@ -14,6 +14,7 @@ import * as jobs from '../core/render-client.mjs';
 import * as bundle from '../core/bundle.mjs';
 import * as clean from '../core/audioclean.mjs';
 import { matchColour } from '../core/colourmatch.mjs';
+import { smoothClips, smoothProgress, stopSmooth } from '../core/smooth.mjs';
 import * as whisper from '../core/whisper.mjs';
 import { connectedClients } from '../core/presence.mjs';
 import { addClip } from '../shared/model.js';
@@ -167,6 +168,12 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
     }
     // Who is connected: the AI apps (one entry per running MCP server) and ElevenLabs.
     if (is('GET', 'status')) return sendJson(res, 200, { claude: connectedClients(), elevenLabs: { hasKey: publicConfig().hasElevenLabsKey } });
+    // In-between pictures being made (POST …/smooth): how far it is, and stopping it.
+    if (is('GET', 'smooth')) return sendJson(res, 200, { progress: smoothProgress()?.progress ?? null });
+    if (is('POST', 'smooth', 'stop')) {
+      stopSmooth();
+      return sendJson(res, 200, { ok: true });
+    }
     // Free transcription on this computer: is it installed, and how far a download has got.
     if (is('GET', 'whisper')) return sendJson(res, 200, whisper.whisperStatus());
     if (is('POST', 'whisper', 'install')) {
@@ -267,6 +274,11 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
         const b = await readJson(req);
         const r = await matchColour(id, b.clipIds || [], { reference: b.reference || null, strength: b.strength ?? 0.8, source: 'user' });
         return sendJson(res, 200, { project: r.project, changed: r.results.length, failed: r.failed });
+      }
+      // In-between pictures for slow motion, in a copy; or back to the original file.
+      if (on('POST', 'smooth')) {
+        const b = await readJson(req);
+        return sendJson(res, 200, await smoothClips(id, b.clipIds || [], b.mode === 'original' ? 'original' : 'smooth', { source: 'user' }));
       }
       // Save a copy of the project as one .montaz file.
       if (on('POST', 'bundle')) {

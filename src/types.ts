@@ -136,6 +136,8 @@ export interface Asset {
   generated?: { by: string; text?: string; prompt?: string; voiceId?: string };
   /** A cleaned copy of another asset (core/audioclean.mjs): the original's id and the preset used. */
   cleanOf?: string;
+  /** A copy of a part of another asset with in-between pictures (shared/smooth.js). */
+  smooth?: { of: string; start: number; end: number; fps: number; times: number; slow: [number, number][] };
   clean?: string;
 }
 

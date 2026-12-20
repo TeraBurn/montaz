@@ -9,6 +9,7 @@ import type { Asset, Clip, Grade, NoiseReport, Project } from './types';
 import { Color, Field, Icon, Num, Slider, fmt, useT } from './ui';
 import { CAPTION_PRESETS, CAPTION_PRESET_NOTES, FONTS, FORMATS, TEXT_PRESETS, TRANSITIONS, TRANSITION_TYPES, addClip, captionLines, duplicateClips, findClip, formatOf, groupIds, pictureRect, projectDuration, rewriteWords, setFormat, rampClip, trackTransitions, updateClip } from '../shared/model.js';
 import { RAMP_MAX, RAMP_MIN, localAt, rampMoment, sourceAt, speedAtSource } from '../shared/speed.js';
+import { onOriginal, smoothState } from '../shared/smooth.js';
 import { GRADE } from '../shared/colour.js';
 import { CLEAN_PRESETS } from '../shared/clean.js';
 import { ClaudeButton } from './Status';
@@ -683,7 +684,8 @@ function Inspector({ project }: { project: Project }) {
       {media && <>
         <Field label={t('Source start')}><Num value={c.in || 0} min={0} onChange={(v) => set({ in: v })} /></Field>
         <Field label={t('Speed')}><Num value={c.speed || 1} min={0.25} max={4} step={0.25} onChange={(v) => set({ speed: v })} /></Field>
-        <SpeedRamp clip={c} fps={asset?.fps || 0} projectFps={project.fps} />
+        <SpeedRamp clip={c} />
+        {c.type === 'video' && <SmoothMotion project={project} clip={c} />}
         {(c.type === 'audio' || asset?.hasAudio) && <>
           <Field label={t('Volume')}><Slider value={c.volume ?? 1} min={0} max={2} onChange={(v) => set({ volume: v })} /></Field>
           <label className="check"><input type="checkbox" checked={!!c.muted} onChange={(e) => set({ muted: e.target.checked })} /> {t('Mute')}</label>
@@ -757,7 +759,47 @@ function Inspector({ project }: { project: Project }) {
 
 // ---------- speed along a clip ----------
 
-function SpeedRamp({ clip, fps, projectFps }: { clip: Clip; fps: number; projectFps: number }) {
+/** In-between pictures for a clip that plays slower than its file has pictures for. */
+function SmoothMotion({ project, clip }: { project: Project; clip: Clip }) {
+  const t = useT();
+  const [progress, setProgress] = useState<number | null>(null);
+  const busy = progress != null;
+  const state = smoothState(project, clip) as 'unneeded' | 'off' | 'on' | 'stale';
+  const fps = Math.round(onOriginal(project, clip).asset?.fps || 0);
+  useEffect(() => {
+    if (!busy) return;
+    const id = setInterval(() => api.smoothProgress().then((r) => r.progress != null && setProgress((was) => (was == null ? null : r.progress))).catch(() => {}), 700);
+    return () => clearInterval(id);
+  }, [busy]);
+  if (state === 'unneeded' && !busy) return null;
+  const run = async (mode: 'smooth' | 'original') => {
+    setProgress(0);
+    try {
+      const r = await api.smooth(project.id, [clip.id], mode);
+      replaceProject(r.project, mode === 'original' ? t('Original slow motion') : t('Slow motion is smooth'));
+    } catch (e) {
+      if (!/^Stopped/.test((e as Error).message)) fail(e);
+    }
+    setProgress(null);
+  };
+  return (
+    <div className="smooth">
+      <p className="hint">
+        {state === 'on' ? t('Smooth slow motion: Montaz made the pictures in between, in a copy.')
+          : state === 'stale' ? t('The slow part changed since its in-between pictures were made.')
+          : `${t('This file has few frames for such slow motion: each picture is shown more than once.')} (${fps} fps)`}
+      </p>
+      <div className="chips">
+        {state !== 'on' && <button disabled={busy} onClick={() => run('smooth')}>{busy ? `${t('Making pictures…')} ${Math.round(progress * 100)}%` : state === 'stale' ? t('Make them again') : t('Make it smooth')}</button>}
+        {busy && <button onClick={() => api.stopSmooth()}>{t('Stop')}</button>}
+        {!busy && state !== 'off' && <button onClick={() => run('original')}>{t('Original file')}</button>}
+      </div>
+      {state === 'off' && !busy && <p className="hint">{t('It makes the missing pictures from the movement. It takes a few minutes; best when things move evenly.')}</p>}
+    </div>
+  );
+}
+
+function SpeedRamp({ clip }: { clip: Clip }) {
   const t = useT();
   const ramp = clip.ramp || [];
   const set = (next: { at: number; speed: number }[] | null, key = '') => edit((p) => void rampClip(p, clip.id, next), { key: key && clip.id + 'ramp' + key });
@@ -780,7 +822,6 @@ function SpeedRamp({ clip, fps, projectFps }: { clip: Clip; fps: number; project
     const at = here();
     if (at != null) set([...ramp, { at, speed: speedAtSource({ ...clip, speed: 1 }, at) }]);
   };
-  const slowest = Math.min(1, ...ramp.map((q) => q.speed)) * (clip.speed || 1);
   return (
     <div className="ramp">
       <div className="chips">
@@ -791,12 +832,11 @@ function SpeedRamp({ clip, fps, projectFps }: { clip: Clip; fps: number; project
       {ramp.length > 0 && <div className="ramp-row head"><span>{t('Second of the file')}</span><span>{t('Speed')}</span><span /></div>}
       {ramp.map((q, i) => (
         <div className="ramp-row" key={i}>
-          <Num value={q.at} min={0} step={0.1} onChange={(v) => set(ramp.map((x, k) => (k === i ? { ...x, at: v } : x)))} />
+          <Num value={q.at} step={0.1} onChange={(v) => set(ramp.map((x, k) => (k === i ? { ...x, at: v } : x)))} />
           <Num value={q.speed} min={RAMP_MIN} max={RAMP_MAX} step={0.05} onChange={(v) => set(ramp.map((x, k) => (k === i ? { ...x, speed: v } : x)), String(i))} />
           <button title={t('Delete')} onClick={() => set(ramp.filter((_, k) => k !== i))}>×</button>
         </div>
       ))}
-      {ramp.length > 0 && clip.type === 'video' && fps > 0 && fps * slowest < projectFps * 0.95 && <p className="hint">{t('This file has few frames for such slow motion: each picture is shown more than once.')} ({Math.round(fps)} fps)</p>}
     </div>
   );
 }

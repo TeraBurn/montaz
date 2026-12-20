@@ -30,6 +30,7 @@ import * as clean from '../core/audioclean.mjs';
 import * as whisper from '../core/whisper.mjs';
 import { GRADE } from '../shared/colour.js';
 import { RAMP_MAX, RAMP_MIN, localAt, rampMoment, sourceAt } from '../shared/speed.js';
+import { smoothClips } from '../core/smooth.mjs';
 import { matchColour } from '../core/colourmatch.mjs';
 import { CLEAN_IDS, CLEAN_PRESETS } from '../shared/clean.js';
 import * as deliver from '../core/deliver.mjs';
@@ -416,7 +417,19 @@ tool('speed_ramp', 'Change the speed along a video or audio clip: e.g. normal, s
   const { clip, delta, fps } = result;
   const slowest = Math.min(...(clip.ramp || [{ speed: 1 }]).map((q) => q.speed)) * (clip.speed || 1);
   const few = clip.type === 'video' && fps && fps * slowest < p.fps * 0.95;
-  return text(`${clipLine(clip)}: ${clip.ramp ? clip.ramp.map((q) => `${q.at}s→${q.speed}x (timeline ${r2(clip.start + localAt(clip, q.at))}s)`).join(', ') : 'one speed'}. ${delta ? `${delta > 0 ? 'Longer' : 'Shorter'} by ${r2(Math.abs(delta))}s${ripple ? '; later clips on the track moved' : ''}.` : 'Same length.'}${few ? ` The file has ${r2(fps)} fps, so at ${r2(slowest)}x each picture is shown more than once (a little jerky).` : ''}`);
+  return text(`${clipLine(clip)}: ${clip.ramp ? clip.ramp.map((q) => `${q.at}s→${q.speed}x (timeline ${r2(clip.start + localAt(clip, q.at))}s)`).join(', ') : 'one speed'}. ${delta ? `${delta > 0 ? 'Longer' : 'Shorter'} by ${r2(Math.abs(delta))}s${ripple ? '; later clips on the track moved' : ''}.` : 'Same length.'}${few ? ` The file has ${r2(fps)} fps, so at ${r2(slowest)}x each picture is shown more than once (a little jerky); smooth_motion can make the missing ones.` : ''}`);
+});
+
+tool('smooth_motion', 'Make slow motion smooth when the file has too few frames for it (30 fps slowed down; speed_ramp says so): the missing in-between pictures are worked out from the movement, in a copy of the part the clip shows, and the clip switches to it. Nothing else about the clip changes. Set the speed first: after a change of the slow part run it again. Slow work: for 1080p about half a minute for every second of the file that is slowed, up to two on a busy computer; do a few clips at a time. Fast, crossing or blurred things (a bird\'s wings, branches in front) can look smeared: check with render_frames, and go back with mode original.', {
+  project: projectArg,
+  ids: z.array(z.string()).describe('Video clip ids.'),
+  mode: z.enum(['smooth', 'original']).default('smooth'),
+}, async ({ project, ids, mode }, ex) => {
+  const r = await smoothClips(store.resolveProjectId(project), ids, mode, { source: 'ai', signal: ex?.signal });
+  return text([
+    ...r.done.map((x) => mode === 'original' ? `- ${x.id}: back on the original file` : `- ${x.id}: smooth, ${x.times} pictures for each one in the file (${x.seconds}s of slowed footage, ${x.took}s of work)`),
+    ...r.skipped.map((x) => `- ${x.id}: left as it is, ${x.why}`),
+  ].join('\n') || 'Nothing changed.');
 });
 
 tool('split_clip', 'Cut one clip in two at a timeline time.', { project: projectArg, id: z.string(), at: z.number() }, async ({ project, id, at }) => {
@@ -1254,10 +1267,10 @@ if (extra.size) {
   // By topic, names only: the first call with a name gives its description and parameters.
   const TOPICS = [
     ['Speech', 'check_voice (pitch, pauses, clicks, levels), check_noise (hum, hiss, rumble), clean_audio (remove noise), transcribe, get_transcript, fix_transcript, rewrite_transcript, snap_to_speech, cut_ranges, remove_silences, set_captions (burned-in captions)'],
-    ['Subtitle files', 'read_subtitles, import_subtitles, export_subtitles, find_material (narration, SRT, photos)'],
-    ['Whole videos', 'make_narrated_video (narration + SRT + pictures), translate_story (another language), deliver (fish-videos handover), list_looks, save_look'],
+    ['Subtitle files', 'read_subtitles, import_subtitles, export_subtitles, find_material'],
+    ['Whole videos', 'make_narrated_video (narration + SRT + pictures), translate_story, deliver (fish videos), list_looks, save_look'],
     ['ElevenLabs', 'list_voices, generate_voiceover, generate_sound (effects, music)'],
-    ['Clips and tracks', 'split_clip, speed_ramp, duplicate_clips, update_track, grade_clips, match_color (colour)'],
+    ['Clips and tracks', 'split_clip, speed_ramp, smooth_motion, duplicate_clips, update_track, grade_clips, match_color (colour)'],
     ['Projects', 'duplicate_project, save_project_file, open_project_file (.montaz), list_versions, restore_version (undo)'],
   ];
   const named = new Set(TOPICS.flatMap(([, l]) => l.split(', ').map((x) => x.split(' ')[0])));

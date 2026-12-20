@@ -336,6 +336,10 @@ const slow = await call('speed_ramp', { project: 'Ρόδος', id: filmed[1], mo
 if (!/Longer by 1\.2s; later clips/.test(slow.txt)) throw new Error('the clip should get longer by the slow moment');
 if (!/ramp\(source s:speed\)/.test((await call('get_project', { project: 'Ρόδος' })).txt)) throw new Error('the ramp should be in the project description');
 if (!/is not in this clip/.test((await call('speed_ramp', { project: 'Ρόδος', id: filmed[1], moments: [{ at: 999 }], __expectError: true })).txt)) throw new Error('a moment outside the clip should be an error');
+// In-between pictures for it, and back.
+const smooth = await call('smooth_motion', { project: 'Ρόδος', ids: [filmed[1], filmed[0]] });
+if (!/smooth, 4 pictures for each/.test(smooth.txt) || !/left as it is, its file has enough/.test(smooth.txt)) throw new Error('only the slow clip should get in-between pictures');
+if (!/back on the original file/.test((await call('smooth_motion', { project: 'Ρόδος', ids: [filmed[1]], mode: 'original' })).txt)) throw new Error('original should bring the file back');
 if (!/one speed/.test((await call('speed_ramp', { project: 'Ρόδος', id: filmed[1], clear: true })).txt)) throw new Error('clear should bring one speed back');
 const badGrade = await call('update_clips', { project: 'Ρόδος', updates: [{ id: filmed[0], grade: { brightnes: 1 } }], __expectError: true });
 if (!/Unknown colour setting/.test(badGrade.txt)) throw new Error('a wrong colour setting should be an error');

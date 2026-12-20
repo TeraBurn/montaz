@@ -1,7 +1,8 @@
 // A clip's speed over time. `speed` is one number for the whole clip. `ramp` changes it along the way: points
 // [{ at, speed }] where `at` is a second of the FILE (like `in`), so a ramp stays on the same moment when the clip is
 // trimmed, cut or split. Before the first point and after the last the speed stays; between two it changes smoothly.
-// `speed` multiplies the whole ramp.
+// `speed` multiplies the whole ramp. A point may lie before second 0: in a copy that holds only a part of the file
+// (shared/smooth.js), points of the rest are kept for going back to the original.
 
 export const RAMP_MIN = 0.1;
 export const RAMP_MAX = 8;
@@ -17,7 +18,7 @@ export function normalRamp(points) {
   for (const q of [...points].sort((a, b) => a?.at - b?.at)) {
     const at = Number(q?.at);
     const speed = Number(q?.speed);
-    if (!Number.isFinite(at) || at < 0 || !(speed > 0)) throw new Error('Each ramp point needs at (a second of the file) and speed (above 0).');
+    if (!Number.isFinite(at) || !(speed > 0)) throw new Error('Each ramp point needs at (a second of the file) and speed (above 0).');
     const p = { at: r3(at), speed: r3(Math.min(RAMP_MAX, Math.max(RAMP_MIN, speed))) };
     if (out.length && p.at - out.at(-1).at < 0.01) out[out.length - 1] = p;
     else out.push(p);
