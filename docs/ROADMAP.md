@@ -4,7 +4,7 @@ Where Montaz is going. Nothing here is a promise of dates; it is the order we th
 
 The guiding idea: **anything a person can do by hand, Claude can do with a tool, and the other way round**, on the same project file, with every change undoable.
 
-## Done in 0.8.0
+## Done in 0.8.1
 
 - Finding moments: gunshots and other bangs, by sound or by the kick of the picture, and the beats of a piece of music.
 - Motion through several points: zoom in on something and back, or follow it across the frame.

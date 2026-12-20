@@ -59,5 +59,8 @@ export async function shakeOf(file, start, end, { signal = null } = {}) {
   return n ? Math.round(Math.sqrt(sum / (2 * n)) * (1920 / W) * 10) / 10 : 0;
 }
 
+/** Below this there is nothing to put right: a steadied recording measures as much. */
+export const CALM = 0.5;
+
 /** True when steadying did more harm than good (a little more is within what can be measured). */
-export const shakesMore = (before, after) => after > before * 1.05 + 0.4;
+export const shakesMore = (before, after) => after > before * 1.05 + Math.min(0.4, before * 0.4);

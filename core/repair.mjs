@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { registerMedia, run } from './media.mjs';
 import { grainOf } from './grain.mjs';
-import { shakeOf, shakesMore } from './shake.mjs';
+import { CALM, shakeOf, shakesMore } from './shake.mjs';
 import { asOneJob, exactRate, wordsBetween } from './copies.mjs';
 import { assetPath, loadProject, mediaFile, saveProject } from './project.mjs';
 import { findClip, updateClip } from '../shared/model.js';
@@ -105,6 +105,14 @@ export async function makeRepaired(file, out, { fps, width, height, start, end, 
         delete facts.grain;
       }
     }
+    let shakes = 0;
+    if (todo.steady) {
+      shakes = await shakeOf(file, ...span, { signal });
+      if (shakes < CALM) {
+        dropped.push({ part: 'steady', needless: true, why: `it hardly shakes (${shakes})` });
+        delete todo.steady;
+      }
+    }
     let frames = 0;
     if (todo.steady) {
       const want = STEADY[todo.steady];
@@ -132,7 +140,7 @@ export async function makeRepaired(file, out, { fps, width, height, start, end, 
     if (Object.keys(todo).length) await write(todo.steady ? 0.3 : 0);
     if (todo.steady) {
       // Where something large moves close to the camera, or all is a blur, the measuring can be misled and the moves do harm.
-      facts.shake = await Promise.all([shakeOf(file, ...span, { signal }), shakeOf(out, 0, count / R, { signal })]);
+      facts.shake = [shakes, await shakeOf(out, 0, count / R, { signal })];
       const [before, after] = facts.shake;
       if (shakesMore(before, after)) {
         dropped.push(before < STILL

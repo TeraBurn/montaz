@@ -91,7 +91,7 @@ ok(Math.abs(way(after, 15, 105) / way(before, first + 15, first + 105) - 1) < 0.
 const [s0, s1] = copy.repair.shake;
 ok(Math.abs(s0 / (tremble(before) * (1920 / W)) - 1) < 0.15 && s1 < s0 / 6, `Montaz measures it too, without the mark: ${s0} → ${s1} px in a picture 1920 wide`);
 await ff('-loop', '1', '-framerate', '30', '-t', '2', '-i', still, '-vf', `crop=${W}:${H}:x='100+n*4':y=80,format=yuv420p`, path.join(tmp, 'pan.mp4'));
-ok((await shakeOf(path.join(tmp, 'pan.mp4'), 0, 2)) < 1 && shakesMore(22.7, 35) && shakesMore(13.4, 15.6) && !shakesMore(2.6, 1.3) && !shakesMore(0.5, 0.7), 'an even pan does not count as shake; a result that shakes more is told apart');
+ok((await shakeOf(path.join(tmp, 'pan.mp4'), 0, 2)) < 1 && shakesMore(22.7, 35) && shakesMore(13.4, 15.6) && !shakesMore(2.6, 1.3) && !shakesMore(0.5, 0.7) && shakesMore(0.1, 0.5), 'an even pan does not count as shake; a result that shakes more is told apart');
 ok(copy.repair.zoom > 0 && copy.repair.zoom <= 14, `enlarged by ${copy.repair.zoom}%`);
 
 r = await repairClips(p.id, [c.id], { steady: 'medium' });
@@ -148,6 +148,9 @@ for (const level of ['light', 'medium', 'strong']) {
 }
 const none = await fix('clean.mp4', { denoise: 'medium' }, 'none.mp4');
 ok(!Object.keys(none.recipe).length && none.dropped[0].needless && !fs.existsSync(at('none.mp4')), 'a clean recording is left alone');
+await ff('-loop', '1', '-framerate', '30', '-t', '1', '-i', still, '-vf', `crop=${W}:${H}:x=100:y=80,${yuv}`, ...enc, at('tripod.mp4'));
+const tripod = await fix('tripod.mp4', { steady: 'strong' }, 'tripod-out.mp4');
+ok(!Object.keys(tripod.recipe).length && tripod.dropped[0].needless && !fs.existsSync(at('tripod-out.mp4')), 'a recording that stands still is not steadied');
 let last = await like(at('haze.mp4'), at('clean.mp4'));
 for (const level of ['light', 'medium', 'strong']) {
   await fix('haze.mp4', { dehaze: level }, `h-${level}.mp4`);
