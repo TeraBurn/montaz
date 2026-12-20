@@ -9,6 +9,7 @@ import type { Asset, Clip, Grade, NoiseReport, Project } from './types';
 import { Color, Field, Icon, Num, Slider, fmt, useT } from './ui';
 import { CAPTION_PRESETS, CAPTION_PRESET_NOTES, FONTS, FORMATS, TEXT_PRESETS, TRANSITIONS, TRANSITION_TYPES, addClip, captionLines, duplicateClips, findClip, formatOf, groupIds, pictureRect, projectDuration, rewriteWords, setFormat, rampClip, trackTransitions, updateClip } from '../shared/model.js';
 import { RAMP_MAX, RAMP_MIN, localAt, rampMoment, sourceAt, speedAtSource } from '../shared/speed.js';
+import { onUntouched } from '../shared/repair.js';
 import { onOriginal, smoothState } from '../shared/smooth.js';
 import { GRADE } from '../shared/colour.js';
 import { CLEAN_PRESETS } from '../shared/clean.js';
@@ -685,7 +686,8 @@ function Inspector({ project }: { project: Project }) {
         <Field label={t('Source start')}><Num value={c.in || 0} min={0} onChange={(v) => set({ in: v })} /></Field>
         <Field label={t('Speed')}><Num value={c.speed || 1} min={0.25} max={4} step={0.25} onChange={(v) => set({ speed: v })} /></Field>
         <SpeedRamp clip={c} />
-        {c.type === 'video' && <SmoothMotion project={project} clip={c} />}
+        {c.type === 'video' && <SmoothMotion key={`smooth-${c.id}`} project={project} clip={c} />}
+        {c.type === 'video' && <SteadyPicture key={`steady-${c.id}`} project={project} clip={c} />}
         {(c.type === 'audio' || asset?.hasAudio) && <>
           <Field label={t('Volume')}><Slider value={c.volume ?? 1} min={0} max={2} onChange={(v) => set({ volume: v })} /></Field>
           <label className="check"><input type="checkbox" checked={!!c.muted} onChange={(e) => set({ muted: e.target.checked })} /> {t('Mute')}</label>
@@ -759,29 +761,65 @@ function Inspector({ project }: { project: Project }) {
 
 // ---------- speed along a clip ----------
 
-/** In-between pictures for a clip that plays slower than its file has pictures for. */
-function SmoothMotion({ project, clip }: { project: Project; clip: Clip }) {
-  const t = useT();
+/** Runs a job that makes a video copy; `progress` is 0–1 while it works, else null. */
+function useMaking() {
   const [progress, setProgress] = useState<number | null>(null);
   const busy = progress != null;
-  const state = smoothState(project, clip) as 'unneeded' | 'off' | 'on' | 'stale';
-  const fps = Math.round(onOriginal(project, clip).asset?.fps || 0);
   useEffect(() => {
     if (!busy) return;
-    const id = setInterval(() => api.smoothProgress().then((r) => r.progress != null && setProgress((was) => (was == null ? null : r.progress))).catch(() => {}), 700);
+    const id = setInterval(() => api.making().then((r) => r.progress != null && setProgress((was) => (was == null ? null : r.progress))).catch(() => {}), 700);
     return () => clearInterval(id);
   }, [busy]);
-  if (state === 'unneeded' && !busy) return null;
-  const run = async (mode: 'smooth' | 'original') => {
+  const run = async (job: () => Promise<void>) => {
     setProgress(0);
     try {
-      const r = await api.smooth(project.id, [clip.id], mode);
-      replaceProject(r.project, mode === 'original' ? t('Original slow motion') : t('Slow motion is smooth'));
+      await job();
     } catch (e) {
       if (!/^Stopped/.test((e as Error).message)) fail(e);
     }
     setProgress(null);
   };
+  return { progress, busy, run };
+}
+
+/** Shaky footage made steady, in a copy of the part that the clip shows. */
+function SteadyPicture({ project, clip }: { project: Project; clip: Clip }) {
+  const t = useT();
+  const { progress, busy, run } = useMaking();
+  const now = onUntouched(project, clip).repair as Asset['repair'] | null;
+  const levels: [string, string][] = [['off', t('Off')], ['light', t('Light')], ['medium', t('Medium')], ['strong', t('A lot')]];
+  const make = (steady: string) => run(async () => {
+    const r = await api.steady(project.id, [clip.id], steady);
+    if (r.skipped[0]?.worse) throw new Error(t('This clip did not get steadier, so it keeps its picture: something large moves close to the camera, or it is too blurred.'));
+    if (r.skipped[0]?.still) throw new Error(t('This clip hardly shakes, so it keeps its picture.'));
+    if (!r.done.length) return;
+    const lost = r.done[0].lost;
+    replaceProject(r.project, lost.includes('smooth') ? t('Done. Make the slow motion smooth again.') : lost.includes('clean') ? t('Done. Clean the sound again.') : steady === 'off' ? t('Original picture') : t('The picture is steady'));
+  });
+  return (
+    <div className="steady">
+      <Field label={t('Steady picture')}>
+        <div className="chips">
+          {levels.map(([id, name]) => <button key={id} className={(now?.steady || 'off') === id ? 'on' : ''} disabled={busy} onClick={() => make(id)}>{name}</button>)}
+        </div>
+      </Field>
+      {busy && <div className="chips"><button disabled>{t('Steadying…')} {Math.round(progress! * 100)}%</button><button onClick={() => api.stopMaking()}>{t('Stop')}</button></div>}
+      {!busy && now && <p className="hint">{t('Montaz steadied a copy of the file and enlarged the picture to hide its edges:')} {now.zoom}%</p>}
+    </div>
+  );
+}
+
+/** In-between pictures for a clip that plays slower than its file has pictures for. */
+function SmoothMotion({ project, clip }: { project: Project; clip: Clip }) {
+  const t = useT();
+  const { progress, busy, run } = useMaking();
+  const state = smoothState(project, clip) as 'unneeded' | 'off' | 'on' | 'stale';
+  const fps = Math.round(onOriginal(project, clip).asset?.fps || 0);
+  if (state === 'unneeded' && !busy) return null;
+  const make = (mode: 'smooth' | 'original') => run(async () => {
+    const r = await api.smooth(project.id, [clip.id], mode);
+    replaceProject(r.project, r.done[0]?.lost.includes('clean') ? t('Done. Clean the sound again.') : mode === 'original' ? t('Original slow motion') : t('Slow motion is smooth'));
+  });
   return (
     <div className="smooth">
       <p className="hint">
@@ -790,9 +828,9 @@ function SmoothMotion({ project, clip }: { project: Project; clip: Clip }) {
           : `${t('This file has few frames for such slow motion: each picture is shown more than once.')} (${fps} fps)`}
       </p>
       <div className="chips">
-        {state !== 'on' && <button disabled={busy} onClick={() => run('smooth')}>{busy ? `${t('Making pictures…')} ${Math.round(progress * 100)}%` : state === 'stale' ? t('Make them again') : t('Make it smooth')}</button>}
-        {busy && <button onClick={() => api.stopSmooth()}>{t('Stop')}</button>}
-        {!busy && state !== 'off' && <button onClick={() => run('original')}>{t('Original file')}</button>}
+        {state !== 'on' && <button disabled={busy} onClick={() => make('smooth')}>{busy ? `${t('Making pictures…')} ${Math.round(progress! * 100)}%` : state === 'stale' ? t('Make them again') : t('Make it smooth')}</button>}
+        {busy && <button onClick={() => api.stopMaking()}>{t('Stop')}</button>}
+        {!busy && state !== 'off' && <button onClick={() => make('original')}>{t('Original file')}</button>}
       </div>
       {state === 'off' && !busy && <p className="hint">{t('It makes the missing pictures from the movement. It takes a few minutes; best when things move evenly.')}</p>}
     </div>

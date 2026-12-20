@@ -31,6 +31,7 @@ import * as whisper from '../core/whisper.mjs';
 import { GRADE } from '../shared/colour.js';
 import { RAMP_MAX, RAMP_MIN, localAt, rampMoment, sourceAt } from '../shared/speed.js';
 import { smoothClips } from '../core/smooth.mjs';
+import { steadyClips } from '../core/repair.mjs';
 import { matchColour } from '../core/colourmatch.mjs';
 import { CLEAN_IDS, CLEAN_PRESETS } from '../shared/clean.js';
 import * as deliver from '../core/deliver.mjs';
@@ -427,7 +428,20 @@ tool('smooth_motion', 'Make slow motion smooth when the file has too few frames 
 }, async ({ project, ids, mode }, ex) => {
   const r = await smoothClips(store.resolveProjectId(project), ids, mode, { source: 'ai', signal: ex?.signal });
   return text([
-    ...r.done.map((x) => mode === 'original' ? `- ${x.id}: back on the original file` : `- ${x.id}: smooth, ${x.times} pictures for each one in the file (${x.seconds}s of slowed footage, ${x.took}s of work)`),
+    ...r.done.map((x) => (mode === 'original' ? `- ${x.id}: back on the original file` : `- ${x.id}: smooth, ${x.times} pictures for each one in the file (${x.seconds}s of slowed footage, ${x.took}s of work)`) + (x.lost.length ? '; do again: clean_audio' : '')),
+    ...r.skipped.map((x) => `- ${x.id}: left as it is, ${x.why}`),
+  ].join('\n') || 'Nothing changed.');
+});
+
+tool('steady_clips', 'Take the shake out of hand-held or body-worn footage. Makes a steady copy of the part each clip shows and switches the clip to it; place, length, speed and sound stay the same. The picture is enlarged a few percent to hide its moving edges (the answer says how much), so check that nothing at the edge is needed. light evens out tremble, medium is right for most, strong looks like a tripod or a glide but enlarges more. The result is measured: a clip that did not get steadier (something large close to the camera, heavy blur) keeps its original and the answer says so. Footage through a scope, or with anything fixed to the camera in view, can mislead both: look at it. Steady first, then smooth_motion. off brings the original back. For 1080p about 5 seconds of work for every second of footage, more on a busy computer.', {
+  project: projectArg,
+  ids: z.array(z.string()).describe('Video clip ids.'),
+  strength: z.enum(['off', 'light', 'medium', 'strong']).default('medium'),
+}, async ({ project, ids, strength }, ex) => {
+  const r = await steadyClips(store.resolveProjectId(project), ids, strength, { source: 'ai', signal: ex?.signal });
+  const again = (x) => (x.lost.length ? `; do again: ${x.lost.map((k) => (k === 'smooth' ? 'smooth_motion' : 'clean_audio')).join(', ')}` : '');
+  return text([
+    ...r.done.map((x) => (strength === 'off' ? `- ${x.id}: back on the original picture` : `- ${x.id}: steady (${strength}), shake ${x.shake[0]} → ${x.shake[1]}, enlarged by ${x.zoom}% (${x.seconds}s of footage, ${x.took}s of work)`) + again(x)),
     ...r.skipped.map((x) => `- ${x.id}: left as it is, ${x.why}`),
   ].join('\n') || 'Nothing changed.');
 });
@@ -1270,7 +1284,7 @@ if (extra.size) {
     ['Subtitle files', 'read_subtitles, import_subtitles, export_subtitles, find_material'],
     ['Whole videos', 'make_narrated_video (narration + SRT + pictures), translate_story, deliver (fish videos), list_looks, save_look'],
     ['ElevenLabs', 'list_voices, generate_voiceover, generate_sound (effects, music)'],
-    ['Clips and tracks', 'split_clip, speed_ramp, smooth_motion, duplicate_clips, update_track, grade_clips, match_color (colour)'],
+    ['Clips and tracks', 'split_clip, speed_ramp, smooth_motion, steady_clips, duplicate_clips, update_track, grade_clips, match_color (colour)'],
     ['Projects', 'duplicate_project, save_project_file, open_project_file (.montaz), list_versions, restore_version (undo)'],
   ];
   const named = new Set(TOPICS.flatMap(([, l]) => l.split(', ').map((x) => x.split(' ')[0])));

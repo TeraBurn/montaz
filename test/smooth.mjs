@@ -13,7 +13,8 @@ const store = await import('../core/project.mjs');
 const model = await import('../shared/model.js');
 const sp = await import('../shared/speed.js');
 const sm = await import('../shared/smooth.js');
-const { exactRate, smoothClips } = await import('../core/smooth.mjs');
+const { exactRate } = await import('../core/copies.mjs');
+const { smoothClips } = await import('../core/smooth.mjs');
 const ok = (cond, msg) => {
   if (!cond) throw new Error('FAILED: ' + msg);
   console.log('  ok  ' + msg);

@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { registerMedia, run } from './media.mjs';
+import { asOneJob, exactRate, wordsBetween } from './copies.mjs';
 import { assetPath, loadProject, mediaFile, saveProject } from './project.mjs';
 import { findClip, updateClip } from '../shared/model.js';
 import { MAX_TIMES, moveClipTo, onOriginal, slowSpans } from '../shared/smooth.js';
@@ -13,20 +14,6 @@ import { sourceAt } from '../shared/speed.js';
 const MARGIN = 0.5; // seconds kept on either side of the clip, for small trims later
 const MOST = 60; // seconds of slow footage in one clip
 const FILTER = 'mi_mode=mci:mc_mode=obmc:me_mode=bilat:me=epzs:vsbmc=0';
-
-/** What is being made now, for the window: { name, progress 0–1 } or null. */
-let current = null;
-let stopper = null;
-export const smoothProgress = () => current;
-export const stopSmooth = () => stopper?.abort(new Error('Stopped.'));
-
-/** A frame rate as a fraction, so that 29.97 stays exact: [30000, 1001]. */
-export function exactRate(fps) {
-  const whole = Math.round(fps);
-  if (Math.abs(fps - whole) < 0.005) return [whole, 1];
-  if (Math.abs(fps - (whole * 1000) / 1001) < 0.01) return [whole * 1000, 1001];
-  return [Math.round(fps * 1000), 1000];
-}
 
 /** Runs FFmpeg jobs a few at a time; the first that fails stops the others. */
 async function sideBySide(jobs, workers, signal) {
@@ -152,12 +139,15 @@ export async function smoothClips(projectId, clipIds, mode = 'smooth', { source 
   for (const id of ids) get(before, id);
   const skipped = [];
   const done = [];
+  const lost = new Set();
   const switchTo = (id, was, asset) => {
     const p = loadProject(projectId);
     const c = findClip(p, id)?.clip;
     if (!c) return false; // deleted while its copy was being made
     const now = onOriginal(p, c);
     if (now.asset.id !== was.asset.id) return false; // given another file meanwhile
+    const had = p.assets[c.assetId];
+    if (had.cleanOf && had.id !== now.asset.id) lost.add(id); // its sound was cleaned after the pictures were made
     moveClipTo(c, now, asset.id, asset.smooth?.start || 0);
     updateClip(p, id, {});
     saveProject(p, { source, label: mode === 'original' ? 'original slow motion' : 'smooth slow motion' });
@@ -169,18 +159,13 @@ export async function smoothClips(projectId, clipIds, mode = 'smooth', { source 
       const c = get(p, id);
       const o = onOriginal(p, c);
       if (o.asset.id === c.assetId) skipped.push({ id, why: 'it already plays the original file' });
-      else if (switchTo(id, o, o.asset)) done.push({ id });
+      else if (switchTo(id, o, o.asset)) done.push({ id, lost: lost.has(id) ? ['clean'] : [] });
     }
     return { project: loadProject(projectId), done, skipped };
   }
-  if (current) throw new Error('In-between pictures are already being made for another clip. Wait for it to finish.');
-  const ctl = new AbortController();
-  const onStop = () => ctl.abort(new Error('Stopped (the request was cancelled).'));
-  signal?.aborted ? onStop() : signal?.addEventListener('abort', onStop, { once: true });
-  stopper = ctl;
-  try {
-    for (const [n, id] of ids.entries()) {
-      ctl.signal.throwIfAborted();
+  await asOneJob('smooth', signal, async (job) => {
+    for (const id of ids) {
+      job.signal.throwIfAborted();
       const p = loadProject(projectId);
       const c = get(p, id);
       const o = onOriginal(p, c);
@@ -200,13 +185,13 @@ export async function smoothClips(projectId, clipIds, mode = 'smooth', { source 
       const times = Math.max(2, Math.min(MAX_TIMES, Math.ceil(p.fps / (root.fps * slowest) - 0.05)));
       const t0 = o.in;
       const t1 = sourceAt(view, c.duration);
-      let copy = Object.values(p.assets).find((a) => a.smooth?.of === root.id && a.smooth.times >= times && a.smooth.start <= t0 + 0.02 && a.smooth.end >= t1 - 0.02
+      let copy = Object.values(p.assets).find((a) => a.smooth?.of === root.id && !a.cleanOf && a.smooth.times >= times && a.smooth.start <= t0 + 0.02 && a.smooth.end >= t1 - 0.02
         && spans.every(([a0, b0]) => a.smooth.slow.some(([x, y]) => a0 >= x - 0.03 && b0 <= y + 0.03)) && fs.existsSync(assetPath(projectId, a)));
       const started = Date.now();
       if (!copy) {
         const file = assetPath(projectId, root);
         if (!fs.existsSync(file)) throw new Error(`The file of "${root.name}" is missing.`);
-        current = { name: root.name, clip: id, number: n + 1, of: ids.length, progress: 0 };
+        job.show(root.name);
         // Nothing is gained above the size of the video that is being made, and the time grows with the size.
         const most = Math.max(1920, p.width, p.height);
         const k = Math.min(1, most / Math.max(root.width, root.height));
@@ -214,23 +199,17 @@ export async function smoothClips(projectId, clipIds, mode = 'smooth', { source 
         const stem = path.parse(root.name).name;
         const out = mediaFile(projectId, `${stem}.smooth-${Math.round(t0 * 10) / 10}s.mp4`);
         const made = await makeSmooth(file, out, {
-          fps: root.fps, start: Math.max(0, t0 - MARGIN), end: Math.min(root.duration || Infinity, t1 + MARGIN), slow: spans, times, size, hasAudio: !!root.hasAudio, signal: ctl.signal,
-          onProgress: (x) => current && (current.progress = x),
+          fps: root.fps, start: Math.max(0, t0 - MARGIN), end: Math.min(root.duration || Infinity, t1 + MARGIN), slow: spans, times, size, hasAudio: !!root.hasAudio, signal: job.signal, onProgress: job.progress,
         });
         const r3 = (x) => Math.round(x * 1000) / 1000;
-        const words = root.transcript?.words?.filter((w) => w.end > made.start && w.start < made.end).map((w) => ({ ...w, start: r3(Math.max(0, w.start - made.start)), end: r3(w.end - made.start) }));
         copy = await registerMedia(projectId, out, {
           name: `${stem} (smooth ${r3(made.start)}–${r3(made.end)}s).mp4`,
           smooth: { of: root.id, start: r3(made.start), end: r3(made.end), fps: root.fps, times, slow: spans },
-          ...(words ? { transcript: { ...root.transcript, words } } : {}),
+          ...wordsBetween(root, made.start, made.end),
         });
       }
-      if (switchTo(id, o, copy)) done.push({ id, seconds: Math.round(seconds * 10) / 10, times: copy.smooth.times, took: Math.round((Date.now() - started) / 100) / 10 });
+      if (switchTo(id, o, copy)) done.push({ id, lost: lost.has(id) ? ['clean'] : [], seconds: Math.round(seconds * 10) / 10, times: copy.smooth.times, took: Math.round((Date.now() - started) / 100) / 10 });
     }
-  } finally {
-    current = null;
-    stopper = null;
-    signal?.removeEventListener('abort', onStop);
-  }
+  });
   return { project: loadProject(projectId), done, skipped };
 }

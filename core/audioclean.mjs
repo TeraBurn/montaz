@@ -354,7 +354,9 @@ export async function cleanAsset(projectId, assetId, preset) {
   } finally {
     for (const f of tmp) fs.rmSync(f, { force: true });
   }
-  return registerMedia(projectId, out, { name: `${stem} (${label})${ext}`, cleanOf: root.id, clean: preset, ...(root.transcript ? { transcript: root.transcript } : {}) });
+  return registerMedia(projectId, out, { name: `${stem} (${label})${ext}`, cleanOf: root.id, clean: preset, ...(root.transcript ? { transcript: root.transcript } : {}),
+    // The picture is the same, so what is known about it still holds.
+    ...(root.repair ? { repair: root.repair } : {}), ...(root.smooth ? { smooth: root.smooth } : {}) });
 }
 
 /** Switch clips to a cleaned copy of their sound (or back to the original). One version, undoable. */

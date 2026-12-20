@@ -14,7 +14,9 @@ import * as jobs from '../core/render-client.mjs';
 import * as bundle from '../core/bundle.mjs';
 import * as clean from '../core/audioclean.mjs';
 import { matchColour } from '../core/colourmatch.mjs';
-import { smoothClips, smoothProgress, stopSmooth } from '../core/smooth.mjs';
+import { makingNow, stopMaking } from '../core/copies.mjs';
+import { steadyClips } from '../core/repair.mjs';
+import { smoothClips } from '../core/smooth.mjs';
 import * as whisper from '../core/whisper.mjs';
 import { connectedClients } from '../core/presence.mjs';
 import { addClip } from '../shared/model.js';
@@ -168,10 +170,10 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
     }
     // Who is connected: the AI apps (one entry per running MCP server) and ElevenLabs.
     if (is('GET', 'status')) return sendJson(res, 200, { claude: connectedClients(), elevenLabs: { hasKey: publicConfig().hasElevenLabsKey } });
-    // In-between pictures being made (POST …/smooth): how far it is, and stopping it.
-    if (is('GET', 'smooth')) return sendJson(res, 200, { progress: smoothProgress()?.progress ?? null });
-    if (is('POST', 'smooth', 'stop')) {
-      stopSmooth();
+    // A video copy being made (POST …/smooth, …/steady): how far it is, and stopping it.
+    if (is('GET', 'making')) return sendJson(res, 200, { progress: makingNow()?.progress ?? null });
+    if (is('POST', 'making', 'stop')) {
+      stopMaking();
       return sendJson(res, 200, { ok: true });
     }
     // Free transcription on this computer: is it installed, and how far a download has got.
@@ -279,6 +281,11 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
       if (on('POST', 'smooth')) {
         const b = await readJson(req);
         return sendJson(res, 200, await smoothClips(id, b.clipIds || [], b.mode === 'original' ? 'original' : 'smooth', { source: 'user' }));
+      }
+      // Shaky clips made steady, in a copy; or ('off') back to the original picture.
+      if (on('POST', 'steady')) {
+        const b = await readJson(req);
+        return sendJson(res, 200, await steadyClips(id, b.clipIds || [], b.steady || 'medium', { source: 'user' }));
       }
       // Save a copy of the project as one .montaz file.
       if (on('POST', 'bundle')) {
