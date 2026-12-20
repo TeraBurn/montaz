@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**Finding moments**
+- *Find shots* on a video or audio clip marks gunshots and other sudden loud sounds on the timeline; a click on the list goes there. In video it also sees the kick that throws the picture off, so shots through a scope camera are found in files without sound. Moments that may be something else get a question mark.
+- *Find the beat* on a music clip marks its beats, with the first beat of each bar (a guess) taller. Clips, and the shots in them, stick to the beats when they are dragged.
+- Claude: `find_moments` gives the same times in seconds of the file and of the timeline.
+
 **Motion through several points**
 - Select a video or picture: *Zoom here and back* goes closer at the playhead and back again. *Add motion point* keeps the place and size of that moment; then go to another moment and drag the picture, or change its scale, and it moves from one to the other. Any number of points, shown as diamonds on the clip.
 - The way through the points is one smooth movement that never goes past a point, and a picture that fills the frame never shows its edge on the way. In video clips the points belong to moments of the file, so they stay on the action when the clip is trimmed, cut, split or slowed down.

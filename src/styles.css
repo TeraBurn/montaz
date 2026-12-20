@@ -112,6 +112,7 @@ textarea.code { min-height: 180px; white-space: pre; }
 .key-list { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
 .key-list span { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 .key-list span.on { border-color: var(--accent); }
+.key-list span.maybe { opacity: 0.65; }
 .key-list button { border: 0; border-radius: 0; background: none; padding: 3px 6px; font-size: 11px; }
 .ramp-row { display: grid; grid-template-columns: 1fr 1fr 28px; gap: 6px; margin-bottom: 4px; align-items: center; }
 .ramp-row.head { color: var(--dim); font-size: 11px; }
@@ -167,6 +168,10 @@ textarea.code { min-height: 180px; white-space: pre; }
 .clip.missing { background: #7f1d1d; }
 .clip.lottie { background: #0f766e; }
 .clip .tx-mark { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, rgba(255,255,255,0.45), rgba(255,255,255,0)); border-left: 2px solid #fff; pointer-events: none; }
+.clip .beat-mark { position: absolute; bottom: 0; width: 1px; height: 7px; background: rgba(255, 255, 255, 0.55); pointer-events: none; }
+.clip .beat-mark.strong { height: 14px; background: #fff; }
+.clip .bang-mark { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fde047; pointer-events: none; box-shadow: 0 0 2px rgba(0, 0, 0, 0.8); }
+.clip .bang-mark.maybe { opacity: 0.45; width: 1px; }
 .clip .key-mark { position: absolute; bottom: 3px; width: 7px; height: 7px; margin-left: -4px; background: #fff; border-radius: 1px; transform: rotate(45deg); pointer-events: none; box-shadow: 0 0 2px rgba(0, 0, 0, 0.7); }
 .clip.selected { border-color: #fff; box-shadow: 0 0 0 1px #fff; z-index: 2; }
 .clip .strip { position: absolute; inset: 0; background-size: auto 100%; background-repeat: repeat-x; opacity: 0.55; pointer-events: none; }

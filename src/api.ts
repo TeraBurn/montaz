@@ -59,6 +59,7 @@ export const api = {
   smooth: (id: string, clipIds: string[], mode: 'smooth' | 'original') => req<{ project: Project; done: { id: string; lost: string[] }[]; skipped: { id: string; why: string }[] }>('POST', P(id) + '/smooth', { clipIds, mode }),
   repair: (id: string, clipIds: string[], changes: Record<string, string>) => req<{ project: Project; done: { id: string; lost: string[]; dropped: Dropped[] }[]; skipped: { id: string; why: string; dropped?: Dropped[] }[] }>('POST', P(id) + '/repair', { clipIds, changes }),
   making: () => req<{ progress: number | null }>('GET', '/api/making'),
+  moments: (id: string, clipIds: string[], kind: 'bangs' | 'beats', again = false) => req<{ project: Project; assets: string[]; skipped: { id: string; why: string }[] }>('POST', P(id) + '/moments', { clipIds, kind, again }),
   stopMaking: () => req('POST', '/api/making/stop'),
   voices: () => req<{ voices: { id: string; name: string; category: string; language: string; description: string; previewUrl: string }[] }>('GET', '/api/voices'),
   exportVideo: (id: string, body: Record<string, any>) => req<{ jobId: string; output: string }>('POST', P(id) + '/export', body),

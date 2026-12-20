@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { thumbUrl, waveUrl } from './api';
 import { edit, getState, pause, pushHistory, redo, seek, setState, undo, useStore } from './store';
 import type { Asset, Clip, Project, Track } from './types';
@@ -6,6 +6,7 @@ import { Icon, fmt, useT } from './ui';
 import { addClip, clipEnd, findClip, groupIds, projectDuration, removeClips, splitClip, updateClip } from '../shared/model.js';
 import { localAt, sourceAt } from '../shared/speed.js';
 import { keyLocal, shiftKeys } from '../shared/motion.js';
+import { momentsOf } from '../shared/moments.js';
 
 const HEAD = 104; // width of the track labels
 const ROW = 46;
@@ -80,11 +81,14 @@ function Wave({ project, asset, clip, pps }: { project: Project; asset: Asset; c
 
 // ---------- one clip ----------
 
-type Drag = { mode: 'move' | 'left' | 'right'; id: string; x0: number; y0: number; orig: Clip; trackId: string; moved: boolean; snaps: number[]; others: Clip[] };
+type Drag = { mode: 'move' | 'left' | 'right'; id: string; x0: number; y0: number; orig: Clip; trackId: string; moved: boolean; snaps: number[]; others: Clip[]; beats: number[]; own: number[] };
 
 function ClipBox({ project, track, clip, pps, selected, onDown }: { project: Project; track: Track; clip: Clip; pps: number; selected: boolean; onDown: (e: React.PointerEvent, clip: Clip, track: Track, mode: Drag['mode']) => void }) {
   const asset = clip.assetId ? project.assets[clip.assetId] : undefined;
   const width = Math.max(4, clip.duration * pps);
+  const found = useMemo(() => momentsOf(project, clip), [project, clip]);
+  // Beats too close together to tell apart: only the first of each bar, or none.
+  const gap = found.beats.length > 1 ? (found.beats[1].local - found.beats[0].local) * pps : 0;
   const thumb = asset && (asset.type === 'video' || asset.type === 'image') ? `url("${thumbUrl(project.id, asset.id)}")` : undefined;
   return (
     <div
@@ -100,6 +104,8 @@ function ClipBox({ project, track, clip, pps, selected, onDown }: { project: Pro
         const at = keyLocal(clip, k.at);
         return at >= 0 && at <= clip.duration && <i key={i} className="key-mark" style={{ left: at * pps }} />;
       })}
+      {gap * 4 > 5 && found.beats.map((b, i) => (b.strong || gap > 5) && <i key={'b' + i} className={'beat-mark' + (b.strong ? ' strong' : '')} style={{ left: b.local * pps }} />)}
+      {found.bangs.map((b, i) => <i key={'s' + i} className={'bang-mark' + (b.sure ? '' : ' maybe')} style={{ left: b.local * pps }} />)}
       <span className="name">{clip.type === 'text' ? clip.text : clip.name || clip.type}</span>
       <i className="grip l" onPointerDown={(e) => onDown(e, clip, track, 'left')} />
       <i className="grip r" onPointerDown={(e) => onDown(e, clip, track, 'right')} />
@@ -178,8 +184,17 @@ export function Timeline() {
     const together = mode === 'move' ? getState().selection.filter((id) => id !== clip.id) : [];
     const others = together.map((id) => findClip(p, id)?.clip).filter((c): c is Clip => !!c).map((c) => ({ ...c }));
     const snaps = [0, getState().time];
-    for (const tr of p.tracks) for (const c of tr.clips) if (c.id !== clip.id && !together.includes(c.id)) snaps.push(c.start, clipEnd(c));
-    drag.current = { mode, id: clip.id, x0: e.clientX, y0: e.clientY, orig: { ...clip }, trackId: track.id, moved: false, snaps, others };
+    const beats: number[] = [];
+    for (const tr of p.tracks) for (const c of tr.clips) if (c.id !== clip.id && !together.includes(c.id)) {
+      snaps.push(c.start, clipEnd(c));
+      // Where they are too close together on the screen, only the first of each bar.
+      const found = momentsOf(p, c).beats;
+      const close = found.length > 1 && (found[1].at - found[0].at) * getState().pxPerSec < 16;
+      beats.push(...found.filter((b) => b.strong || !close).map((b) => b.at));
+    }
+    // A shot inside the clip that is moved lands on a beat too.
+    const own = beats.length && mode === 'move' ? momentsOf(p, clip).bangs.filter((b) => b.sure).map((b) => b.local) : [];
+    drag.current = { mode, id: clip.id, x0: e.clientX, y0: e.clientY, orig: { ...clip }, trackId: track.id, moved: false, snaps, others, beats, own };
     const move = (ev: PointerEvent) => onDrag(ev);
     const up = () => {
       window.removeEventListener('pointermove', move);
@@ -201,11 +216,11 @@ export function Timeline() {
     }
     const scale = getState().pxPerSec;
     const near = 7 / scale;
-    const snap = (v: number) => {
+    const snap = (v: number, to = [...d.snaps, ...d.beats]) => {
       if (ev.altKey) return v;
       let best = v;
       let dist = near;
-      for (const s of d.snaps) if (Math.abs(s - v) < dist) ((best = s), (dist = Math.abs(s - v)));
+      for (const s of to) if (Math.abs(s - v) < dist) ((best = s), (dist = Math.abs(s - v)));
       return best;
     };
     const o = d.orig;
@@ -214,10 +229,17 @@ export function Timeline() {
       (p) => {
         if (d.mode === 'move') {
           let start = Math.max(0, o.start + delta);
-          const a = snap(start);
-          const b = snap(start + o.duration);
-          if (a !== start) start = a;
-          else if (b !== start + o.duration) start = b - o.duration;
+          // To the edge of another clip or the playhead; else a shot in it to a beat; else its own edges to a beat.
+          const edges = (to: number[]) => {
+            const a = snap(start, to);
+            const b = snap(start + o.duration, to);
+            return a !== start ? a : b !== start + o.duration ? b - o.duration : null;
+          };
+          const shot = () => {
+            const l = d.own.find((x) => snap(start + x, d.beats) !== start + x);
+            return l == null ? null : snap(start + l, d.beats) - l;
+          };
+          start = Math.max(0, edges(d.snaps) ?? shot() ?? edges(d.beats) ?? start);
           // Which row is the pointer over? Move there if it holds the same kind of clip.
           const rows = scroller.current!.querySelectorAll<HTMLElement>('.row');
           let target: string | undefined;

@@ -27,7 +27,7 @@ export function ffmpegPath() {
   return (cachedFfmpeg = 'ffmpeg');
 }
 
-export function run(args, { input = null, binary = false, onStderr = null, signal = null } = {}) {
+export function run(args, { input = null, binary = false, onStderr = null, onStdout = null, signal = null } = {}) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(signal.reason || new Error('Stopped.'));
     const child = spawn(ffmpegPath(), args, { windowsHide: true });
@@ -36,7 +36,7 @@ export function run(args, { input = null, binary = false, onStderr = null, signa
     signal?.addEventListener('abort', stop, { once: true });
     const out = [];
     let err = '';
-    child.stdout.on('data', (d) => out.push(d));
+    child.stdout.on('data', onStdout || ((d) => out.push(d))); // onStdout: taken as it comes, nothing is kept
     child.stderr.on('data', (d) => {
       const s = d.toString();
       if (err.length < 400000) err += s;

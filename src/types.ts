@@ -134,6 +134,9 @@ export interface Asset {
   missing?: boolean;
   transcript?: { language?: string; source?: string; words: Word[] };
   generated?: { by: string; text?: string; prompt?: string; voiceId?: string };
+  /** What was found in the file, in its own seconds (core/moments.mjs). */
+  bangs?: { t: number; by: 'sound' | 'picture' | 'both'; sure: boolean; loud?: number }[];
+  beats?: { bpm: number; times: number[]; strong: number; clear: boolean };
   /** A cleaned copy of another asset (core/audioclean.mjs): the original's id and the preset used. */
   cleanOf?: string;
   /** A copy of a part of another asset with its picture repaired (shared/repair.js). */

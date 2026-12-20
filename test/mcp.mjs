@@ -356,6 +356,14 @@ if (!/motion\(source s:x,y,scale\)=/.test((await call('get_project', { project: 
 await call('render_frames', { project: 'Ρόδος', times: [2.5, 4.5], sheet: true });
 if (!/is not in this clip/.test((await call('move_picture', { project: 'Ρόδος', id: filmed[1], moments: [{ at: 999 }], __expectError: true })).txt)) throw new Error('a zoom outside the clip should be an error');
 if (!/no motion/.test((await call('move_picture', { project: 'Ρόδος', id: filmed[1], clear: true })).txt)) throw new Error('clear should take the motion off');
+// Moments: none in a quiet test clip, the beats of a made-up rhythm, and a wrong id.
+const rhythm = path.join(tmp, 'rhythm.wav');
+await run(['-y', '-v', 'error', '-f', 'lavfi', '-i', "aevalsrc='0.7*sin(2*PI*90*mod(t,0.5))*exp(-18*mod(t,0.5))':d=12", rhythm]);
+const rhythmAsset = (await call('import_media', { project: 'Ρόδος', paths: [rhythm] })).txt.match(/\ba[a-z0-9]{6}\b/)[0];
+const beats = await call('find_moments', { project: 'Ρόδος', ids: [rhythmAsset], kind: 'beats' });
+if (!/(119\.\d|120(\.\d)?) beats a minute/.test(beats.txt)) throw new Error('the rhythm has 120 beats a minute');
+if (!/none/.test((await call('find_moments', { project: 'Ρόδος', ids: [filmed[0]], kind: 'bangs' })).txt)) throw new Error('there is no shot in the test clip');
+if (!/No clip or file/.test((await call('find_moments', { project: 'Ρόδος', ids: ['nope'], kind: 'bangs', __expectError: true })).txt)) throw new Error('a wrong id should be an error');
 const badGrade = await call('update_clips', { project: 'Ρόδος', updates: [{ id: filmed[0], grade: { brightnes: 1 } }], __expectError: true });
 if (!/Unknown colour setting/.test(badGrade.txt)) throw new Error('a wrong colour setting should be an error');
 

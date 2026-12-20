@@ -16,6 +16,7 @@ import * as clean from '../core/audioclean.mjs';
 import { matchColour } from '../core/colourmatch.mjs';
 import { makingNow, stopMaking } from '../core/copies.mjs';
 import { repairClips } from '../core/repair.mjs';
+import { findMoments } from '../core/moments.mjs';
 import { smoothClips } from '../core/smooth.mjs';
 import * as whisper from '../core/whisper.mjs';
 import { connectedClients } from '../core/presence.mjs';
@@ -283,6 +284,11 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
         return sendJson(res, 200, await smoothClips(id, b.clipIds || [], b.mode === 'original' ? 'original' : 'smooth', { source: 'user' }));
       }
       // Shake, grain, haze and softness put right, in a copy; with all 'off', back to the original picture.
+      // Loud moments (shots) or the beat of some clips' files.
+      if (on('POST', 'moments')) {
+        const b = await readJson(req);
+        return sendJson(res, 200, await findMoments(id, b.clipIds || [], b.kind, { source: 'user', again: !!b.again }));
+      }
       if (on('POST', 'repair')) {
         const b = await readJson(req);
         return sendJson(res, 200, await repairClips(id, b.clipIds || [], b.changes || {}, { source: 'user' }));

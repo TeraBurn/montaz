@@ -6,6 +6,7 @@ The guiding idea: **anything a person can do by hand, Claude can do with a tool,
 
 ## Done, not yet released
 
+- Finding moments: gunshots and other bangs, by sound or by the kick of the picture, and the beats of a piece of music.
 - Motion through several points: zoom in on something and back, or follow it across the frame.
 - Speed ramps: a clip slows down or speeds up along the way, with its sound. In-between pictures make slowed 30 fps footage smooth. Shake, grain, haze and softness can be repaired.
 - Colour correction per clip: exposure, contrast, midtones, shadows, highlights, black and white points, saturation, temperature, tint, and 3D LUT files (`.cube`). Automatic correction, and matching many clips to one look or to a reference clip.

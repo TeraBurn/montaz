@@ -9,7 +9,7 @@ export const stopMaking = () => stopper?.abort(new Error('Stopped.'));
 
 /** Runs `job({ signal, show, progress })` as the one job of this process. `signal` ends it from outside. */
 export async function asOneJob(kind, signal, job) {
-  if (stopper) throw new Error('Another video copy is being made. Wait for it to finish, or stop it.');
+  if (stopper) throw new Error('Another long job is running (a video copy, or a search for moments). Wait for it to finish, or stop it.');
   const ctl = new AbortController();
   const onStop = () => ctl.abort(new Error('Stopped (the request was cancelled).'));
   stopper = ctl;

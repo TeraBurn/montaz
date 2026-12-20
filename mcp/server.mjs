@@ -31,6 +31,8 @@ import * as whisper from '../core/whisper.mjs';
 import { GRADE } from '../shared/colour.js';
 import { RAMP_MAX, RAMP_MIN, localAt, rampMoment, sourceAt } from '../shared/speed.js';
 import { keyLocal, zoomKeys } from '../shared/motion.js';
+import { findMoments } from '../core/moments.mjs';
+import { listenedTo, momentsOf } from '../shared/moments.js';
 import { smoothClips } from '../core/smooth.mjs';
 import { repairClips } from '../core/repair.mjs';
 import { matchColour } from '../core/colourmatch.mjs';
@@ -489,6 +491,33 @@ tool('move_picture', 'Move a picture through several places: zoom in on somethin
     return m.updateClip(p, id, { motion: { keys, ...(linear ? { ease: 'linear' } : {}) } });
   });
   return text(`${clipLine(clip)}: ${clip.motion ? clip.motion.keys.map((k) => `timeline ${r2(clip.start + keyLocal(clip, k.at))}s (${k.at}): x ${k.x}, y ${k.y}, scale ${k.scale}`).join('; ') : 'no motion'}.`);
+});
+
+tool('find_moments', 'Find moments by their time. bangs: gunshots and other sudden loud sounds; in video also the kick that throws the picture off, so shots seen through a scope or gun camera are found in silent files too. beats: the beats of a piece of music, with the tempo and the first beat of each bar (a guess), so that cuts and shots can land on them. Gives seconds of the file (for speed_ramp, move_picture, "in") and of the timeline. "sure" ones are safe to use; look at the others with look_at_media (from/to) first. Kept with the file: asking again is instant. A long 4K file without sound can take minutes.', {
+  project: projectArg,
+  ids: z.array(z.string()).describe('Clips, or files (asset ids) that are not on the timeline.'),
+  kind: z.enum(['bangs', 'beats']),
+  again: z.boolean().default(false).describe('Look again, though it was done before.'),
+}, async ({ project, ids, kind, again }, ex) => {
+  const r = await findMoments(store.resolveProjectId(project), ids, kind, { source: 'ai', again, signal: ex?.signal });
+  const p = r.project;
+  const clips = ids.map((id) => m.findClip(p, id)?.clip).filter((c) => c && !r.skipped.some((x) => x.id === c.id));
+  const lines = [];
+  const most = 120; // of each kind in one answer
+  const list = (a, f) => a.slice(0, most).map(f).join(', ') + (a.length > most ? ` … and ${a.length - most} more` : '');
+  const shot = (q) => `${q.t}${q.sure ? ' sure' : ' maybe'} (${q.by})`;
+  for (const c of clips) {
+    const { asset } = listenedTo(p, c);
+    const f = momentsOf(p, c);
+    if (kind === 'bangs') lines.push(`- ${clipLine(c)}: ${f.bangs.length ? list(f.bangs, (q) => `${shot(q)} → timeline ${q.at}`) : 'none in this clip'}${asset.bangs.length > f.bangs.length ? `; ${asset.bangs.length - f.bangs.length} more in the rest of the file` : ''}`);
+    else lines.push(`- ${clipLine(c)}: ${asset.beats.clear ? `${r2(f.bpm)} beats a minute; timeline (* starts a bar): ${list(f.beats, (b) => r2(b.at) + (b.strong ? '*' : ''))}` : 'no clear beat'}`);
+  }
+  for (const id of r.assets.filter((x) => ids.includes(x))) {
+    const a = p.assets[id];
+    if (kind === 'bangs') lines.push(`- ${a.name}, seconds of the file: ${a.bangs.length ? list(a.bangs, shot) : 'none'}`);
+    else lines.push(`- ${a.name}, seconds of the file: ${a.beats.clear ? `${a.beats.bpm} beats a minute (* starts a bar): ${list(a.beats.times, (t, i) => r2(t) + (i % 4 === a.beats.strong ? '*' : ''))}` : 'no clear beat'}`);
+  }
+  return text([...lines, ...r.skipped.map((x) => `- ${x.id}: ${x.why}`)].join('\n') || 'Nothing to look at.');
 });
 
 tool('split_clip', 'Cut one clip in two at a timeline time.', { project: projectArg, id: z.string(), at: z.number() }, async ({ project, id, at }) => {
@@ -1328,9 +1357,9 @@ if (extra.size) {
     ['Speech', 'check_voice (pitch, pauses, levels), check_noise, clean_audio, transcribe, get_transcript, fix_transcript, rewrite_transcript, snap_to_speech, cut_ranges, remove_silences, set_captions'],
     ['Subtitle files', 'read_subtitles, import_subtitles, export_subtitles, find_material'],
     ['Whole videos', 'make_narrated_video (SRT + pictures), translate_story, deliver (fish videos), list_looks, save_look'],
-    ['ElevenLabs', 'list_voices, generate_voiceover, generate_sound (effects, music)'],
-    ['Clips and tracks', 'split_clip, speed_ramp, smooth_motion, move_picture (zoom), repair_picture (shake, grain), duplicate_clips, update_track, grade_clips, match_color (colour)'],
-    ['Projects', 'duplicate_project, save_project_file, open_project_file (.montaz), list_versions, restore_version (undo)'],
+    ['ElevenLabs', 'list_voices, generate_voiceover, generate_sound'],
+    ['Clips', 'find_moments (shots, beats), split_clip, speed_ramp, smooth_motion, move_picture (zoom), repair_picture (shake, grain), duplicate_clips, update_track, grade_clips, match_color'],
+    ['Projects', 'duplicate_project, save_project_file, open_project_file, restore_version (undo), list_versions'],
   ];
   const named = new Set(TOPICS.flatMap(([, l]) => l.split(', ').map((x) => x.split(' ')[0])));
   const rest = [...extra.keys()].filter((n) => !named.has(n));

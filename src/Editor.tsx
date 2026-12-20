@@ -10,6 +10,7 @@ import { Color, Field, Icon, Num, Slider, fmt, useT } from './ui';
 import { CAPTION_PRESETS, CAPTION_PRESET_NOTES, FONTS, FORMATS, TEXT_PRESETS, TRANSITIONS, TRANSITION_TYPES, addClip, captionLines, duplicateClips, findClip, formatOf, groupIds, pictureRect, projectDuration, rewriteWords, setFormat, rampClip, trackTransitions, motionHere, placeClip, transformAt, updateClip } from '../shared/model.js';
 import { RAMP_MAX, RAMP_MIN, localAt, rampMoment, sourceAt, speedAtSource } from '../shared/speed.js';
 import { keyLocal } from '../shared/motion.js';
+import { listenedTo, momentsOf } from '../shared/moments.js';
 import { onUntouched, recipeOf, sameRecipe } from '../shared/repair.js';
 import { onOriginal, smoothState } from '../shared/smooth.js';
 import { GRADE } from '../shared/colour.js';
@@ -697,6 +698,7 @@ function Inspector({ project }: { project: Project }) {
           {c.duck != null && <Field label={t('Under speech')}><Slider value={c.duck} min={0} max={1} onChange={(v) => set({ duck: v })} /></Field>}
         </>}
       </>}
+      {media && <Moments key={`moments-${c.id}`} project={project} clip={c} />}
       {media && (c.type === 'audio' || asset?.hasAudio) && <CleanSound key={asset?.cleanOf || c.assetId} project={project} clip={c} />}
       <Field label={t('Fade in')}><Num value={c.fadeIn || 0} min={0} max={10} onChange={(v) => set({ fadeIn: v })} /></Field>
       <Field label={t('Fade out')}><Num value={c.fadeOut || 0} min={0} max={10} onChange={(v) => set({ fadeOut: v })} /></Field>
@@ -831,6 +833,40 @@ function useMaking() {
     setProgress(null);
   };
   return { progress, busy, run };
+}
+
+/** Loud moments (shots) and the beat of the clip's file: found once, shown on the timeline, a click goes there. */
+function Moments({ project, clip }: { project: Project; clip: Clip }) {
+  const t = useT();
+  const { busy, run } = useMaking();
+  const time = useStore((s) => s.time);
+  const file = listenedTo(project, clip).asset as Asset | undefined;
+  const { bangs, beats, bpm } = momentsOf(project, clip);
+  const find = (kind: 'bangs' | 'beats') => run(async () => {
+    const r = await api.moments(project.id, [clip.id], kind, !!file?.[kind]);
+    replaceProject(r.project, kind === 'beats' ? t('Beat found') : t('Loud moments found'));
+  });
+  const sound = clip.type === 'audio' || !!file?.hasAudio;
+  return (
+    <div className="moments">
+      <h4>{t('Moments')}</h4>
+      <div className="chips">
+        <button disabled={busy} onClick={() => find('bangs')}>{t('Find shots')}</button>
+        {sound && <button disabled={busy} onClick={() => find('beats')}>{t('Find the beat')}</button>}
+        {busy && <button onClick={() => api.stopMaking()}>{t('Stop')}</button>}
+      </div>
+      {busy && <p className="hint">{t('Listening…')}</p>}
+      {file?.bangs && !bangs.length && <p className="hint">{t('No loud moment in this clip.')}</p>}
+      {bangs.length > 0 && <div className="key-list">
+        {bangs.map((b, i) => (
+          <span key={i} className={(Math.abs(b.at - time) < 0.04 ? 'on' : '') + (b.sure ? '' : ' maybe')}>
+            <button title={b.sure ? t('Go there') : t('Perhaps something else')} onClick={() => (pause(), seek(b.at))}>{fmt(b.at)}{b.sure ? '' : ' ?'}</button>
+          </span>
+        ))}
+      </div>}
+      {file?.beats && <p className="hint">{!file.beats.clear ? t('No clear beat in this sound.') : `${Math.round(bpm || 0)} ${t('beats a minute')}, ${beats.length} ${t('in this clip')}. ${t('Clips stick to them when you drag on the timeline (Alt: freely).')}`}</p>}
+    </div>
+  );
 }
 
 /** Shake, grain, haze and softness put right, in a copy of the part that the clip shows. */
