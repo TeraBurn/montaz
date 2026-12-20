@@ -9,11 +9,12 @@ import path from 'node:path';
 import { assetPath, loadProject } from '../core/project.mjs';
 import { ffmpegPath } from '../core/media.mjs';
 import { clipEnd, duckExpression, projectDuration, speechRanges } from '../shared/model.js';
+import { clipSound } from '../core/stretch.mjs';
 import { cancelJob, readStatus, startJob } from '../core/render-client.mjs';
 
 const even = (n) => Math.max(2, Math.round(n / 2) * 2);
 
-function audioPlan(p, projectId, start, end) {
+async function audioPlan(p, projectId, start, end, tmp) {
   const inputs = [];
   const filters = [];
   let n = 0;
@@ -27,16 +28,13 @@ function audioPlan(p, projectId, start, end) {
       const a = Math.max(c.start, start);
       const b = Math.min(clipEnd(c), end);
       if (b - a < 0.01) continue;
-      const speed = c.speed || 1;
       const file = assetPath(projectId, asset);
       if (!fs.existsSync(file)) continue;
-      inputs.push('-ss', String((c.in || 0) + (a - c.start) * speed), '-t', String((b - a) * speed), '-i', file);
+      const sound = await clipSound(file, c, a - c.start, b - c.start, () => tmp, `sound${n}`);
+      inputs.push(...sound.input);
       const idx = n + 1; // input 0 is the picture
       const f = ['aformat=sample_rates=48000:channel_layouts=stereo'];
-      let s = speed;
-      while (s < 0.5) (f.push('atempo=0.5'), (s /= 0.5));
-      while (s > 2) (f.push('atempo=2'), (s /= 2));
-      if (Math.abs(s - 1) > 0.001) f.push(`atempo=${s}`);
+      f.push(...sound.filters);
       if (c.volume !== 1) f.push(`volume=${c.volume}`);
       // Music that gets quieter while someone speaks: a gain that follows the transcripts, worked out per audio frame.
       const duck = c.duck != null ? duckExpression(c, speechRanges(p, c.duckRamp > 0 ? c.duckRamp : 0.5), a, b - a) : null;
@@ -327,7 +325,7 @@ export async function runJob(job, baseUrl, token) {
     status({ state: 'rendering', progress: 1, frame: total, total, eta: 0, workers: n, step: 'sound' });
     const list = path.join(tmp, 'parts.txt');
     fs.writeFileSync(list, parts.map((x) => `file '${x.file.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'));
-    const audio = job.audio === false ? null : audioPlan(p, job.projectId, start, end);
+    const audio = job.audio === false ? null : await audioPlan(p, job.projectId, start, end, tmp);
     fs.mkdirSync(path.dirname(job.output), { recursive: true });
     const args = ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list];
     if (audio) args.push(...audio.inputs);

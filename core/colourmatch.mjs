@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { run } from './media.mjs';
 import * as store from './project.mjs';
 import { updateClip } from '../shared/model.js';
+import { sourceLength } from '../shared/speed.js';
 import { GRADE, applyGrade, normalGrade, parseCube } from '../shared/colour.js';
 
 const W = 48;
@@ -18,7 +19,7 @@ export async function sampleClip(project, clip) {
   const file = store.assetPath(project.id, asset);
   if (!fs.existsSync(file)) throw new Error(`The file of "${asset.name}" is missing.`);
   const from = clip.in || 0;
-  const length = clip.duration * (clip.speed || 1);
+  const length = sourceLength(clip);
   const out = ['-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1'];
   // A short clip is read once from start to end: faster than looking for each frame (see below), which reads from the
   // last whole picture before it every time.

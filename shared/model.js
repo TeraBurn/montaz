@@ -2,6 +2,7 @@
 // A project is plain JSON. Every edit, by a person or by an AI, is one of the functions below.
 
 import { normalGrade } from './colour.js';
+import { localAt, normalRamp, sourceAt } from './speed.js';
 
 export const FORMATS = {
   '9:16': [1080, 1920],
@@ -302,7 +303,9 @@ export function normalizeClip(p, clip) {
     c.in = r3(Math.max(0, Number(c.in) || 0));
     c.speed = Number(c.speed) > 0 ? Number(c.speed) : 1;
     c.volume = c.volume == null ? 1 : Number(c.volume);
-    const available = asset && asset.duration ? Math.max(0, asset.duration - c.in) / c.speed : null;
+    c.ramp = normalRamp(c.ramp);
+    if (!c.ramp) delete c.ramp;
+    const available = asset && asset.duration ? Math.max(0, localAt(c, asset.duration)) : null;
     if (c.duration == null) c.duration = available ?? 5;
     if (available != null) c.duration = Math.min(c.duration, available);
   } else if (c.duration == null) {
@@ -375,7 +378,15 @@ export function updateClip(p, id, patch) {
     if (!clip.assetId || a.type !== clip.type) throw new Error(`This ${clip.type} clip needs ${an(clip.type)} file; "${a.name}" is ${an(a.type)}.`);
     clip.assetId = a.id;
   }
+  const out = isMedia(clip) ? sourceAt(clip, clip.duration) : 0;
   for (const k of CLIP_FIELDS) if (k in patch && patch[k] !== undefined) clip[k] = patch[k];
+  if (patch.ramp !== undefined) {
+    if (!isMedia(clip)) throw new Error(`A speed ramp is for video and audio clips, not ${clip.type} clips.`);
+    clip.ramp = normalRamp(patch.ramp);
+    if (!clip.ramp) delete clip.ramp;
+    // The clip keeps showing the same part of the file, so it gets longer or shorter.
+    if (patch.duration === undefined) clip.duration = localAt(clip, out);
+  }
   if ('points' in patch) {
     clip.points = glowPoints(patch.points);
     if (!clip.points) delete clip.points;
@@ -411,7 +422,7 @@ export function updateClip(p, id, patch) {
     const asset = p.assets[clip.assetId];
     clip.in = r3(Math.max(0, clip.in || 0));
     clip.speed = clip.speed > 0 ? clip.speed : 1;
-    if (asset && asset.duration) clip.duration = r3(Math.min(clip.duration, Math.max(0.04, (asset.duration - clip.in) / clip.speed)));
+    if (asset && asset.duration) clip.duration = r3(Math.min(clip.duration, Math.max(0.04, localAt(clip, asset.duration))));
   }
   if (patch.track && patch.track !== track.id) {
     const dest = ensureTrack(p, patch.track, kindOfClip(clip));
@@ -571,6 +582,21 @@ export function wordTime(words, query, from = 0) {
   return null;
 }
 
+/**
+ * Changes the speed along a clip (shared/speed.js; null: one speed again). It keeps the same part of the file; with
+ * ripple, later clips on its track move by as much as it got longer or shorter.
+ */
+export function rampClip(p, id, ramp, { ripple = true } = {}) {
+  const f = findClip(p, id);
+  if (!f) throw new Error(`No clip with id "${id}".`);
+  const oldEnd = clipEnd(f.clip);
+  updateClip(p, id, { ramp });
+  const delta = r3(clipEnd(f.clip) - oldEnd);
+  if (ripple && delta) for (const o of f.track.clips) if (o !== f.clip && o.start >= oldEnd - 0.001) o.start = r3(Math.max(0, o.start + delta));
+  sortTrack(f.track);
+  return { clip: f.clip, delta };
+}
+
 export function splitClip(p, id, at) {
   const f = findClip(p, id);
   if (!f) throw new Error(`No clip with id "${id}".`);
@@ -581,7 +607,7 @@ export function splitClip(p, id, at) {
   right.id = uid(c.type[0]);
   right.start = r3(at);
   right.duration = r3(c.duration - local);
-  if (isMedia(c)) right.in = r3((c.in || 0) + local * (c.speed || 1));
+  if (isMedia(c)) right.in = r3(sourceAt(c, local));
   if (c.motion) {
     const mid = transformAt(c, local);
     const from = { x: c.x, y: c.y, scale: c.scale, ...(c.motion.from || {}) };
@@ -652,11 +678,11 @@ export function cutRanges(p, ranges, { ripple = true, trackIds = null } = {}) {
         continue;
       }
       if (isMedia(c)) {
+        const whole = { in: c.in, speed: c.speed, ramp: c.ramp };
         kept.forEach((k, i) => {
           const piece = i === 0 ? c : { ...JSON.parse(JSON.stringify(c)), id: uid(c.type[0]) };
           const offset = k.a - c.start;
-          if (i > 0) piece.in = r3((c.in || 0) + offset * (c.speed || 1));
-          else if (offset > 0) piece.in = r3((c.in || 0) + offset * (c.speed || 1));
+          if (offset > 0) piece.in = r3(sourceAt(whole, offset));
           piece._a = k.a;
           piece._d = k.b - k.a;
           if (i > 0) delete piece.fadeIn;
@@ -702,16 +728,15 @@ export function timelineWords(p) {
       const asset = p.assets[c.assetId];
       const tr = asset && asset.transcript;
       if (!tr || !tr.words) continue;
-      const speed = c.speed || 1;
       const a = c.in || 0;
-      const b = a + c.duration * speed;
+      const b = sourceAt(c, c.duration);
       tr.words.forEach((w, i) => {
         const mid = (w.start + w.end) / 2;
         if (mid < a || mid > b) return;
         words.push({
           text: w.text,
-          start: r3(c.start + (Math.max(w.start, a) - a) / speed),
-          end: r3(c.start + (Math.min(w.end, b) - a) / speed),
+          start: r3(c.start + localAt(c, Math.max(w.start, a))),
+          end: r3(c.start + localAt(c, Math.min(w.end, b))),
           clipId: c.id,
           assetId: asset.id,
           index: i,
@@ -927,13 +952,12 @@ export function snapClipToSpeech(p, id, opts = {}) {
   const asset = p.assets[c.assetId];
   const words = asset?.transcript?.words;
   if (!words?.length) throw new Error(`"${asset?.name || id}" has no transcript yet: transcribe it first.`);
-  const speed = c.speed || 1;
   const from = c.in || 0;
-  const to = from + c.duration * speed;
+  const to = sourceAt(c, c.duration);
   const r = snapToSentences(words, from, to, { ...opts, length: asset.duration || Infinity });
   const oldEnd = clipEnd(c);
   c.in = r.in;
-  c.duration = r3(Math.max(0.04, (r.out - r.in) / speed));
+  c.duration = r3(Math.max(0.04, localAt(c, r.out)));
   const delta = r3(clipEnd(c) - oldEnd);
   if (opts.ripple && delta) for (const o of f.track.clips) if (o !== c && o.start >= oldEnd - 0.001) o.start = r3(Math.max(0, o.start + delta));
   sortTrack(f.track);
@@ -1011,6 +1035,7 @@ export function describeProject(p) {
       if (c.assetId) bits.push(`asset=${c.assetId}`);
       if (isMedia(c)) bits.push(`in=${c.in || 0}`);
       if (isMedia(c) && c.speed !== 1) bits.push(`speed=${c.speed}`);
+      if (c.ramp) bits.push(`ramp(source s:speed)=${c.ramp.map((q) => `${q.at}:${q.speed}`).join(' ')}`);
       if (isMedia(c) && (c.volume !== 1 || c.muted)) bits.push(c.muted ? 'muted' : `vol=${c.volume}`);
       if (c.duck != null) bits.push(`duck=${c.duck} under speech`);
       if (c.type === 'text') bits.push(`text=${JSON.stringify(c.text)}`);

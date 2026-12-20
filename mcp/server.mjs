@@ -29,6 +29,7 @@ import { checkVoice } from '../core/voicecheck.mjs';
 import * as clean from '../core/audioclean.mjs';
 import * as whisper from '../core/whisper.mjs';
 import { GRADE } from '../shared/colour.js';
+import { RAMP_MAX, RAMP_MIN, localAt, rampMoment, sourceAt } from '../shared/speed.js';
 import { matchColour } from '../core/colourmatch.mjs';
 import { CLEAN_IDS, CLEAN_PRESETS } from '../shared/clean.js';
 import * as deliver from '../core/deliver.mjs';
@@ -385,6 +386,39 @@ tool('match_color', 'Make clips from different cameras or light look alike: meas
   ].join('\n'));
 });
 
+tool('speed_ramp', 'Change the speed along a video or audio clip: e.g. normal, slow at a shot, normal again, smoothly. Give moments (the easy way) or exact points. Times are seconds of the source FILE (as in look_at_media), so a ramp stays on its moment when the clip is trimmed or split. The clip keeps the same part of the file and gets longer or shorter; later clips on its track move with it, other tracks do not. Sound follows at the same pitch (update_clips muted: true silences it). Slow motion is smooth when the file has frames to spare: 60 fps down to 0.5, 120 fps down to 0.25 in a 30 fps project.', {
+  project: projectArg,
+  id: z.string().describe('Clip id.'),
+  moments: z.array(z.object({
+    at: z.number().describe('The middle of the moment, in source seconds.'),
+    speed: z.number().min(RAMP_MIN).max(RAMP_MAX).default(0.25),
+    hold: z.number().min(0).default(0.5).describe('Source seconds at that speed.'),
+    ease: z.number().min(0.01).default(0.3).describe('Source seconds to get there, and back.'),
+  })).optional().describe('Added to the ramp the clip has.'),
+  points: z.array(z.object({ at: z.number(), speed: z.number().min(RAMP_MIN).max(RAMP_MAX) })).optional().describe('The whole ramp instead: speed at source seconds, eased between them.'),
+  clear: z.boolean().default(false).describe('Forget the earlier ramp first (alone: back to one speed).'),
+  ripple: z.boolean().default(true).describe('Move later clips on the track.'),
+}, async ({ project, id, moments, points, clear, ripple }) => {
+  if (!moments?.length && !points && !clear) throw new Error('Give moments, points or clear: true.');
+  const { p, result } = mutate(project, 'speed ramp', (p) => {
+    const f = m.findClip(p, id);
+    if (!f) throw new Error(`No clip with id "${id}".`);
+    const c = f.clip;
+    const fps = p.assets[c.assetId]?.fps;
+    let ramp = points ?? (clear ? null : c.ramp ?? null);
+    for (const x of moments || []) {
+      const end = sourceAt(c, c.duration);
+      if (x.at < (c.in || 0) || x.at > end) throw new Error(`Second ${x.at} of the file is not in this clip, which shows ${r2(c.in || 0)}–${r2(end)}.`);
+      ramp = rampMoment(ramp, x);
+    }
+    return { ...m.rampClip(p, id, ramp, { ripple }), fps };
+  });
+  const { clip, delta, fps } = result;
+  const slowest = Math.min(...(clip.ramp || [{ speed: 1 }]).map((q) => q.speed)) * (clip.speed || 1);
+  const few = clip.type === 'video' && fps && fps * slowest < p.fps * 0.95;
+  return text(`${clipLine(clip)}: ${clip.ramp ? clip.ramp.map((q) => `${q.at}s→${q.speed}x (timeline ${r2(clip.start + localAt(clip, q.at))}s)`).join(', ') : 'one speed'}. ${delta ? `${delta > 0 ? 'Longer' : 'Shorter'} by ${r2(Math.abs(delta))}s${ripple ? '; later clips on the track moved' : ''}.` : 'Same length.'}${few ? ` The file has ${r2(fps)} fps, so at ${r2(slowest)}x each picture is shown more than once (a little jerky).` : ''}`);
+});
+
 tool('split_clip', 'Cut one clip in two at a timeline time.', { project: projectArg, id: z.string(), at: z.number() }, async ({ project, id, at }) => {
   const { result } = mutate(project, 'split clip', (p) => m.splitClip(p, id, at));
   return text(`Split into ${result.map(clipLine).join(' and ')}.`);
@@ -418,19 +452,19 @@ tool('remove_silences', 'Find silent stretches in the spoken audio on the timeli
       const a = p.assets[c.assetId];
       if (!m.isMedia(c) || !a || c.muted || !(c.volume > 0) || (c.type === 'video' && !a.hasAudio)) continue;
       if (!cache.has(a.id)) cache.set(a.id, await media.detectSilences(store.assetPath(id, a), { thresholdDb, minSilence: Math.max(0.2, minSilence / 2) }));
-      const speed = c.speed || 1;
       const srcA = c.in || 0;
-      const srcB = srcA + c.duration * speed;
+      const srcB = sourceAt(c, c.duration);
+      const at = (s) => c.start + localAt(c, s);
       let cursor = srcA;
       for (const s of cache.get(a.id)) {
         const s0 = Math.max(s.start, srcA);
         const s1 = Math.min(s.end, srcB);
         if (s1 <= s0) continue;
-        if (s0 > cursor) active.push({ start: c.start + (cursor - srcA) / speed, end: c.start + (s0 - srcA) / speed });
-        silent.push({ start: c.start + (s0 - srcA) / speed, end: c.start + (s1 - srcA) / speed });
+        if (s0 > cursor) active.push({ start: at(cursor), end: at(s0) });
+        silent.push({ start: at(s0), end: at(s1) });
         cursor = s1;
       }
-      if (cursor < srcB) active.push({ start: c.start + (cursor - srcA) / speed, end: m.clipEnd(c) });
+      if (cursor < srcB) active.push({ start: at(cursor), end: m.clipEnd(c) });
     }
   }
   // A stretch is cut only where nothing audible is playing on any analysed track.
@@ -1219,11 +1253,11 @@ tool('restore_version', 'Go back to a saved version (undo). The current state is
 if (extra.size) {
   // By topic, names only: the first call with a name gives its description and parameters.
   const TOPICS = [
-    ['Speech', 'check_voice (pitch at sentence ends, pauses, clicks, levels), check_noise (hum, hiss, rumble), clean_audio (take the noise out), transcribe, get_transcript, fix_transcript, rewrite_transcript, snap_to_speech, cut_ranges, remove_silences, set_captions (burned-in captions)'],
-    ['Subtitle files', 'read_subtitles, import_subtitles, export_subtitles, find_material (narration, SRT, photos in a folder)'],
+    ['Speech', 'check_voice (pitch, pauses, clicks, levels), check_noise (hum, hiss, rumble), clean_audio (remove noise), transcribe, get_transcript, fix_transcript, rewrite_transcript, snap_to_speech, cut_ranges, remove_silences, set_captions (burned-in captions)'],
+    ['Subtitle files', 'read_subtitles, import_subtitles, export_subtitles, find_material (narration, SRT, photos)'],
     ['Whole videos', 'make_narrated_video (narration + SRT + pictures), translate_story (another language), deliver (fish-videos handover), list_looks, save_look'],
     ['ElevenLabs', 'list_voices, generate_voiceover, generate_sound (effects, music)'],
-    ['Clips and tracks', 'split_clip, duplicate_clips, update_track, grade_clips, match_color (colour)'],
+    ['Clips and tracks', 'split_clip, speed_ramp, duplicate_clips, update_track, grade_clips, match_color (colour)'],
     ['Projects', 'duplicate_project, save_project_file, open_project_file (.montaz), list_versions, restore_version (undo)'],
   ];
   const named = new Set(TOPICS.flatMap(([, l]) => l.split(', ').map((x) => x.split(' ')[0])));

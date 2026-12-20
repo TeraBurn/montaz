@@ -51,6 +51,8 @@ jobs:
         run: npm test
       - name: Frame accuracy of the exporter
         run: node test/accuracy.mjs
+      - name: Speed ramps test
+        run: node test/speed.mjs
       - name: Colour correction test
         run: node test/colour.mjs
       - name: MCP tools over stdio

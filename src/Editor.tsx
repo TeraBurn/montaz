@@ -7,7 +7,8 @@ import { Timeline, deleteSelection, splitAtPlayhead } from './Timeline';
 import { UpdatePill } from './Updates';
 import type { Asset, Clip, Grade, NoiseReport, Project } from './types';
 import { Color, Field, Icon, Num, Slider, fmt, useT } from './ui';
-import { CAPTION_PRESETS, CAPTION_PRESET_NOTES, FONTS, FORMATS, TEXT_PRESETS, TRANSITIONS, TRANSITION_TYPES, addClip, captionLines, duplicateClips, findClip, formatOf, groupIds, pictureRect, projectDuration, rewriteWords, setFormat, trackTransitions, updateClip } from '../shared/model.js';
+import { CAPTION_PRESETS, CAPTION_PRESET_NOTES, FONTS, FORMATS, TEXT_PRESETS, TRANSITIONS, TRANSITION_TYPES, addClip, captionLines, duplicateClips, findClip, formatOf, groupIds, pictureRect, projectDuration, rewriteWords, setFormat, rampClip, trackTransitions, updateClip } from '../shared/model.js';
+import { RAMP_MAX, RAMP_MIN, localAt, rampMoment, sourceAt, speedAtSource } from '../shared/speed.js';
 import { GRADE } from '../shared/colour.js';
 import { CLEAN_PRESETS } from '../shared/clean.js';
 import { ClaudeButton } from './Status';
@@ -682,6 +683,7 @@ function Inspector({ project }: { project: Project }) {
       {media && <>
         <Field label={t('Source start')}><Num value={c.in || 0} min={0} onChange={(v) => set({ in: v })} /></Field>
         <Field label={t('Speed')}><Num value={c.speed || 1} min={0.25} max={4} step={0.25} onChange={(v) => set({ speed: v })} /></Field>
+        <SpeedRamp clip={c} fps={asset?.fps || 0} projectFps={project.fps} />
         {(c.type === 'audio' || asset?.hasAudio) && <>
           <Field label={t('Volume')}><Slider value={c.volume ?? 1} min={0} max={2} onChange={(v) => set({ volume: v })} /></Field>
           <label className="check"><input type="checkbox" checked={!!c.muted} onChange={(e) => set({ muted: e.target.checked })} /> {t('Mute')}</label>
@@ -749,6 +751,52 @@ function Inspector({ project }: { project: Project }) {
         <h4>HTML</h4>
         <textarea className="code" rows={14} spellCheck={false} value={c.html} onChange={(e) => set({ html: e.target.value }, 'html')} />
       </>}
+    </div>
+  );
+}
+
+// ---------- speed along a clip ----------
+
+function SpeedRamp({ clip, fps, projectFps }: { clip: Clip; fps: number; projectFps: number }) {
+  const t = useT();
+  const ramp = clip.ramp || [];
+  const set = (next: { at: number; speed: number }[] | null, key = '') => edit((p) => void rampClip(p, clip.id, next), { key: key && clip.id + 'ramp' + key });
+  /** The second of the file under the playhead, or null (with a word about it) when the playhead is elsewhere. */
+  const here = () => {
+    const local = getState().time - clip.start;
+    if (local >= 0 && local <= clip.duration) return sourceAt(clip, local);
+    toast(t('Put the playhead on this clip first.'));
+    return null;
+  };
+  const slow = () => {
+    const at = here();
+    if (at == null) return;
+    const next = rampMoment(clip.ramp || null, { at });
+    set(next);
+    // The clip got longer: the playhead stays on the same picture.
+    seek(clip.start + localAt({ ...clip, ramp: next }, at));
+  };
+  const point = () => {
+    const at = here();
+    if (at != null) set([...ramp, { at, speed: speedAtSource({ ...clip, speed: 1 }, at) }]);
+  };
+  const slowest = Math.min(1, ...ramp.map((q) => q.speed)) * (clip.speed || 1);
+  return (
+    <div className="ramp">
+      <div className="chips">
+        <button onClick={slow}>{t('Slow motion here')}</button>
+        <button onClick={point}>{t('Add speed point')}</button>
+        {ramp.length > 0 && <button onClick={() => set(null)}>{t('One speed')}</button>}
+      </div>
+      {ramp.length > 0 && <div className="ramp-row head"><span>{t('Second of the file')}</span><span>{t('Speed')}</span><span /></div>}
+      {ramp.map((q, i) => (
+        <div className="ramp-row" key={i}>
+          <Num value={q.at} min={0} step={0.1} onChange={(v) => set(ramp.map((x, k) => (k === i ? { ...x, at: v } : x)))} />
+          <Num value={q.speed} min={RAMP_MIN} max={RAMP_MAX} step={0.05} onChange={(v) => set(ramp.map((x, k) => (k === i ? { ...x, speed: v } : x)), String(i))} />
+          <button title={t('Delete')} onClick={() => set(ramp.filter((_, k) => k !== i))}>×</button>
+        </div>
+      ))}
+      {ramp.length > 0 && clip.type === 'video' && fps > 0 && fps * slowest < projectFps * 0.95 && <p className="hint">{t('This file has few frames for such slow motion: each picture is shown more than once.')} ({Math.round(fps)} fps)</p>}
     </div>
   );
 }

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Speed along a clip**
+- Select a video or audio clip: *Slow motion here* slows down around the playhead and speeds up again, smoothly. *Add speed point* and the list of points change the speed anywhere in the clip, from 0.1x to 8x. Points belong to moments of the file, so they stay in place when the clip is trimmed, cut or split. Later clips on the track move as the clip gets longer or shorter.
+- The exported video takes the real frames of 60 and 120 fps files in slow parts. The sound follows the picture at the same pitch.
+- Claude: `speed_ramp`.
+- Fixed: cutting several stretches out of one clip, the first at its start, gave the later pieces the wrong part of the file.
+
 **Colour correction**
 - Select a video or picture: *Colour correction* in the inspector, with exposure, contrast, midtones, shadows, highlights, black and white points, saturation, temperature and tint. Colours can be copied from one clip and pasted on another, and *Original colours* takes everything off. The file itself is never changed.
 - LUT files: import a 3D `.cube` file like any other media, choose it under *Colour correction* and set its strength.

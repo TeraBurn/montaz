@@ -10,7 +10,11 @@
 //   - a short burst after the voice has stopped at a clip's end is a click or a breath;
 //   - one sentence much louder or quieter than the others stands out.
 // The analysis (analyzeVoice) works on plain samples, so it can be tested without files.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { normWord, timelineWords } from '../shared/model.js';
+import { clipSound } from './stretch.mjs';
 import { assetPath, loadProject } from './project.mjs';
 import { run } from './media.mjs';
 
@@ -347,11 +351,12 @@ export async function voiceSamples(projectId, p = loadProject(projectId)) {
   const end = Math.max(...clips.map((c) => c.start + c.duration));
   const samples = new Float32Array(Math.ceil((end + 0.5) * RATE));
   for (const c of clips) {
-    const speed = c.speed || 1;
-    const args = ['-hide_banner', '-loglevel', 'error', '-ss', String(c.in || 0), '-t', String(c.duration * speed), '-i', assetPath(projectId, p.assets[c.assetId]), '-vn', '-ac', '1', '-ar', String(RATE)];
-    if (speed !== 1) args.push('-af', `atempo=${Math.min(2, Math.max(0.5, speed))}`);
+    let tmp = null;
+    const sound = await clipSound(assetPath(projectId, p.assets[c.assetId]), c, 0, c.duration, () => (tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'montaz-voice-'))));
+    const args = ['-hide_banner', '-loglevel', 'error', ...sound.input, '-vn', '-ac', '1', '-ar', String(RATE)];
+    if (sound.filters.length) args.push('-af', sound.filters.join(','));
     args.push('-f', 'f32le', '-');
-    const r = await run(args, { binary: true });
+    const r = await run(args, { binary: true }).finally(() => tmp && fs.rmSync(tmp, { recursive: true, force: true }));
     if (r.code !== 0) throw new Error(`Could not read the voice clip "${c.name || c.id}": ${r.stderr.slice(-300)}`);
     const buf = new Float32Array(r.stdout.buffer, r.stdout.byteOffset, Math.floor(r.stdout.length / 4));
     const at = Math.round(c.start * RATE);

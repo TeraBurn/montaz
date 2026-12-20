@@ -4,6 +4,7 @@ import { edit, getState, pause, pushHistory, redo, seek, setState, undo, useStor
 import type { Asset, Clip, Project, Track } from './types';
 import { Icon, fmt, useT } from './ui';
 import { addClip, clipEnd, findClip, groupIds, projectDuration, removeClips, splitClip, updateClip } from '../shared/model.js';
+import { localAt, sourceAt } from '../shared/speed.js';
 
 const HEAD = 104; // width of the track labels
 const ROW = 46;
@@ -51,11 +52,10 @@ function Wave({ project, asset, clip, pps }: { project: Project; asset: Asset; c
     canvas.height = h;
     const ctx = canvas.getContext('2d')!;
     ctx.fillStyle = 'rgba(255,255,255,0.55)';
-    const speed = clip.speed || 1;
     for (let x = 0; x < w; x++) {
-      const t0 = (clip.in || 0) + (x / pps) * speed;
+      const t0 = sourceAt(clip, x / pps);
       const i0 = Math.floor(t0 * data.perSecond);
-      const i1 = Math.max(i0 + 1, Math.floor((t0 + speed / pps) * data.perSecond));
+      const i1 = Math.max(i0 + 1, Math.floor(sourceAt(clip, (x + 1) / pps) * data.perSecond));
       let peak = 0;
       for (let i = i0; i < i1 && i < data.peaks.length; i++) peak = Math.max(peak, data.peaks[i]);
       const bar = Math.max(1, peak * h);
@@ -229,12 +229,11 @@ export function Timeline() {
           for (const c of d.others) updateClip(p, c.id, { start: Math.max(0, c.start + shift) });
         } else if (d.mode === 'left') {
           const end = o.start + o.duration;
-          const speed = o.speed || 1;
           let start = snap(Math.min(end - 0.1, Math.max(0, o.start + delta)));
           const media = o.type === 'video' || o.type === 'audio';
-          if (media) start = Math.max(start, o.start - (o.in || 0) / speed);
+          if (media) start = Math.max(start, o.start + localAt(o, 0));
           const patch: any = { start, duration: end - start };
-          if (media) patch.in = Math.max(0, (o.in || 0) + (start - o.start) * speed);
+          if (media) patch.in = Math.max(0, sourceAt(o, start - o.start));
           updateClip(p, d.id, patch);
         } else {
           const end = snap(Math.max(o.start + 0.1, o.start + o.duration + delta));

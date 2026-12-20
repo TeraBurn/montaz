@@ -57,6 +57,8 @@ export interface Clip {
   assetId?: string;
   in?: number;
   speed?: number;
+  /** Speed along the clip (shared/speed.js): `at` in seconds of the file. */
+  ramp?: { at: number; speed: number }[];
   volume?: number;
   /** Music under speech: the part of its volume left while someone speaks (0.35); ramps of duckRamp seconds. */
   duck?: number;

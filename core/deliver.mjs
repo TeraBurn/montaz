@@ -6,8 +6,10 @@
 //   and the narration text.
 // Nothing is delivered while check_voice finds a cut or punctuation read straight through. fish-videos is only read.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { formatSubtitles, subtitleCues } from '../shared/subtitles.js';
+import { clipSound } from './stretch.mjs';
 import { assetPath, loadProject } from './project.mjs';
 import { analyzeVoice, blocksDelivery, describeVoice, voiceSamples, voiceWords } from './voicecheck.mjs';
 import { readFishStory } from './stories.mjs';
@@ -78,7 +80,7 @@ function voiceClips(p) {
   const track = p.tracks.find((t) => t.id === 'A1') || p.tracks.find((t) => t.kind === 'audio');
   return (track?.clips || [])
     .filter((c) => c.assetId && p.assets[c.assetId] && !c.muted)
-    .map((c) => ({ start: c.start, duration: c.duration, in: c.in || 0, speed: c.speed || 1, volume: c.volume ?? 1, assetId: c.assetId, name: c.name || '' }))
+    .map((c) => ({ start: c.start, duration: c.duration, in: c.in || 0, speed: c.speed || 1, ramp: c.ramp, volume: c.volume ?? 1, assetId: c.assetId, name: c.name || '' }))
     .sort((a, b) => a.start - b.start);
 }
 
@@ -88,13 +90,17 @@ async function mixVoice(projectId, p, clips, out, { title, album, artist }) {
   const t0 = clips[0].start - LEAD;
   const end = Math.max(...clips.map((c) => c.start + c.duration)) - t0 + LEAD;
   const args = ['-hide_banner', '-loglevel', 'error', '-y'];
-  for (const c of clips) args.push('-ss', String(c.in), '-t', String(c.duration * c.speed), '-i', assetPath(projectId, p.assets[c.assetId]));
-  const pre = clips.map((c, i) => `[${i}]${c.speed !== 1 ? `atempo=${Math.min(2, Math.max(0.5, c.speed))},` : ''}volume=${c.volume},adelay=delays=${Math.round((c.start - t0) * 1000)}:all=1[d${i}]`).join(';');
+  let tmp = null;
+  const folder = () => (tmp ??= fs.mkdtempSync(path.join(os.tmpdir(), 'montaz-voice-')));
+  const sounds = [];
+  for (const [i, c] of clips.entries()) sounds.push(await clipSound(assetPath(projectId, p.assets[c.assetId]), c, 0, c.duration, folder, `v${i}`));
+  for (const s of sounds) args.push(...s.input);
+  const pre = clips.map((c, i) => `[${i}]${sounds[i].filters.map((x) => x + ',').join('')}volume=${c.volume},adelay=delays=${Math.round((c.start - t0) * 1000)}:all=1[d${i}]`).join(';');
   const filter = `${pre};${clips.map((_, i) => `[d${i}]`).join('')}amix=inputs=${clips.length}:normalize=0:duration=longest,apad=whole_dur=${end.toFixed(3)},atrim=0:${end.toFixed(3)},loudnorm=I=-16:TP=-1.5:LRA=11`;
   args.push('-filter_complex', filter, '-ar', '44100', '-ac', '1', '-c:a', 'libmp3lame', '-b:a', '192k', '-metadata', `title=${title}`, '-metadata', `album=${album}`);
   if (artist) args.push('-metadata', `artist=${artist}`);
   args.push(out);
-  const r = await run(args);
+  const r = await run(args).finally(() => tmp && fs.rmSync(tmp, { recursive: true, force: true }));
   if (r.code !== 0) throw new Error(`Could not write ${path.basename(out)}: ${String(r.stderr).slice(-300)}`);
   return true;
 }

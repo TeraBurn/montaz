@@ -331,6 +331,12 @@ if (!/original colours/.test((await call('grade_clips', { project: 'Ρόδος',
 const matched = await call('match_color', { project: 'Ρόδος', ids: filmed });
 if (!/Matched 2 clip\(s\) to a common look/.test(matched.txt)) throw new Error('both clips should be matched');
 await call('match_color', { project: 'Ρόδος', ids: [filmed[1]], reference: filmed[0], strength: 0.5 });
+// Speed along a clip: slow at one moment, described, refused outside the clip, taken off again.
+const slow = await call('speed_ramp', { project: 'Ρόδος', id: filmed[1], moments: [{ at: 1, speed: 0.25, hold: 0.2, ease: 0.2 }] });
+if (!/Longer by 1\.2s; later clips/.test(slow.txt)) throw new Error('the clip should get longer by the slow moment');
+if (!/ramp\(source s:speed\)/.test((await call('get_project', { project: 'Ρόδος' })).txt)) throw new Error('the ramp should be in the project description');
+if (!/is not in this clip/.test((await call('speed_ramp', { project: 'Ρόδος', id: filmed[1], moments: [{ at: 999 }], __expectError: true })).txt)) throw new Error('a moment outside the clip should be an error');
+if (!/one speed/.test((await call('speed_ramp', { project: 'Ρόδος', id: filmed[1], clear: true })).txt)) throw new Error('clear should bring one speed back');
 const badGrade = await call('update_clips', { project: 'Ρόδος', updates: [{ id: filmed[0], grade: { brightnes: 1 } }], __expectError: true });
 if (!/Unknown colour setting/.test(badGrade.txt)) throw new Error('a wrong colour setting should be an error');
 

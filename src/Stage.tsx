@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { mediaUrl } from './api';
 import lottieSource from 'lottie-web/build/player/lottie_light.min.js?raw';
 import { loadLut, looks, paintNow, useGradedPicture, type Look } from './colour';
+import { sourceAt, speedAtSource } from '../shared/speed.js';
 import type { Asset, Clip, Project } from './types';
 import { captionLines, duckGain, findClip, pictureRect, speechRanges, swimAt, trackTransitions, transformAt, transitionLook, unit, upper } from '../shared/model.js';
 
@@ -49,11 +50,10 @@ function useMediaSync(ref: React.RefObject<HTMLMediaElement | null>, project: Pr
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const speed = clip.speed || 1;
     const inPoint = clip.in || 0;
     const local = time - clip.start;
     const max = asset.duration ? Math.max(0, asset.duration - 0.02) : Infinity;
-    const target = clamp(inPoint + local * speed, 0, max);
+    const target = clamp(sourceAt(clip, local), 0, max);
     el.dataset.active = active ? '1' : '0';
     if (!active) {
       if (!el.paused) el.pause();
@@ -69,7 +69,9 @@ function useMediaSync(ref: React.RefObject<HTMLMediaElement | null>, project: Pr
       if (Math.abs(el.currentTime - want) > 0.0005) el.currentTime = want;
       return;
     }
-    if (el.playbackRate !== speed) el.playbackRate = speed;
+    // Along a ramp the speed changes all the time; small steps are left out, they would make the sound stutter.
+    const speed = speedAtSource(clip, target);
+    if (Math.abs(el.playbackRate / speed - 1) > (clip.ramp ? 0.03 : 0.0001)) el.playbackRate = clamp(speed, 0.0625, 16);
     if (playing) {
       if (el.paused) {
         if (Math.abs(el.currentTime - target) > 0.05) el.currentTime = target;
