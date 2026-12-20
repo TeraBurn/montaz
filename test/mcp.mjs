@@ -318,6 +318,19 @@ const duckJob = duckEx.txt.match(/jobId "([^"]+)"/);
 const duckDone = duckJob ? await call('export_status', { jobId: duckJob[1], wait: 55 }) : duckEx;
 if (!/\.mp4/.test(duckDone.txt) || /fail|error/i.test(duckDone.txt)) throw new Error('the export with ducked music should work');
 
+// Colour correction: the same for several clips, a LUT from its path, a field through update_clips, back to the original.
+const cubeFile = path.join(tmp, 'look.cube');
+fs.writeFileSync(cubeFile, 'LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n');
+const filmed = (await call('add_clips', { project: 'Ρόδος', clips: [{ asset: partId, start: 2, grade: { exposure: 0.3 } }, { asset: partId, start: 4 }] })).txt.match(/c\w+(?= \(video\))/g);
+const gradedTwo = await call('grade_clips', { project: 'Ρόδος', ids: filmed, contrast: 0.2, temperature: -0.4, lut: cubeFile, lutAmount: 0.5 });
+if (!/"exposure":0\.3,"contrast":0\.2/.test(gradedTwo.txt) || (gradedTwo.txt.match(/"lut":"a/g) || []).length !== 2) throw new Error('both clips should have the correction, the first with its own exposure too');
+await call('update_clips', { project: 'Ρόδος', updates: [{ id: filmed[0], grade: { contrast: null } }] });
+if (!/grade=\{exposure:0\.3,temperature:-0\.4/.test((await call('get_project', { project: 'Ρόδος' })).txt)) throw new Error('one setting should be gone, the rest kept');
+await call('render_frames', { project: 'Ρόδος', times: [2.5, 4.5], sheet: true });
+if (!/original colours/.test((await call('grade_clips', { project: 'Ρόδος', ids: filmed, reset: true })).txt)) throw new Error('reset should bring the original colours back');
+const badGrade = await call('update_clips', { project: 'Ρόδος', updates: [{ id: filmed[0], grade: { brightnes: 1 } }], __expectError: true });
+if (!/Unknown colour setting/.test(badGrade.txt)) throw new Error('a wrong colour setting should be an error');
+
 await client.close();
 fake.close();
 console.log('\nMCP test finished.');

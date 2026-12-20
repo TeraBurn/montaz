@@ -5,9 +5,10 @@ import { closeProject, edit, fail, getState, pause, play, pushHistory, redo, rep
 import { exportSubtitles, importSubtitlesFile, openProjectFile, saveCopy, saveNow, showProjectFolder } from './files';
 import { Timeline, deleteSelection, splitAtPlayhead } from './Timeline';
 import { UpdatePill } from './Updates';
-import type { Asset, Clip, NoiseReport, Project } from './types';
+import type { Asset, Clip, Grade, NoiseReport, Project } from './types';
 import { Color, Field, Icon, Num, Slider, fmt, useT } from './ui';
 import { CAPTION_PRESETS, CAPTION_PRESET_NOTES, FONTS, FORMATS, TEXT_PRESETS, TRANSITIONS, TRANSITION_TYPES, addClip, captionLines, duplicateClips, findClip, formatOf, groupIds, pictureRect, projectDuration, rewriteWords, setFormat, trackTransitions, updateClip } from '../shared/model.js';
+import { GRADE } from '../shared/colour.js';
 import { CLEAN_PRESETS } from '../shared/clean.js';
 import { ClaudeButton } from './Status';
 import { AskPanel } from './Ask';
@@ -234,7 +235,7 @@ function MediaPanel({ project }: { project: Project }) {
   const [busy, setBusy] = useState('');
   const assets = Object.values(project.assets);
   const working = useWhisperProgress(!!busy);
-  const add = (a: Asset) => edit((p) => {
+  const add = (a: Asset) => a.type !== 'lut' && edit((p) => {
     const c = addClip(p, { assetId: a.id, start: 'end' });
     setTimeout(() => setState({ selection: [c.id] }));
   });
@@ -262,19 +263,19 @@ function MediaPanel({ project }: { project: Project }) {
       <button className="primary block" onClick={() => (native.includes('pickFiles') ? importFiles(project, null) : input.current?.click())}>
         <Icon name="plus" /> {t('Import media')}
       </button>
-      <input ref={input} type="file" multiple hidden accept="video/*,audio/*,image/*,.json,.lottie" onChange={(e) => e.target.files && importFiles(project, Array.from(e.target.files))} />
+      <input ref={input} type="file" multiple hidden accept="video/*,audio/*,image/*,.json,.lottie,.cube" onChange={(e) => e.target.files && importFiles(project, Array.from(e.target.files))} />
       {!assets.length && <p className="hint">{t('Drop videos, images, audio or Lottie animations here, or use Import.')}</p>}
       <div className="assets">
         {assets.map((a) => (
-          <div key={a.id} className={'asset' + (a.missing ? ' missing' : '')} draggable onDragStart={(e) => e.dataTransfer.setData('text/montaz-asset', a.id)} onDoubleClick={() => add(a)} title={a.path}>
+          <div key={a.id} className={'asset' + (a.missing ? ' missing' : '')} draggable={a.type !== 'lut'} onDragStart={(e) => e.dataTransfer.setData('text/montaz-asset', a.id)} onDoubleClick={() => add(a)} title={a.path}>
             <div className="thumb">
-              {a.type === 'audio' ? <Icon name="sound" size={22} /> : a.type === 'lottie' ? <Icon name="anim" size={22} /> : <img src={thumbUrl(project.id, a.id)} loading="lazy" draggable={false} />}
+              {a.type === 'audio' ? <Icon name="sound" size={22} /> : a.type === 'lottie' ? <Icon name="anim" size={22} /> : a.type === 'lut' ? <i className="lut" /> : <img src={thumbUrl(project.id, a.id)} loading="lazy" draggable={false} />}
               {a.duration > 0 && <em>{fmt(a.duration)}</em>}
             </div>
             <div className="meta">
               <b>{a.name}</b>
               <span>
-                <button className="link" onClick={() => add(a)}>{t('Add to timeline')}</button>
+                {a.type === 'lut' ? <i>{t('LUT: choose it under Colour')}</i> : <button className="link" onClick={() => add(a)}>{t('Add to timeline')}</button>}
                 {(a.type === 'audio' || a.hasAudio) && (a.transcript ? <i className="ok">✓ {a.transcript.words.length} {t('words')}</i> : <button className="link" disabled={busy === a.id} onClick={() => transcribe(a)}>{busy === a.id ? progressText(working, t) || '…' : t('Transcribe')}</button>)}
               </span>
             </div>
@@ -728,6 +729,7 @@ function Inspector({ project }: { project: Project }) {
           {Object.keys(motions).map((k) => <button key={k} className={(k === 'None') === !c.motion && k === 'None' ? 'on' : ''} onClick={() => edit((p) => void updateClip(p, c.id, { motion: motions[k] }))}>{t(k)}</button>)}
         </div>
       </>}
+      {(c.type === 'video' || c.type === 'image') && <Colours project={project} clip={c} />}
       {TRANSITION_TYPES.includes(c.type) && <TransitionPicker project={project} clip={c} />}
       {c.type === 'text' && <>
         <h4>{t('Style')}</h4>
@@ -748,6 +750,41 @@ function Inspector({ project }: { project: Project }) {
         <textarea className="code" rows={14} spellCheck={false} value={c.html} onChange={(e) => set({ html: e.target.value }, 'html')} />
       </>}
     </div>
+  );
+}
+
+// ---------- colour ----------
+
+const COLOURS: [string, string][] = [
+  ['exposure', 'Exposure'], ['contrast', 'Contrast'], ['gamma', 'Midtones'], ['shadows', 'Shadows'], ['highlights', 'Highlights'],
+  ['black', 'Black point'], ['white', 'White point'], ['saturation', 'Saturation'], ['temperature', 'Temperature'], ['tint', 'Tint'],
+];
+let copiedGrade: Grade | null = null;
+
+/** Colour correction of one clip, with copy and paste between clips and a LUT file. */
+function Colours({ project, clip }: { project: Project; clip: Clip }) {
+  const t = useT();
+  const [, again] = useState(0);
+  const g: Record<string, any> = clip.grade || {};
+  const set = (grade: Record<string, any> | null, key = '') => edit((p) => void updateClip(p, clip.id, { grade }), { key: key && clip.id + 'grade' + key });
+  const files = Object.values(project.assets).filter((a) => a.type === 'lut');
+  return (
+    <>
+      <h4>{t('Colour correction')}</h4>
+      {COLOURS.map(([k, label]) => <Field key={k} label={t(label)}><Slider value={g[k] ?? GRADE[k as keyof typeof GRADE].off} min={GRADE[k as keyof typeof GRADE].min} max={GRADE[k as keyof typeof GRADE].max} onChange={(v) => set({ [k]: v }, k)} /></Field>)}
+      <Field label="LUT">
+        <select value={g.lut || ''} disabled={!files.length} onChange={(e) => set({ lut: e.target.value || null })}>
+          <option value="">{files.length ? t('None') : t('Import a .cube file first')}</option>
+          {files.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+        </select>
+      </Field>
+      {g.lut && <Field label={t('LUT strength')}><Slider value={g.lutAmount ?? 1} onChange={(v) => set({ lutAmount: v }, 'lutAmount')} /></Field>}
+      <div className="chips">
+        <button disabled={!clip.grade} onClick={() => { copiedGrade = { ...clip.grade }; again((n) => n + 1); }}>{t('Copy colours')}</button>
+        <button disabled={!copiedGrade || (!!copiedGrade.lut && !project.assets[copiedGrade.lut])} onClick={() => edit((p) => { updateClip(p, clip.id, { grade: null }); updateClip(p, clip.id, { grade: copiedGrade }); })}>{t('Paste colours')}</button>
+        <button disabled={!clip.grade} onClick={() => set(null)}>{t('Original colours')}</button>
+      </div>
+    </>
   );
 }
 

@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 import { cacheDir } from './config.mjs';
 import { assetPath, loadProject, mediaFile, projectDir, saveProject } from './project.mjs';
 import { uid } from '../shared/model.js';
+import { parseCube } from '../shared/colour.js';
 import { LOTTIE_EXT, lottieInfo, readLottie } from './lottie.mjs';
 
 const require = createRequire(import.meta.url);
@@ -59,6 +60,7 @@ const WEB_AUDIO_EXT = new Set(['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.oga', '
 
 export function typeOfFile(file) {
   const ext = path.extname(file).toLowerCase();
+  if (ext === '.cube') return 'lut';
   if (LOTTIE_EXT.has(ext)) return 'lottie';
   if (IMAGE_EXT.has(ext)) return 'image';
   if (AUDIO_EXT.has(ext)) return 'audio';
@@ -71,6 +73,11 @@ export async function probe(file) {
   const type = typeOfFile(file);
   const info = { type, duration: 0, width: 0, height: 0, fps: 0, hasAudio: false, hasVideo: false, videoCodec: '', audioCodec: '' };
   if (path.extname(file).toLowerCase() === '.svg') return info;
+  if (type === 'lut') {
+    if (fs.statSync(file).size > 64e6) throw new Error(`"${path.basename(file)}" is too big for a LUT.`);
+    parseCube(fs.readFileSync(file, 'utf8'), path.basename(file));
+    return info;
+  }
   if (type === 'lottie') {
     const { anim } = await readLottie(file);
     const l = lottieInfo(anim, path.basename(file));
@@ -300,7 +307,7 @@ const keyOf = (file, extra = '') => {
 
 export async function thumbnail(file, type, t = 0) {
   if (type === 'image') return file;
-  if (type === 'lottie') return null;
+  if (type === 'lottie' || type === 'lut') return null;
   const out = path.join(cacheDir('thumbs'), keyOf(file, 't' + t) + '.jpg');
   if (fs.existsSync(out)) return out;
   if (type === 'audio') return null;

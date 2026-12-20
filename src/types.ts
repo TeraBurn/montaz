@@ -31,6 +31,23 @@ export interface TextStyle {
   uppercase?: boolean;
 }
 
+/** Colour correction (shared/colour.js): only the settings that change something. */
+export interface Grade {
+  exposure?: number;
+  contrast?: number;
+  gamma?: number;
+  saturation?: number;
+  temperature?: number;
+  tint?: number;
+  shadows?: number;
+  highlights?: number;
+  black?: number;
+  white?: number;
+  /** The id of a .cube file in the project, and how much of it (0–1). */
+  lut?: string;
+  lutAmount?: number;
+}
+
 export interface Clip {
   id: string;
   type: ClipType;
@@ -52,6 +69,7 @@ export interface Clip {
   opacity?: number;
   fit?: 'cover' | 'contain';
   radius?: number;
+  grade?: Grade;
   fadeIn?: number;
   fadeOut?: number;
   motion?: { from?: { x?: number; y?: number; scale?: number }; to?: { x?: number; y?: number; scale?: number }; ease?: string };
@@ -102,7 +120,7 @@ export interface Word {
 
 export interface Asset {
   id: string;
-  type: 'video' | 'image' | 'audio' | 'lottie';
+  type: 'video' | 'image' | 'audio' | 'lottie' | 'lut';
   name: string;
   path: string;
   proxy?: string;

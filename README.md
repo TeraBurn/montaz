@@ -111,7 +111,7 @@ The key stays in `~/.montaz/config.json` on your computer and is never shown to 
 
 | | |
 |---|---|
-| Timeline | Video, audio, text and graphics tracks; drag, trim, split, ripple delete, duplicate, snapping, waveforms, zoom; transitions (crossfade, through black or white, push, wipe, zoom) |
+| Timeline | Video, audio, text and graphics tracks; drag, trim, split, ripple delete, duplicate, snapping, waveforms, zoom; transitions (crossfade, through black or white, push, wipe, zoom); colour correction and LUT files (`.cube`) |
 | Formats | 9:16, 16:9, 1:1, 4:5; switching re-frames automatically |
 | Text | Titles, labels, lower thirds, entrance animations, fonts with full Greek support |
 | Captions | From word-level transcripts (free on your computer with whisper.cpp, or ElevenLabs); follow every cut; 10 styles; edit a line by double-clicking it |

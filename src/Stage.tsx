@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { mediaUrl } from './api';
 import lottieSource from 'lottie-web/build/player/lottie_light.min.js?raw';
+import { loadLut, looks, paintNow, useGradedPicture, type Look } from './colour';
 import type { Asset, Clip, Project } from './types';
 import { captionLines, duckGain, findClip, pictureRect, speechRanges, swimAt, trackTransitions, transformAt, transitionLook, unit, upper } from '../shared/model.js';
 
@@ -81,18 +82,84 @@ function useMediaSync(ref: React.RefObject<HTMLMediaElement | null>, project: Pr
   });
 }
 
+/** The clip's colour correction with the address of its LUT file; null when it has none. */
+function lookOf(project: Project, clip: Clip): Look | null {
+  if (!clip.grade) return null;
+  const lut = clip.grade.lut && project.assets[clip.grade.lut];
+  return { grade: clip.grade, lutUrl: lut ? mediaUrl(project.id, lut.id) : null };
+}
+
+/** Preview: the video with its colours corrected, drawn over it for every frame it shows. */
+function GradedVideo({ video, look, style }: { video: React.RefObject<HTMLVideoElement | null>; look: Look; style: CSSProperties }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const key = JSON.stringify(look);
+  useEffect(() => {
+    const v = video.current;
+    const canvas = ref.current;
+    if (!v || !canvas) return;
+    let gone = false;
+    let handle = 0;
+    const draw = () => {
+      if (gone || v.readyState < 2 || !v.videoWidth) return;
+      if (canvas.width !== v.videoWidth || canvas.height !== v.videoHeight) {
+        canvas.width = v.videoWidth;
+        canvas.height = v.videoHeight;
+      }
+      paintNow(canvas.getContext('2d')!, v, canvas.width, canvas.height, look);
+    };
+    const next = () => {
+      draw();
+      if (!gone) handle = v.requestVideoFrameCallback(next);
+    };
+    handle = v.requestVideoFrameCallback(next);
+    v.addEventListener('loadeddata', draw);
+    v.addEventListener('seeked', draw);
+    draw();
+    if (look.lutUrl) loadLut(look.lutUrl).then(draw, (e) => console.error(e));
+    return () => {
+      gone = true;
+      v.cancelVideoFrameCallback(handle);
+      v.removeEventListener('loadeddata', draw);
+      v.removeEventListener('seeked', draw);
+    };
+  }, [key]);
+  return <canvas ref={ref} style={{ ...style, position: 'absolute', inset: 0 }} />;
+}
+
+/** A picture, with its colours corrected when the clip says so. */
+function Picture({ project, clip, asset, ...img }: { project: Project; clip: Clip; asset: Asset } & React.ImgHTMLAttributes<HTMLImageElement>) {
+  const look = lookOf(project, clip);
+  const { src, busy } = useGradedPicture(mediaUrl(project.id, asset.id), look?.grade, look?.lutUrl || null);
+  return <img {...img} src={src} draggable={false} data-grading={busy ? '1' : undefined} />;
+}
+
 function VideoEl(props: { project: Project; clip: Clip; asset: Asset; time: number; playing: boolean; active: boolean; render: boolean; trackMuted: boolean; silent?: boolean; style: CSSProperties }) {
   const ref = useRef<HTMLVideoElement>(null);
   useMediaSync(ref, props.project, props.clip, props.asset, props.time, props.playing, props.active, props.render, props.trackMuted, props.silent);
   const src = mediaUrl(props.project.id, props.asset.id);
-  if (!props.render) return <video ref={ref} src={src} preload="auto" playsInline style={props.style} />;
+  const look = lookOf(props.project, props.clip);
+  if (!props.render) {
+    return (
+      <>
+        <video ref={ref} src={src} preload="auto" playsInline style={look ? { ...props.style, opacity: 0 } : props.style} />
+        {look && <GradedVideo video={ref} look={look} style={props.style} />}
+      </>
+    );
+  }
   // When exporting, the video element only decodes. Each frame is copied onto the canvas next to it (see
   // drawExact) and the canvas is what gets captured: a <video> is composited on its own schedule and can trail
   // the rest of the page by a frame, while a canvas is painted together with everything else.
   return (
     <>
       <video ref={ref} src={src} preload="auto" playsInline muted data-fps={props.asset.fps || 0} style={{ display: 'none' }} />
-      <canvas style={props.style} />
+      <canvas
+        style={props.style}
+        ref={(c) => {
+          if (!c) return;
+          if (look) looks.set(c, look);
+          else looks.delete(c);
+        }}
+      />
     </>
   );
 }
@@ -483,9 +550,10 @@ export function Stage({ project, time, playing, render = false, selection }: Pro
         const k = pt.tr.scale || 1;
         addPicture(
           <div key={clip.id} style={{ position: 'absolute', inset: 0, transform: pt.css, opacity, visibility: active ? 'visible' : 'hidden', pointerEvents: 'none' }}>
-            <img
-              src={mediaUrl(project.id, asset.id)}
-              draggable={false}
+            <Picture
+              project={project}
+              clip={clip}
+              asset={asset}
               data-clip-id={clip.id}
               data-clip-type="picture"
               data-name={clip.name}
@@ -531,7 +599,7 @@ export function Stage({ project, time, playing, render = false, selection }: Pro
       } else if (clip.type === 'image' && asset) {
         addPicture(
           <div key={clip.id} data-clip-id={clip.id} data-clip-type="picture" data-name={clip.name} style={wrap}>
-            <img src={mediaUrl(project.id, asset.id)} draggable={false} style={fill} />
+            <Picture project={project} clip={clip} asset={asset} style={fill} />
           </div>,
         );
       } else if (clip.type === 'lottie' && asset) {
@@ -644,6 +712,8 @@ async function drawExact(v: HTMLVideoElement) {
     canvas.height = v.videoHeight;
   }
   const ctx = canvas.getContext('2d')!;
+  const look = looks.get(canvas);
+  if (look?.lutUrl) await loadLut(look.lutUrl);
   const state = v as any as { __ts?: number };
   const want = v.currentTime;
   const fps = Number(v.dataset.fps) || 0;
@@ -663,8 +733,11 @@ async function drawExact(v: HTMLVideoElement) {
       const covers = notLate && want - ts <= oneFrame; // the requested time falls inside this frame
       const changed = notLate && state.__ts != null && ts !== state.__ts; // a new picture since the last one drawn
       if (covers || changed || waited > 450) {
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
+        if (look) paintNow(ctx, frame, canvas.width, canvas.height, look);
+        else {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
+        }
         state.__ts = ts;
         frame.close();
         return;
@@ -756,7 +829,7 @@ export async function settle() {
   const waits: Promise<unknown>[] = [];
   stage.querySelectorAll<HTMLVideoElement>('video[data-active="1"]').forEach((v) => waits.push(drawExact(v)));
   stage.querySelectorAll<HTMLImageElement>('img').forEach((img) => {
-    waits.push(until(() => img.complete, 8000).then(() => img.decode().catch(() => {})));
+    waits.push(until(() => !img.dataset.grading && img.complete, 20000).then(() => img.decode().catch(() => {})));
   });
   stage.querySelectorAll<HTMLElement>('[data-graphic-active]').forEach((el) => {
     const id = el.dataset.graphicActive!;

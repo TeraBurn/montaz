@@ -28,6 +28,7 @@ import { DRAW_KINDS, needsFonts } from '../shared/gfx.js';
 import { checkVoice } from '../core/voicecheck.mjs';
 import * as clean from '../core/audioclean.mjs';
 import * as whisper from '../core/whisper.mjs';
+import { GRADE } from '../shared/colour.js';
 import { CLEAN_IDS, CLEAN_PRESETS } from '../shared/clean.js';
 import * as deliver from '../core/deliver.mjs';
 import { layoutVoice, spoken } from '../core/translate.mjs';
@@ -168,7 +169,7 @@ tool('update_track', 'Rename, mute or hide a track.', {
 
 // ---------- media ----------
 
-tool('import_media', 'Add video, audio, image or Lottie (.json, .lottie) files from disk to the project so they can be placed on the timeline. Files are referenced where they are, not copied. Long HEVC/4K files: use ranges.', {
+tool('import_media', 'Add video, audio, image, Lottie (.json, .lottie) or LUT (.cube) files from disk to the project. Files stay where they are. Long HEVC/4K files: use ranges.', {
   project: projectArg,
   paths: z.array(z.string()).describe('Absolute file paths. A folder path imports the media files directly inside it.'),
   ranges: z.array(z.object({ start: z.number(), end: z.number() })).optional().describe('One file: only these parts (s), each its own asset.'),
@@ -179,7 +180,7 @@ tool('import_media', 'Add video, audio, image or Lottie (.json, .lottie) files f
     const p = resolvePath(given);
     if (fs.existsSync(p) && fs.statSync(p).isDirectory()) {
       for (const f of fs.readdirSync(p).sort()) {
-        if (/\.(mp4|mov|m4v|webm|mkv|avi|mp3|wav|m4a|aac|ogg|flac|png|jpe?g|webp|avif|lottie)$/i.test(f)) files.push(path.join(p, f));
+        if (/\.(mp4|mov|m4v|webm|mkv|avi|mp3|wav|m4a|aac|ogg|flac|png|jpe?g|webp|avif|lottie|cube)$/i.test(f)) files.push(path.join(p, f));
         else if (/\.json$/i.test(f) && (await isLottieFile(path.join(p, f)))) files.push(path.join(p, f));
       }
     } else files.push(p);
@@ -203,6 +204,7 @@ tool('look_at_media', 'See what is in a video or image asset: returns a grid of 
   const a = p.assets[asset];
   if (!a) throw new Error(`Unknown asset "${asset}".`);
   if (a.type === 'audio') throw new Error('That asset is audio only. Use transcribe to read it.');
+  if (a.type === 'lut') throw new Error('That asset is a LUT. Give it to clips with grade_clips and look with render_frames.');
   if (a.type === 'lottie') throw new Error(`That asset is a Lottie animation (${a.width}x${a.height}, ${r2(a.duration)}s). Place it with add_clips and look at it with render_frames.`);
   const sheet = await media.contactSheet(store.assetPath(id, a), a.type, a.duration, { frames, from: from ?? 0, to: to ?? null });
   const caption = a.type === 'image' ? `Image "${a.name}" (${a.width}x${a.height}).` : `"${a.name}" — frames left to right, top to bottom, at source seconds: ${sheet.times.join(', ')} (grid ${sheet.columns} wide).`;
@@ -260,6 +262,7 @@ const clipProps = {
   fadeIn: z.number().optional().describe('Seconds; fades picture and sound.'),
   fadeOut: z.number().optional(),
   motion: motionShape.optional(),
+  grade: z.record(z.string(), z.any()).nullable().optional().describe('Colour: see grade_clips.'),
   text: z.string().optional(),
   preset: z.string().optional().describe('Text style: one of the project’s (get_project lists them: label, label-yellow, headline, name…) or title, subtitle, label, lowerThird, serif.'),
   // Listed as one line (it is checked against styleShape when used): the full shape would double this tool's size.
@@ -331,6 +334,38 @@ tool('remove_clips', 'Delete clips. With ripple, later clips on the same track m
   const { result } = mutate(project, 'remove clips', (p) => m.removeClips(p, ids, { ripple }));
   return text(`Removed ${result.length} of ${ids.length} clip(s).`);
 }, { destructiveHint: true });
+
+const gradeNumber = (k, what) => z.number().min(GRADE[k].min).max(GRADE[k].max).nullable().optional().describe(`${GRADE[k].min} to ${GRADE[k].max}, ${GRADE[k].off} = unchanged. ${what}`);
+
+tool('grade_clips', 'Correct the colours of video and picture clips: same numbers for all the clips given. Only the settings given change; null takes one away, reset starts from the original. The same fields work as "grade" in add_clips / update_clips (there, lut is an asset id). Look at the result with render_frames.', {
+  project: projectArg,
+  ids: z.array(z.string()).describe('Clip ids.'),
+  exposure: gradeNumber('exposure', 'In stops: +1 is twice the light.'),
+  contrast: gradeNumber('contrast', ''),
+  gamma: gradeNumber('gamma', 'Midtones; above 1 brightens, black and white stay.'),
+  shadows: gradeNumber('shadows', 'Plus opens dark areas.'),
+  highlights: gradeNumber('highlights', 'Minus calms bright areas.'),
+  black: gradeNumber('black', 'This brightness becomes black: for washed-out footage, about 0.05–0.15.'),
+  white: gradeNumber('white', 'This brightness becomes white: for flat footage, about 0.85–0.95.'),
+  saturation: gradeNumber('saturation', '0 is black and white.'),
+  temperature: gradeNumber('temperature', 'Minus bluer (footage that is too yellow), plus warmer.'),
+  tint: gradeNumber('tint', 'Minus greener, plus pinker.'),
+  lut: z.string().nullable().optional().describe('A .cube file: its path, or the id of one already imported.'),
+  lutAmount: gradeNumber('lutAmount', 'How much of the LUT.'),
+  reset: z.boolean().default(false).describe('Forget the clips\' earlier correction first.'),
+}, async ({ project, ids, reset, lut, ...fields }) => {
+  const id = store.resolveProjectId(project);
+  let lutId = lut;
+  if (lut && !store.loadProject(id).assets[lut]) {
+    if (!/\.cube$/i.test(lut)) throw new Error(`"${lut}" is neither a .cube file nor the id of one in this project.`);
+    lutId = (await media.importMedia(id, [resolvePath(lut)]))[0].id;
+  }
+  const { result } = mutate(id, 'colour correction', (p) => ids.map((c) => {
+    if (reset) m.updateClip(p, c, { grade: null });
+    return m.updateClip(p, c, { grade: { ...fields, lut: lutId } });
+  }));
+  return text(result.map((c) => `- ${c.id}: ${c.grade ? JSON.stringify(c.grade) : 'original colours'}`).join('\n'));
+});
 
 tool('split_clip', 'Cut one clip in two at a timeline time.', { project: projectArg, id: z.string(), at: z.number() }, async ({ project, id, at }) => {
   const { result } = mutate(project, 'split clip', (p) => m.splitClip(p, id, at));
@@ -1170,7 +1205,7 @@ if (extra.size) {
     ['Subtitle files', 'read_subtitles, import_subtitles, export_subtitles, find_material (narration, SRT, photos in a folder)'],
     ['Whole videos', 'make_narrated_video (narration + SRT + pictures), translate_story (another language), deliver (fish-videos handover), list_looks, save_look'],
     ['ElevenLabs', 'list_voices, generate_voiceover, generate_sound (effects, music)'],
-    ['Clips and tracks', 'split_clip, duplicate_clips, update_track'],
+    ['Clips and tracks', 'split_clip, duplicate_clips, update_track, grade_clips (colour, LUT)'],
     ['Projects', 'duplicate_project, save_project_file, open_project_file (.montaz), list_versions, restore_version (undo)'],
   ];
   const named = new Set(TOPICS.flatMap(([, l]) => l.split(', ').map((x) => x.split(' ')[0])));

@@ -265,7 +265,7 @@ export async function transcribeLocal(projectId, assetId, { languageCode, model 
   const p = loadProject(projectId);
   const asset = p.assets[assetId];
   if (!asset) throw new Error(`Unknown asset "${assetId}".`);
-  if (asset.type === 'image' || asset.type === 'lottie' || (asset.type === 'video' && !asset.hasAudio)) throw new Error(`"${asset.name}" has no sound to transcribe.`);
+  if (asset.type === 'image' || asset.type === 'lottie' || asset.type === 'lut' || (asset.type === 'video' && !asset.hasAudio)) throw new Error(`"${asset.name}" has no sound to transcribe.`);
   const k = modelKey(model);
   const program = await ensureProgram();
   const weights = await ensureModel(k);

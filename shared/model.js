@@ -1,6 +1,8 @@
 // Montaz project model — pure, isomorphic (runs in Node, in the MCP server and in the browser UI).
 // A project is plain JSON. Every edit, by a person or by an AI, is one of the functions below.
 
+import { normalGrade } from './colour.js';
+
 export const FORMATS = {
   '9:16': [1080, 1920],
   '16:9': [1920, 1080],
@@ -278,12 +280,22 @@ export function glowPoints(v) {
   return pts.length ? pts : null;
 }
 
+/** Colour correction for a clip: videos and pictures only, with a LUT that is in the project. */
+function clipGrade(p, type, patch, before = null) {
+  if (patch == null) return null;
+  if (type !== 'video' && type !== 'image') throw new Error(`Colour correction is for videos and pictures, not ${type} clips.`);
+  const g = normalGrade(patch, before);
+  if (g?.lut && p.assets[g.lut]?.type !== 'lut') throw new Error(`No LUT file (.cube) with id "${g.lut}" in this project.`);
+  return g;
+}
+
 export function normalizeClip(p, clip) {
   const c = { ...clip };
   c.id = c.id || uid(c.type ? c.type[0] : 'c');
   c.start = r3(Math.max(0, Number(c.start) || 0));
   const asset = c.assetId ? p.assets[c.assetId] : null;
   if (c.assetId && !asset) throw new Error(`Unknown asset "${c.assetId}".`);
+  if (asset?.type === 'lut') throw new Error(`"${asset.name}" is a LUT (colours for clips), not something to put on the timeline: give it to a clip as grade.lut.`);
   if (asset && !c.type) c.type = asset.type;
   if (!c.type) throw new Error('Clip needs a type.');
   if (isMedia(c)) {
@@ -331,6 +343,8 @@ export function normalizeClip(p, clip) {
     if (c.points != null) c.points = glowPoints(c.points);
     if (!c.points) delete c.points;
   }
+  if (c.grade != null) c.grade = clipGrade(p, c.type, c.grade);
+  if (!c.grade) delete c.grade;
   if (c.transition != null) c.transition = normalTransition(c.transition, c.type);
   if (!c.transition) delete c.transition;
   if (!c.name) c.name = asset ? asset.name : c.type === 'text' ? String(c.text).slice(0, 30) : c.type;
@@ -365,6 +379,11 @@ export function updateClip(p, id, patch) {
   if ('points' in patch) {
     clip.points = glowPoints(patch.points);
     if (!clip.points) delete clip.points;
+  }
+  if (patch.grade !== undefined) {
+    const g = clipGrade(p, clip.type, patch.grade, clip.grade);
+    if (g) clip.grade = g;
+    else delete clip.grade;
   }
   if ('transition' in patch) {
     const t = normalTransition(patch.transition, clip.type);
@@ -997,6 +1016,7 @@ export function describeProject(p) {
       if (c.type === 'text') bits.push(`text=${JSON.stringify(c.text)}`);
       if (c.type !== 'audio' && (c.x !== 0.5 || c.y !== 0.5 || c.scale !== 1)) bits.push(`pos=(${c.x},${c.y}) scale=${c.scale}`);
       if (c.motion) bits.push('motion');
+      if (c.grade) bits.push(`grade=${JSON.stringify(c.grade).replace(/"/g, '')}`);
       if (c.type === 'lottie' && (c.loop || (c.speed && c.speed !== 1))) bits.push([c.loop ? 'loop' : '', c.speed && c.speed !== 1 ? `speed=${c.speed}` : ''].filter(Boolean).join(' '));
       if (c.fadeIn) bits.push(`fadeIn=${c.fadeIn}`);
       if (c.fadeOut) bits.push(`fadeOut=${c.fadeOut}`);

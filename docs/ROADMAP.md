@@ -4,6 +4,10 @@ Where Montaz is going. Nothing here is a promise of dates; it is the order we th
 
 The guiding idea: **anything a person can do by hand, Claude can do with a tool, and the other way round**, on the same project file, with every change undoable.
 
+## Done, not yet released
+
+- Colour correction per clip: exposure, contrast, midtones, shadows, highlights, black and white points, saturation, temperature, tint, and 3D LUT files (`.cube`).
+
 ## Done in 0.7.0
 
 - **Cuts at sentence ends** from the transcript, and Whisper's made-up lines left out.
@@ -46,7 +50,6 @@ The guiding idea: **anything a person can do by hand, Claude can do with a tool,
 - Keyframes with more than two points for position, scale, opacity and volume.
 - Markers on the timeline, with a note ("tighten this part") that Claude can read and act on.
 - Ripple trim, roll and slip edits; a magnetic main track as an option.
-- Basic colour: brightness, contrast, saturation, temperature, and LUT files.
 
 **Captions and subtitles**
 - Caption styles that change per section of the video (like a style clip on the timeline).
