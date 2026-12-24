@@ -1,7 +1,7 @@
 import { api } from './api';
 import { fail, setState, useStore } from './store';
 import { checkForUpdates, downloadUpdate, installUpdate, openUpdatePage, updateWaiting } from './update-state';
-import { Icon, useT } from './ui';
+import { Fold, Icon, useT } from './ui';
 
 /** Small notice in the top bar when a new version is out; opens Settings, where the buttons are. */
 export function UpdatePill() {
@@ -43,8 +43,7 @@ export function UpdatesSection() {
     if (on && !u.checkedAt) checkForUpdates();
   }).catch(fail);
   return (
-    <section className="updates">
-      <h3>{t('Updates')}</h3>
+    <Fold title={t('Updates')} open={updateWaiting(u) || undefined} state={u.state === 'none' ? `v${u.current}, ${t('newest')}` : updateWaiting(u) ? `${t('Version')} v${u.latest} ${t('is out.')}` : `v${u.current}`}>
       <p className="hint">{t('You have Montaz')} <b>v{u.current}</b>.{' '}
         {u.state === 'checking' && t('Checking GitHub…')}
         {u.state === 'none' && <span className="ok">✓ {t('This is the newest version.')}</span>}
@@ -68,6 +67,6 @@ export function UpdatesSection() {
           : t('This copy of Montaz cannot replace itself (portable zip, Mac or source). It tells you when a new version is out and opens the download page.')}
         {u.checkedAt > 0 && <> {t('Last check')}: {new Date(u.checkedAt).toLocaleString()}.</>}
       </p>
-    </section>
+    </Fold>
   );
 }

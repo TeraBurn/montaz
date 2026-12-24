@@ -21,6 +21,7 @@ import { serveFeed } from '../core/feed.mjs';
 import { findMoments } from '../core/moments.mjs';
 import { smoothClips } from '../core/smooth.mjs';
 import * as whisper from '../core/whisper.mjs';
+import * as machine from '../core/machine.mjs';
 import { connectedClients } from '../core/presence.mjs';
 import { addClip } from '../shared/model.js';
 import * as subs from '../shared/subtitles.js';
@@ -177,6 +178,8 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
     }
     // Who is connected: the AI apps (one entry per running MCP server) and ElevenLabs.
     if (is('GET', 'status')) return sendJson(res, 200, { claude: connectedClients(), elevenLabs: { hasKey: publicConfig().hasElevenLabsKey } });
+    // What this computer is, what it can do and how busy it is (core/machine.mjs), for its own window.
+    if (is('GET', 'computer')) return sendJson(res, 200, await machine.look({ again: url.searchParams.get('again') === '1' }));
     // A video copy being made (POST …/smooth, …/repair): how far it is, and stopping it.
     if (is('GET', 'making')) return sendJson(res, 200, { progress: makingNow()?.progress ?? null });
     if (is('POST', 'making', 'stop')) {
@@ -343,6 +346,11 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
         if (!path.isAbsolute(b.output) || !/\.(srt|vtt|txt)$/i.test(b.output)) throw new HttpError(400, 'The subtitles path must be a full path ending in .srt, .vtt or .txt.');
         fs.writeFileSync(b.output, body);
         return sendJson(res, 200, { output: b.output });
+      }
+      // How long an export takes here and how big it gets, before it is started.
+      if (on('POST', 'estimate')) {
+        const b = await readJson(req);
+        return sendJson(res, 200, await machine.estimateExport(store.loadProject(id), { crf: b.crf, preset: b.preset, scale: b.scale }, path.join(workspaceDir(), 'exports', 'x.mp4')));
       }
       if (on('POST', 'export')) {
         const b = await readJson(req);

@@ -1246,6 +1246,7 @@ export function Editor() {
         <span className="grow" />
         <UpdatePill />
         <ClaudeButton compact />
+        <button className="icon" onClick={() => setState({ dialog: 'computer' })} title={t('This computer')}><Icon name="chip" /></button>
         <button className="icon" onClick={() => setState({ dialog: 'settings' })} title={t('Settings')}><Icon name="gear" /></button>
         <button className="primary" onClick={() => (projectDuration(project) > 0 ? setState({ dialog: 'export' }) : toast(t('The timeline is empty.')))}><Icon name="download" /> {t('Export')}</button>
       </header>

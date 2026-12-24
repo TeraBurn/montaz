@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { api } from './api';
 import { fail, getState, setState, useStore } from './store';
 import type { WhisperStatus } from './types';
-import { Field, Icon, useT } from './ui';
+import { Field, Fold, Icon, useT } from './ui';
 
 const mb = (n: number) => Math.round(n / 1e6);
 
@@ -67,8 +67,7 @@ export function TranscriptionSection() {
   const need = st ? (st.program ? 0 : st.programSize) + (st.modelReady ? 0 : st.modelSize) : 0;
   const p = st?.progress;
   return (
-    <section className="updates">
-      <h3>{t('Transcription')}</h3>
+    <Fold title={t('Transcription')} state={p ? progressText(st, t) : engine === 'local' ? t('On this computer (free)') : 'ElevenLabs'} open={moving || undefined}>
       <Field label={t('Speech to text')} wide>
         <select value={engine} onChange={(e) => set({ transcribeEngine: e.target.value })}>
           <option value="local">{t('On this computer (free)')}</option>
@@ -102,6 +101,6 @@ export function TranscriptionSection() {
           )}
         </>
       )}
-    </section>
+    </Fold>
   );
 }

@@ -146,6 +146,19 @@ export interface Asset {
   clean?: string;
 }
 
+/** What core/machine.mjs says of this computer. */
+export interface Computer {
+  hardware: { cpu: string; cores: number; threads: number; memory: number; graphics: string[]; slowness: number };
+  busy: number;
+  memory: number;
+  battery: boolean;
+  disks: { disk: string; free: number; uses: string[] }[];
+  jobs: { id: string; name: string; progress: number }[];
+  speeds: { factor: number | null; known: number };
+  /** Seconds one finished minute takes to export: plain footage, and with titles or graphics all along. */
+  can: { name: string; plain: number; drawn: number }[];
+  fit: 'all' | 'hd' | 'small';
+}
 /** A small copy that the window plays in place of a heavy or unknown file (core/light.mjs). */
 export interface LightCopy { state: 'ready' | 'waiting' | 'making' | 'failed' | 'stopped'; progress: number; error?: string }
 

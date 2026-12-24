@@ -2,6 +2,7 @@
 // of the file. The exporter uses it (core/feed.mjs) instead of seeking a <video>, which takes ten times as long, and it
 // reads everything FFmpeg can (HEVC, ProRes, AVCHD…), so an export is made from the original recording.
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { ffmpegPath, run } from './media.mjs';
 
@@ -10,10 +11,16 @@ const QUEUE = 6; // pictures read ahead
 const JUMP = 2.5; // seconds: further ahead than this, seeking is quicker than reading on
 const KEEP = 3; // pictures kept after they were passed, for requests that cross each other
 
+const looked = new Map();
 /** What the page needs to know to draw a video's pictures: size as shown, rate, and how its colours are written. */
-export async function videoInfo(file) {
-  const { stderr } = await run(['-hide_banner', '-i', file]);
-  return parseVideoInfo(stderr);
+export function videoInfo(file) {
+  const st = fs.statSync(file, { throwIfNoEntry: false });
+  const key = `${file}|${st?.size}|${st?.mtimeMs}`;
+  if (!looked.has(key)) {
+    if (looked.size > 2000) looked.clear();
+    looked.set(key, run(['-hide_banner', '-i', file]).then(({ stderr }) => parseVideoInfo(stderr)));
+  }
+  return looked.get(key);
 }
 
 /** The first video stream in FFmpeg's description of a file; null when there is none. */

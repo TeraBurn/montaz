@@ -10,7 +10,8 @@ import { ffmpegPath, giveWay } from './media.mjs';
 import { sourceFile } from './project.mjs';
 import { gradeCurves, parseCube } from '../shared/colour.js';
 import { feedPlan } from '../shared/feed.js';
-import { findClip } from '../shared/model.js';
+import { findClip, projectDuration } from '../shared/model.js';
+import { exportPieces, plainFrames } from '../shared/plain.js';
 import { fileTime } from '../shared/speed.js';
 
 /**
@@ -51,8 +52,9 @@ export function openEncoder({ file, width, height, pixFmt, outW, outH, fps, fram
   };
 }
 
-/** Filters that do what the page does with a clip's colour correction. Tables are written to `dir`. */
+/** Filters that do what the page does with a clip's colour correction. Tables are written to `dir`, if there is one. */
 function gradeFilters(grade, lut, dir, name) {
+  if (!dir) return []; // only how long it takes is asked
   const f = [];
   const curves = gradeCurves(grade, 256);
   // FFmpeg cuts the decimals of what these tables give: half a shade more, and it rounds as the page does.
@@ -117,7 +119,7 @@ export function createDirect(project, { scale, outW, outH, fps, start, dir }) {
       colours = ['scale=in_color_matrix=bt709:in_range=tv:flags=bicubic+accurate_rnd', 'format=gbrp', ...gradeFilters(clip.grade, table, dir, `colour${++tables}`), 'scale=in_range=pc:out_color_matrix=bt709:out_range=tv:flags=bicubic+accurate_rnd'];
     }
     const filter = [info.interlaced ? 'yadif' : '', plan.filter, flip ? 'hflip' : '', ...colours].filter(Boolean).join(',');
-    return { clip, asset, file, filter, fps: info.fps };
+    return { clip, asset, file, filter, fps: info.fps, pixels: info.width * info.height };
   }
 
   const planOf = (clipId) => {
@@ -133,6 +135,22 @@ export function createDirect(project, { scale, outW, outH, fps, start, dir }) {
       for (let id = queue.shift(); id; id = queue.shift()) if (await planOf(id)) good.add(id);
     }));
     return good;
+  }
+
+  /** What these pieces cost, in millions of pixels (see core/machine.mjs): { straight, source, drawn }. */
+  async function work(pieces) {
+    const w = { straight: 0, source: 0, drawn: 0 };
+    const each = (outW * outH) / 1e6;
+    for (const x of pieces) {
+      w[x.parts ? 'straight' : 'drawn'] += (x.to - x.from) * each;
+      for (const part of x.parts || []) {
+        const plan = await planOf(part.clipId);
+        // Pictures of the file read for each one of the film: four, when 120 a second become 30.
+        w.source += ((part.to - part.from) * plan.pixels * Math.max(plan.fps, 1) * (plan.clip.speed > 0 ? plan.clip.speed : 1)) / fps / 1e6;
+      }
+    }
+    for (const k of Object.keys(w)) w[k] = Math.round(w[k]);
+    return w;
   }
 
   /** Makes one piece of the export (frames from–to, from the stretches of clips in `parts`) into `file`. */
@@ -170,5 +188,28 @@ export function createDirect(project, { scale, outW, outH, fps, start, dir }) {
     }
   }
 
-  return { check, make };
+  return { check, make, work };
+}
+
+const even = (n) => Math.max(2, Math.round(n / 2) * 2);
+
+/**
+ * What an export will do: { fps, start, end, total (frames), scale, outW, outH, pieces, work, direct }. Where one video
+ * fills the frame and nothing lies on it, its pictures go straight from the recording to the encoder; the page draws
+ * the rest. Without `dir` (a folder for its tables) it only tells how long the export will take.
+ */
+export async function planExport(p, job, dir = null) {
+  const fps = job.fps || p.fps || 30;
+  const duration = projectDuration(p);
+  if (duration <= 0) throw new Error('The timeline is empty, so there is nothing to export.');
+  const start = Math.max(0, job.start || 0);
+  const end = Math.min(duration, job.end || duration);
+  const total = Math.max(1, Math.round((end - start) * fps));
+  const scale = Math.min(4, Math.max(0.25, Number(job.scale) || 1));
+  const [outW, outH] = [even(p.width * scale), even(p.height * scale)];
+  const direct = createDirect(p, { scale, outW, outH, fps, start, dir });
+  const plain = job.direct === false ? new Array(total).fill(null) : plainFrames(p, { start, fps, total });
+  const straight = await direct.check(new Set(plain.filter(Boolean)));
+  const pieces = exportPieces(plain.map((id) => (straight.has(id) ? id : null)), Math.round(fps));
+  return { fps, start, end, total, scale, outW, outH, pieces, direct, work: { ...(await direct.work(pieces)), preset: job.preset || 'medium' } };
 }

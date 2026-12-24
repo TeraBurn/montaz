@@ -41,6 +41,7 @@ import * as deliver from '../core/deliver.mjs';
 import { layoutVoice, spoken } from '../core/translate.mjs';
 import { readConfig } from '../core/config.mjs';
 import * as presence from '../core/presence.mjs';
+import * as machine from '../core/machine.mjs';
 import { SEABEDS } from '../shared/looks.js';
 
 const INSTRUCTIONS = `Montaz is a video editor you operate through these tools: a project is a timeline of tracks and clips. Rarer tools (speech, subtitles, voiceover, versions…) are run through "more".
@@ -1256,6 +1257,19 @@ function sentenceEnds(p) {
   return [...new Set((track?.clips || []).filter((c) => c.duration > back * 2).map((c) => r2(c.start + c.duration - back)))].sort((a, b) => a - b);
 }
 
+tool('check_computer', 'What this computer has, how busy it is right now and how long exports take on it. Look before long work: a big export, repairs or smooth motion of many clips. With project: how long exporting that one takes, how big it gets, whether it fits on the disk.', {
+  project: z.string().optional().describe('Also work out the export of this project (id or name).'),
+  quality: z.enum(['draft', 'standard', 'high', '4k']).default('standard').describe('Of that export.'),
+}, async ({ project, quality }) => {
+  const words = machine.describe(await machine.look());
+  if (!project) return text(words);
+  const p = store.loadProject(store.resolveProjectId(project));
+  return text(`${words}\n\nExport of "${p.name}" (${quality}): ${exportGuess(await machine.estimateExport(p, m.exportSettings(quality, p), path.join(workspaceDir(), 'exports', 'x.mp4')))}`);
+}, { readOnlyHint: true });
+
+/** An estimate (machine.estimateExport) in words. */
+const exportGuess = (e) => `about ${machine.spell(e.seconds)} for ${m.fmtTime(e.length)} of video, ${machine.gigabytes(e.bytes)}${e.sure ? '' : ' (a first guess)'}.${e.room.ok ? (e.room.tight ? ` Little room would be left on ${e.room.disk}.` : '') : ` It does not fit: ${machine.gigabytes(e.room.need)} needed on ${e.room.disk}, ${machine.gigabytes(e.room.free)} free. Tell the person.`}`;
+
 const exportJobs = new Map();
 const describeJob = (st) => {
   if (st.state === 'done') return `Export finished: ${st.output}\n${st.width}x${st.height}, ${r2(st.duration)}s, ${(st.bytes / 1048576).toFixed(1)} MB, rendered in ${st.seconds}s.${st.missing ? `\nEmpty in it, because the file is no longer where it was: ${st.missing.join(', ')}. Ask the person where it went, import it again and use it in those clips.` : ''}`;
@@ -1294,9 +1308,12 @@ tool('export_video', 'Render the project to an MP4 file. Returns when finished, 
     }
   }
   const q = m.exportSettings(quality, p);
+  const guess = await machine.estimateExport(p, q, out).catch(() => null);
+  if (guess && !guess.room.ok) throw new Error(`Not started. ${exportGuess(guess)}`);
   const { id: jobId, done } = jobs.startJob({ type: 'video', projectId: id, output: out, fps: p.fps, ...q });
   exportJobs.set(jobId, done);
-  return text(describeJob(await jobs.waitJob(jobId, done, 45)));
+  const st = await jobs.waitJob(jobId, done, 45);
+  return text(describeJob(st) + (guess && st.state !== 'done' && st.state !== 'error' ? `\nExpected on this computer: ${exportGuess(guess)}` : ''));
 });
 
 tool('deliver', 'Hand finished videos over as fish-videos does: into <folder>\\<name>\\ "<name> – Short.mp4", "<name> – YouTube.mp4" (4K), their "… υπότιτλοι.srt", the texts from fish-videos with the YouTube chapters, and Φωνή\\ (narration MP3s at −16 LUFS, whole and by section, and the text). Refuses while check_voice finds cuts or punctuation read through. Replaces an earlier delivery.', {
@@ -1357,6 +1374,7 @@ if (extra.size) {
     ['Whole videos', 'make_narrated_video (SRT + pictures), translate_story, deliver (fish videos), list_looks, save_look'],
     ['ElevenLabs', 'list_voices, generate_voiceover, generate_sound'],
     ['Clips', 'find_moments (shots, beats), split_clip, speed_ramp, smooth_motion, move_picture (zoom), repair_picture (shake, grain), duplicate_clips, update_track, grade_clips, match_color'],
+    ['This computer', 'check_computer (its strength, how busy, how long an export takes)'],
     ['Projects', 'duplicate_project, save_project_file, open_project_file, restore_version (undo), list_versions'],
   ];
   const named = new Set(TOPICS.flatMap(([, l]) => l.split(', ').map((x) => x.split(' ')[0])));

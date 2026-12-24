@@ -93,6 +93,8 @@ await call('get_transcript');
 const fr = await call('render_frames', { times: [1, 2.8] });
 fs.writeFileSync(path.join(process.env.MONTAZ_TEST_OUT || tmp, 'mcp-frame.jpg'), Buffer.from(fr.imgs[1].data, 'base64'));
 await call('list_voices', { __expectError: true }).catch(() => {});
+const pc = await call('check_computer', { project: pid, quality: 'draft' });
+if (!/cores/.test(pc.txt) || !/Export of ".+" \(draft\): about \d+ s for 0:0\d/.test(pc.txt)) throw new Error('check_computer does not say what the computer is and how long the export takes');
 const ex = await call('export_video', { quality: 'draft' });
 const exported = ex.txt.match(/(?:[A-Za-z]:\\|\/)[^\n]*?\.mp4/)?.[0];
 if (exported) console.log(`exported file: ${exported} (${fs.existsSync(exported) ? fs.statSync(exported).size + ' bytes' : 'MISSING'})`);

@@ -6,9 +6,10 @@ import { openProjectFile } from './files';
 import { SHORTCUTS } from './Editor';
 import { UpdatePill, UpdateQuestion, UpdatesSection } from './Updates';
 import { startUpdatePolling } from './update-state';
-import { Field, Icon, Modal, fmt, useT } from './ui';
+import { Field, Fold, Icon, Modal, fmt, useT } from './ui';
 import { ClaudeButton, ElevenLabsStatus, MadeBy, StatusPanel, TeraburnLink } from './Status';
 import { TranscriptionSection } from './Transcription';
+import { ComputerDialog, gigabytes, spell } from './Computer';
 import { exportSettings, FORMATS } from '../shared/model.js';
 
 function Home() {
@@ -35,6 +36,7 @@ function Home() {
         <UpdatePill />
         <button onClick={() => api.setConfig({ language: lang === 'el' ? 'en' : 'el' }).then(() => setState({ lang: lang === 'el' ? 'en' : 'el' }))}>{lang === 'el' ? 'EN' : 'ΕΛ'}</button>
         <ClaudeButton />
+        <button onClick={() => setState({ dialog: 'computer' })}><Icon name="chip" /> {t('Computer')}</button>
         <button onClick={() => setState({ dialog: 'settings' })}><Icon name="gear" /> {t('Settings')}</button>
       </header>
       <main>
@@ -122,30 +124,34 @@ function Settings({ close }: { close: () => void }) {
   };
   return (
     <Modal title={t('Settings')} onClose={close}>
-      <Field label={t('ElevenLabs API key')} wide>
-        <input type="password" autoComplete="off" value={key} placeholder={config.hasElevenLabsKey ? t('Paste a new key to replace it') : t('Paste your key')} onChange={(e) => setKey(e.target.value)} />
-      </Field>
-      <ElevenLabsStatus hasKey={config.hasElevenLabsKey} />
-      <p className="hint">{t('The key stays on this computer (in your user folder). It is only sent to ElevenLabs.')}</p>
       <Field label={t('Language')}><select value={lang} onChange={(e) => setState({ lang: e.target.value as 'en' | 'el' })}><option value="el">Ελληνικά</option><option value="en">English</option></select></Field>
-      <Field label={t('Projects folder')} wide><input type="text" readOnly value={config.workspace} /></Field>
-      <div className="chips">
-        {native.includes('openPath') && <button onClick={() => api.native('openPath', { path: config.workspace }).catch(fail)}><Icon name="folder" /> {t('Show')}</button>}
-        {native.includes('pickOpen') && <button onClick={async () => {
-          const dir = await api.native<string>('pickOpen', { kind: 'folder', title: t('Choose where Montaz keeps projects') }).catch(() => '');
-          if (!dir) return;
-          try {
-            const { config: c } = await api.setConfig({ workspace: dir });
-            setState({ config: c });
-            refresh().catch(fail);
-            toast(t('Projects folder changed. Restart Montaz so live updates from Claude follow it.'));
-          } catch (e) {
-            fail(e);
-          }
-        }}>{t('Change…')}</button>}
-      </div>
-      <p className="hint">{t('Each project is a folder there (project.json, media, versions). To move a project to another computer use File → Save a copy as…')}</p>
+      <Fold title={t('Voice, music and sounds')} state={t(config.hasElevenLabsKey ? 'ElevenLabs, key saved' : 'ElevenLabs, no key yet')} open={!config.hasElevenLabsKey || undefined}>
+        <Field label={t('ElevenLabs API key')} wide>
+          <input type="password" autoComplete="off" value={key} placeholder={config.hasElevenLabsKey ? t('Paste a new key to replace it') : t('Paste your key')} onChange={(e) => setKey(e.target.value)} />
+        </Field>
+        <ElevenLabsStatus hasKey={config.hasElevenLabsKey} />
+        <p className="hint">{t('The key stays on this computer (in your user folder). It is only sent to ElevenLabs.')}</p>
+      </Fold>
       <TranscriptionSection />
+      <Fold title={t('Projects folder')} state={config.workspace}>
+        <input type="text" readOnly value={config.workspace} />
+        <div className="chips">
+          {native.includes('openPath') && <button onClick={() => api.native('openPath', { path: config.workspace }).catch(fail)}><Icon name="folder" /> {t('Show')}</button>}
+          {native.includes('pickOpen') && <button onClick={async () => {
+            const dir = await api.native<string>('pickOpen', { kind: 'folder', title: t('Choose where Montaz keeps projects') }).catch(() => '');
+            if (!dir) return;
+            try {
+              const { config: c } = await api.setConfig({ workspace: dir });
+              setState({ config: c });
+              refresh().catch(fail);
+              toast(t('Projects folder changed. Restart Montaz so live updates from Claude follow it.'));
+            } catch (e) {
+              fail(e);
+            }
+          }}>{t('Change…')}</button>}
+        </div>
+        <p className="hint">{t('Each project is a folder there (project.json, media, versions). To move a project to another computer use File → Save a copy as…')}</p>
+      </Fold>
       <UpdatesSection />
       <MadeBy />
       <footer><button onClick={close}>{t('Cancel')}</button><button className="primary" onClick={save}>{t('Save')}</button></footer>
@@ -192,6 +198,14 @@ function ExportDialog({ close }: { close: () => void }) {
   const hasWords = Object.values(project.assets).some((a) => a.transcript?.words?.length) || project.tracks.some((tr) => tr.role === 'subtitles' && tr.clips.length);
   const [job, setJob] = useState<any>(null);
   const [jobId, setJobId] = useState('');
+  // How long it will take on this computer, told before it starts.
+  const [guess, setGuess] = useState<Awaited<ReturnType<typeof api.estimate>> | null>(null);
+  useEffect(() => {
+    let on = true;
+    setGuess(null);
+    api.estimate(project.id, exportSettings(quality, project)).then((g) => on && setGuess(g)).catch(() => {});
+    return () => void (on = false);
+  }, [quality, project.id]);
   const timer = useRef(0);
   useEffect(() => () => clearInterval(timer.current), []);
   const start = async () => {
@@ -234,6 +248,8 @@ function ExportDialog({ close }: { close: () => void }) {
           </select>
         </Field>
         <p className="hint">{sizeOf(exportSettings(quality, project).scale || 1)} · {project.fps} fps · MP4 (H.264 + AAC)</p>
+        {guess && <p className="hint">{t('On this computer about')} <b>{spell(guess.seconds, t)}</b>{guess.length > 20 && <>, {gigabytes(guess.bytes)}</>}{!guess.sure && <> ({t('a first guess')})</>}</p>}
+        {guess && !guess.room.ok && <p className="error">{t('There is not enough room for it on')} {guess.room.disk}: {gigabytes(guess.room.need)} {t('are needed,')} {gigabytes(guess.room.free)} {t('are free.')}</p>}
         {hasWords && <label className="check"><input type="checkbox" checked={withSrt} onChange={(e) => setWithSrt(e.target.checked)} /> {t('Also save subtitles (.srt) next to the video')}</label>}
         <footer><button onClick={close}>{t('Cancel')}</button><button className="primary" onClick={start}><Icon name="download" /> {t('Start export')}</button></footer>
       </>}
@@ -279,6 +295,8 @@ export function App() {
   const dialog = useStore((s) => s.dialog);
   const note = useStore((s) => s.toast);
   const ready = useStore((s) => !!s.config);
+  const lang = useStore((s) => s.lang);
+  useEffect(() => void (document.documentElement.lang = lang), [lang]); // capitals drop their accents in Greek
   useEffect(() => {
     refresh().then(startUpdatePolling).catch(fail);
     const stop = startEvents();
@@ -295,6 +313,7 @@ export function App() {
       {ready && (view === 'home' ? <Home /> : <Editor />)}
       {dialog === 'new' && <NewProject close={close} />}
       {dialog === 'settings' && <Settings close={close} />}
+      {dialog === 'computer' && <ComputerDialog close={close} />}
       {dialog === 'connect' && <Connect close={close} />}
       {dialog === 'export' && <ExportDialog close={close} />}
       {dialog === 'keys' && <Keys close={close} />}

@@ -7,15 +7,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { loadProject, sourceFile } from '../core/project.mjs';
-import { createDirect, openEncoder } from '../core/direct.mjs';
+import { openEncoder, planExport } from '../core/direct.mjs';
 import { createFeed } from '../core/feed.mjs';
 import { ffmpegPath } from '../core/media.mjs';
-import { clipEnd, duckExpression, projectDuration, speechRanges } from '../shared/model.js';
-import { exportPieces, plainFrames } from '../shared/plain.js';
+import { clipEnd, duckExpression, speechRanges } from '../shared/model.js';
 import { clipSound } from '../core/stretch.mjs';
 import { cancelJob, readStatus, startJob } from '../core/render-client.mjs';
-
-const even = (n) => Math.max(2, Math.round(n / 2) * 2);
+import { costOf, estimate, gigabytes, noteExport, partsFor, roomFor } from '../core/machine.mjs';
 
 async function audioPlan(p, projectId, start, end, tmp) {
   const inputs = [];
@@ -301,16 +299,6 @@ export async function runJob(job, baseUrl, token, shown) {
     return;
   }
 
-  const fps = job.fps || p.fps || 30;
-  const duration = projectDuration(p);
-  if (duration <= 0) throw new Error('The timeline is empty, so there is nothing to export.');
-  const start = Math.max(0, job.start || 0);
-  const end = Math.min(duration, job.end || duration);
-  const total = Math.max(1, Math.round((end - start) * fps));
-  const scale = Math.min(4, Math.max(0.25, Number(job.scale) || 1));
-  const outW = even(W * scale);
-  const outH = even(H * scale);
-
   const t0 = Date.now();
   const tmp = pieceFolder();
   const snapshot = path.join(tmp, 'project.json');
@@ -319,25 +307,32 @@ export async function runJob(job, baseUrl, token, shown) {
   // encoder; the page draws the rest, at the same time. Big machines draw in several parts, each by its own Montaz
   // process (one process hands over its frames one at a time, so more windows in one process would not be faster).
   // The pieces are joined without encoding again, and the sound is mixed over the whole.
-  const direct = createDirect(p, { scale, outW, outH, fps, start, dir: tmp });
-  const plain = job.direct === false ? new Array(total).fill(null) : plainFrames(p, { start, fps, total });
-  const straight = await direct.check(new Set(plain.filter(Boolean)));
-  const pieces = exportPieces(plain.map((id) => (straight.has(id) ? id : null)), Math.round(fps));
+  const plan = await planExport(p, job, tmp).catch((e) => (tidy(tmp), Promise.reject(e)));
+  const { fps, start, end, total, scale, outW, outH, pieces, direct, work } = plan;
+  const room = roomFor(estimate(work, null).bytes, job.output);
+  if (!room.ok) {
+    tidy(tmp);
+    throw new Error(`There is not enough room on ${room.disk} for this export: about ${gigabytes(room.need)} is needed and ${gigabytes(room.free)} is free. Make some room, choose a folder on another disk, or export a draft.`);
+  }
   const footage = pieces.filter((x) => x.parts);
   const drawn = pieces.filter((x) => !x.parts);
   const toDraw = drawn.reduce((s, x) => s + x.to - x.from, 0);
-  const shares = toDraw ? shareOut(drawn, workersFor(toDraw, scale, job.workers)) : [];
+  const shares = toDraw ? shareOut(drawn, await partsFor(workersFor(toDraw, scale, job.workers), outW * outH)) : [];
   const n = Math.max(1, shares.length);
   const parts = [...footage, ...shares.flat()].sort((a, b) => a.from - b.from);
   parts.forEach((x, i) => (x.file = path.join(tmp, `part${i}.mp4`)));
-  let mine = 0;
+  // Footage is made faster than what is drawn: progress and the time left go by what the frames cost, not their number.
+  const cost = costOf(work);
+  const made = { footage: 0, drawn: 0 };
   let others = [];
   let stage = null;
   let unverified = 0;
   const progress = () => {
-    const done = mine + others.reduce((s, o) => s + (readStatus(o.id).frame || 0), 0);
+    const drawnNow = made.drawn + others.reduce((s, o) => s + (readStatus(o.id).frame || 0), 0);
+    const done = made.footage + drawnNow;
+    const share = ((total > toDraw ? (made.footage / (total - toDraw)) * cost.footage : 0) + (toDraw ? (drawnNow / toDraw) * cost.drawn : 0)) / (cost.footage + cost.drawn || 1);
     const elapsed = (Date.now() - t0) / 1000;
-    status({ state: 'rendering', progress: Math.min(1, done / total), frame: done, total, eta: done ? Math.round((elapsed / done) * (total - done)) : null, workers: n });
+    status({ state: 'rendering', progress: Math.min(1, share), frame: done, total, eta: done && share > 0 ? Math.round(elapsed * (1 / share - 1)) : null, workers: n });
   };
   const ticker = setInterval(progress, 700);
   try {
@@ -345,13 +340,12 @@ export async function runJob(job, baseUrl, token, shown) {
     const failed = (e) => {
       stop.error = stop.error || e;
     };
-    const onFrame = () => mine++;
     const draw = async () => {
       stage = await open(scale, { fps, start });
-      for (const piece of shares[0]) await drawPiece({ stage, ...piece, start, fps, outW, outH, job, stop, onFrame });
+      for (const piece of shares[0]) await drawPiece({ stage, ...piece, start, fps, outW, outH, job, stop, onFrame: () => made.drawn++ });
     };
     const copy = async () => {
-      for (const piece of footage) await direct.make(piece, { crf: job.crf, preset: job.preset, stop, onFrame });
+      for (const piece of footage) await direct.make(piece, { crf: job.crf, preset: job.preset, stop, onFrame: () => made.footage++ });
     };
     const [, ...results] = await Promise.all([
       Promise.all([shares.length && draw().catch(failed), copy().catch(failed)]),
@@ -391,6 +385,7 @@ export async function runJob(job, baseUrl, token, shown) {
     const [code] = await once(ff, 'close');
     if (code !== 0) throw new Error(`FFmpeg failed while joining the parts and mixing the sound (code ${code}): ${fferr.slice(-600)}`);
     const size = fs.statSync(job.output).size;
+    if (job.direct !== false && !(job.crf < 12)) noteExport({ work, seconds: (Date.now() - t0) / 1000, bytes: size });
     status({ state: 'done', progress: 1, frame: total, total, duration: total / fps, width: outW, height: outH, bytes: size, seconds: Math.round((Date.now() - t0) / 100) / 10, workers: n, unverifiedFrames: unverified || undefined, missing: missingFiles(p) });
   } finally {
     clearInterval(ticker);

@@ -69,6 +69,18 @@ export function readStatus(id) {
   return st;
 }
 
+/** The renders and exports going on now, whichever program started them: [{ id, type, progress, eta, output, name }]. */
+export function runningJobs() {
+  const dir = cacheDir('jobs');
+  const out = [];
+  for (const f of fs.readdirSync(dir)) {
+    if (!f.endsWith('.pid')) continue;
+    const st = readStatus(f.slice(0, -4)); // looks whether the process is still there
+    if (st.type === 'video' && !FINAL.has(st.state)) out.push({ id: st.id, type: st.type, progress: st.progress || 0, eta: st.eta ?? null, output: st.output, name: st.output ? path.basename(st.output, '.mp4') : '' });
+  }
+  return out;
+}
+
 export function startJob(job) {
   if (!fs.existsSync(path.join(APP_ROOT, 'dist', 'index.html'))) throw new Error('The Montaz interface is not built yet. Run "npm run build" in the Montaz folder first.');
   const id = uid('job');

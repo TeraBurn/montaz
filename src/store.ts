@@ -20,7 +20,7 @@ export interface State {
   canUndo: boolean;
   canRedo: boolean;
   saveState: 'saved' | 'saving' | 'dirty';
-  dialog: '' | 'export' | 'settings' | 'new' | 'connect' | 'keys';
+  dialog: '' | 'export' | 'settings' | 'computer' | 'new' | 'connect' | 'keys';
   update: UpdateStatus | null;
 }
 

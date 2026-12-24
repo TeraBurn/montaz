@@ -272,12 +272,53 @@ const el: Record<string, string> = {
   'Start export': 'Έναρξη εξαγωγής',
   'Rendering…': 'Απόδοση…',
   'These files were not found, so their clips are empty:': 'Αυτά τα αρχεία δεν βρέθηκαν, οπότε τα κλιπ τους είναι κενά:',
+  'This computer': 'Αυτός ο υπολογιστής',
+  'Looking…': 'Κοιτάζω…',
+  Computer: 'Υπολογιστής',
+  Processor: 'Επεξεργαστής',
+  Memory: 'Μνήμη',
+  'Graphics card': 'Κάρτα γραφικών',
+  'Room on disk': 'Χώρος στον δίσκο',
+  cores: 'πυρήνες',
+  'in use now': 'σε χρήση τώρα',
+  'free now': 'ελεύθερα τώρα',
+  'free on': 'ελεύθερα στον',
+  'What it can do': 'Τι μπορεί να κάνει',
+  'Comfortable with 1080p and 4K videos.': 'Κάνει άνετα βίντεο 1080p και 4K.',
+  'Comfortable with 1080p. 4K videos take patience.': 'Κάνει άνετα βίντεο 1080p. Τα 4K θέλουν υπομονή.',
+  'Best with 1080p videos, one long job at a time.': 'Καλύτερα με βίντεο 1080p, μία μεγάλη δουλειά τη φορά.',
+  'One finished minute is exported in about': 'Ένα λεπτό έτοιμου βίντεο βγαίνει περίπου σε',
+  'plain footage': 'σκέτα πλάνα',
+  'with titles or graphics': 'με τίτλους ή γραφικά',
+  'Measured on this computer, from your earlier exports.': 'Μετρημένο σε αυτόν τον υπολογιστή, από τις εξαγωγές που έκανες ήδη.',
+  'A first guess from a short measurement. It becomes exact after your first export.': 'Πρώτη εκτίμηση από μια σύντομη μέτρηση. Γίνεται ακριβής μετά την πρώτη σου εξαγωγή.',
+  'Measure again': 'Μέτρησε ξανά',
+  'An export is running now.': 'Τρέχει ήδη μια εξαγωγή.',
+  'Another program keeps the processor busy: long work will take longer.': 'Ένα άλλο πρόγραμμα κρατά τον επεξεργαστή απασχολημένο: οι μεγάλες δουλειές θα αργήσουν.',
+  'Little memory is free: close other programs before a long export.': 'Λίγη μνήμη ελεύθερη: κλείσε άλλα προγράμματα πριν από μια μεγάλη εξαγωγή.',
+  'Little room is left on': 'Λίγος χώρος έμεινε στον',
+  'It runs on battery, which makes it slower.': 'Δουλεύει με μπαταρία, οπότε είναι πιο αργός.',
+  'Ready for work.': 'Έτοιμος για δουλειά.',
+  'On this computer about': 'Σε αυτόν τον υπολογιστή περίπου',
+  'a first guess': 'μια πρώτη εκτίμηση',
+  'There is not enough room for it on': 'Δεν υπάρχει αρκετός χώρος για αυτό στον',
+  'are needed,': 'χρειάζονται,',
+  'are free.': 'είναι ελεύθερα.',
+  seconds: 'δευτερόλεπτα',
+  minute: 'λεπτό',
+  'minute and a half': 'λεπτό',
+  minutes: 'λεπτά',
+  hours: 'ώρες',
   'Your video is ready.': 'Το βίντεό σου είναι έτοιμο.',
   'Show in folder': 'Άνοιγμα φακέλου',
   'Play video': 'Αναπαραγωγή',
   left: 'απομένουν',
   'The timeline is empty.': 'Το timeline είναι άδειο.',
   'ElevenLabs API key': 'ElevenLabs API key',
+  'Voice, music and sounds': 'Φωνή, μουσική και ήχοι',
+  'ElevenLabs, key saved': 'ElevenLabs, το κλειδί είναι αποθηκευμένο',
+  'ElevenLabs, no key yet': 'ElevenLabs, χωρίς κλειδί ακόμα',
+  newest: 'η νεότερη',
   'A key is saved on this computer.': 'Υπάρχει αποθηκευμένο key σε αυτόν τον υπολογιστή.',
   'Paste a new key to replace it': 'Επικόλλησε νέο key για αντικατάσταση',
   'Paste your key': 'Επικόλλησε το key σου',
@@ -464,6 +505,7 @@ const ICONS: Record<string, string> = {
   sound: 'M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6',
   soundOff: 'M4 9v6h4l5 4V5L8 9zM16 9l5 6M21 9l-5 6',
   fit: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+  chip: 'M7 7h10v10H7zM10 10h4v4h-4zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4',
   plug: 'M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v3',
   mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4',
   folder: 'M3 6h6l2 2h10v11H3z',
@@ -552,6 +594,16 @@ export function Modal({ title, onClose, children, width = 460 }: { title: string
         {children}
       </div>
     </div>
+  );
+}
+
+/** A part of a window that opens on a click; closed it is one line: what it is about and how things stand. */
+export function Fold({ title, state, open, children }: { title: string; state?: ReactNode; open?: boolean; children: ReactNode }) {
+  return (
+    <details className="fold" open={open}>
+      <summary><b>{title}</b><span>{state}</span></summary>
+      <div>{children}</div>
+    </details>
   );
 }
 
