@@ -175,7 +175,10 @@ export async function importMedia(projectId, paths, { copy = false, skipBad = fa
   // Looking took a while: the project may have been edited meanwhile.
   const p = loadProject(projectId);
   const assets = new Map(); // file → its asset
-  for (const [file, known] of looked) {
+  // In the order they were given, not the one they were read in: the window lists them like that.
+  for (const file of files) {
+    const known = looked.get(file);
+    if (!known || assets.has(file)) continue;
     const asset = find(p, file) || { id: uid('a'), ...known };
     if (known.content !== undefined) asset.content = known.content;
     p.assets[asset.id] = asset;

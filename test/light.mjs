@@ -60,6 +60,7 @@ const assets = await coming;
 let p = store.loadProject(p0.id);
 ok(assets.length === 10 && assets.every((a) => p.assets[a.id] && !a.proxy) && !fs.readdirSync(path.join(store.projectDir(p.id), 'media')).length, `${assets.length} files in ${Date.now() - began} ms, nothing converted or copied`);
 ok(assets[9].id === assets[3].id && Object.keys(p.assets).length === 9, 'one that is given twice is there once');
+ok(Object.keys(p.assets).join() === assets.slice(0, 9).map((x) => x.id).join(), 'they lie in the order they were given, whichever was read first');
 ok(assets.skipped.length === 1 && assets.skipped[0].file === broken, `what is not a recording is left out: ${assets.skipped[0].why}`);
 ok(p.background === '#c02060', 'a change made meanwhile is kept');
 const refused = await importMedia(p.id, [broken]).then(() => '', (e) => e.message);
