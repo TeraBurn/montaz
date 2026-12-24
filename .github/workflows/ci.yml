@@ -191,6 +191,8 @@ jobs:
           cat > notes.md <<'EOF'
           Montaz is an open-source video editor that Claude or ChatGPT drives, with ElevenLabs for voiceover, transcription, sound effects and music. Projects stay on your computer.
 
+          What is new in this version: [CHANGELOG](https://github.com/TeraBurn/montaz/blob/main/CHANGELOG.md).
+
           **Windows**
           - `Montaz-Setup-…-x64.exe`: installer (per user, no admin rights needed; uninstall from Settings → Apps).
           - `Montaz-…-win-x64.zip`: portable; unzip outside Documents/Desktop/OneDrive and run `Montaz.exe`.
