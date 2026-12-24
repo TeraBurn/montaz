@@ -165,6 +165,14 @@ console.log('5. many recordings at once');
   await new Promise((res) => setImmediate(res));
   r.close();
   ok((await Promise.race([Promise.all(waiting), late])).every((x) => /not read any more/.test(x)), 'closed while pictures are awaited: whoever waits is told');
+  // One that has read ahead and rests. Its FFmpeg has to end too: on a Mac it stayed, one for every clip of a film.
+  const ahead = new Reader(steady, { width: 160, height: 90, fps: 30 });
+  await ahead.at(0);
+  const { child } = ahead;
+  while (ahead.queue.length < 6) await new Promise((res) => setTimeout(res, 10));
+  const ended = new Promise((res) => child.once('exit', () => res(true)));
+  ahead.close();
+  ok(await Promise.race([ended, new Promise((res) => setTimeout(res, 5000, false).unref())]), 'closed with pictures nobody took: FFmpeg ends as well');
 }
 
 console.log('6. for a page without a graphics card');

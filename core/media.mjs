@@ -45,7 +45,7 @@ export function run(args, { input = null, binary = false, onStderr = null, onStd
     const child = spawn(ffmpegPath(), args, { windowsHide: true });
     if (gentle) giveWay(child);
     // Stopped (a time limit, or the request was cancelled): FFmpeg is ended at once, not left writing.
-    const stop = () => child.kill();
+    const stop = () => child.kill('SIGKILL');
     signal?.addEventListener('abort', stop, { once: true });
     const out = [];
     let err = '';

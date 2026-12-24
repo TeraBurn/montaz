@@ -83,6 +83,7 @@ Each prints what it checked and ends with an error when something is wrong. They
 - Where one video fills the frame and nothing lies on it, its pictures go straight from the recording to the encoder. `shared/plain.js` must follow every rule of `Stage.tsx` about what covers what: a new effect that `Stage.tsx` draws needs a line there.
 - Exports, repairs and everything that measures read the recording itself (`sourceFile`), never a light copy.
 - Without a graphics card the browser makes the blue of HD video paler than it is. The page finds out by drawing pure blue (`src/feed.ts`) and then gets its pictures as RGB from FFmpeg.
+- End an FFmpeg that is not wanted any more with `SIGKILL`. Asked to end (`SIGTERM`), it first wants to write what nobody reads, and on a Mac it stays for ever.
 - Say the colours to FFmpeg every time. It takes untagged files as BT.601, turns full range into limited without a word, and `lut1d` / `lut3d` cut decimals.
 
 **Safety**

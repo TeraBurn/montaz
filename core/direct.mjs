@@ -34,7 +34,7 @@ export function openEncoder({ file, width, height, pixFmt, outW, outH, fps, fram
     ff.on('error', (e) => ((gone = true), (errors += e.message), res(-1)));
     ff.on('close', (code) => ((gone = true), res(code)));
   });
-  stop.kill.push(() => ff.kill());
+  stop.kill.push(() => ff.kill('SIGKILL'));
   return {
     /** False when the encoder has gone: there is no use in going on. */
     async write(buf) {

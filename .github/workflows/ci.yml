@@ -51,71 +51,94 @@ jobs:
         id: build
         run: npm run build
       # From here on every test runs, also when one before it failed: one run shows all there is to mend.
+      # Each takes a minute or two; one that hangs is stopped, and the others go on.
       - name: Engine smoke test (import, edit, render, export)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
         run: npm test
       - name: Frame accuracy of the exporter
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
         run: node test/accuracy.mjs
       - name: Pictures read from the recordings
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
         run: node test/frames.mjs
       - name: Footage straight to the encoder
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
         run: node test/direct.mjs
       - name: The sound of an export, of long films too
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
         run: node test/mix.mjs
       - name: Importing without converting, light copies for the preview
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
         run: node test/light.mjs
       - name: Looking at the computer
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
         run: node test/machine.mjs
       - name: Looking at a folder of footage
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
         run: node test/survey.mjs
       - name: Kinds of video and ready commands
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
         run: node test/kinds.mjs
       - name: Finding mistakes on the timeline
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
         run: node test/check.mjs
       - name: A new video from start to end
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
         run: node test/newvideo.mjs
       - name: Speed ramps test
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
         run: node test/speed.mjs
       - name: Motion through several points
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
         run: node test/motion.mjs
       - name: Finding shots and beats test
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
         run: node test/moments.mjs
       - name: Picture repair test
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
         run: node test/repair.mjs
       - name: Smooth slow motion test
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
         run: node test/smooth.mjs
       - name: Colour correction test
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
         run: node test/colour.mjs
       - name: MCP tools over stdio
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
         run: node test/mcp.mjs
       - name: ElevenLabs module against a local stand-in
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
         run: node test/elevenlabs.mjs
       - name: Subtitles, project files and the local server's safety checks
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
         run: node test/files.mjs
       - name: Background noise found and cleaned
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
         run: node test/audio.mjs
       - name: Free transcription (a stand-in for whisper.cpp, nothing downloaded)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
         run: node test/whisper.mjs
 
   package:

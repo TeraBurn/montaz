@@ -123,10 +123,16 @@ export class FrameReader {
   }
 
   #stop() {
-    this.child?.kill();
+    const { child } = this;
     this.child = null;
     this.queue = [];
     this.times = [];
+    if (!child) return;
+    // Ended, not asked to end: on a Mac FFmpeg would first want to write the pictures that nobody takes any more, and
+    // stay for ever, one for every clip of a long film.
+    child.kill('SIGKILL');
+    child.stdout?.destroy();
+    child.stderr?.destroy();
   }
 
   #alive() {
