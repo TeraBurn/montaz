@@ -1490,9 +1490,11 @@ const tileOf = (p, width) => ({ width, height: Math.round((width * p.height) / p
 async function allShots(id, p, from, ends = false) {
   const length = m.projectDuration(p);
   if (!length) throw new Error('The timeline is empty.');
-  let shots = shotsOf(p).filter((s) => s.to > from);
+  if (from >= length) throw new Error(`The film ends at ${r2(length)}.`);
+  const all = shotsOf(p);
+  let shots = all.filter((s) => s.to > from + 0.006); // `from` comes back from an answer, where it was rounded
   // Films of drawn scenes or one long take: evenly spaced moments say more.
-  if (shots.length < 3) shots = Array.from({ length: 24 }, (_, i) => ({ from: from + ((length - from) * i) / 24, to: from + ((length - from) * (i + 1)) / 24 }));
+  if (all.length < 3 || !shots.length) shots = Array.from({ length: 24 }, (_, i) => ({ from: from + ((length - from) * i) / 24, to: from + ((length - from) * (i + 1)) / 24 }));
   const part = shots.slice(0, 48);
   const tile = tileOf(p, p.height > p.width ? 144 : 240);
   const one = 1 / (p.fps || 30);
@@ -1534,12 +1536,15 @@ tool('check_computer', 'What this computer has, how busy it is right now and how
 const exportGuess = (e) => `about ${machine.spell(e.seconds)} for ${m.fmtTime(e.length)} of video, ${machine.gigabytes(e.bytes)}${e.sure ? '' : ' (a first guess)'}.${e.room.ok ? (e.room.tight ? ` Little room would be left on ${e.room.disk}.` : '') : ` It does not fit: ${machine.gigabytes(e.room.need)} needed on ${e.room.disk}, ${machine.gigabytes(e.room.free)} free. Tell the person.`}`;
 
 const exportJobs = new Map();
-const seenFilms = new Map(); // a finished film is looked at once
+const seenFilms = new Map(); // job id → what was found in its film: looked at once
+const LOOK = 5000; // ms an answer waits for that: many apps give up on a call after a minute
 const mute = new Set(); // exports of films that have no sound on the timeline either
 async function describeJob(st) {
   if (st.state === 'done') {
-    if (!seenFilms.has(st.output)) seenFilms.set(st.output, lookAtFilm(st.output).then((x) => tellFilm(x, { length: st.duration, quiet: mute.has(st.id) }), () => ''));
-    return `${finished(st)}\n${await seenFilms.get(st.output)}`.trim();
+    if (!seenFilms.has(st.id)) seenFilms.set(st.id, lookAtFilm(st.output).then((x) => tellFilm(x, { length: st.duration, quiet: mute.has(st.id) }), () => ''));
+    let timer;
+    const later = new Promise((res) => (timer = setTimeout(res, LOOK, `The file is ready. It is still being looked over (black or silent places): export_status with jobId "${st.id}" tells what was found.`)));
+    return `${finished(st)}\n${await Promise.race([seenFilms.get(st.id), later]).finally(() => clearTimeout(timer))}`.trim();
   }
   if (st.state === 'error') return `Export failed: ${st.error}`;
   if (st.state === 'cancelled') return 'Export was cancelled.';
@@ -1620,7 +1625,7 @@ tool('deliver', 'Hand over the finished videos of a written story (make_story wi
 });
 
 tool('export_status', 'Follow a running export.', { jobId: z.string(), wait: z.number().default(40).describe('Seconds to wait for it to finish before answering.') }, async ({ jobId, wait }) => {
-  return text(await describeJob(await jobs.waitJob(jobId, exportJobs.get(jobId) || null, Math.min(55, wait))));
+  return text(await describeJob(await jobs.waitJob(jobId, exportJobs.get(jobId) || null, Math.min(50, wait))));
 }, { readOnlyHint: true });
 
 // ---------- versions ----------

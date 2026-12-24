@@ -42,6 +42,7 @@ export function NewFilm({ close }: { close: () => void }) {
   const [adding, setAdding] = useState<{ name: string; notes: string } | null>(null);
   const [opened, setOpened] = useState<AiApp | null>(null);
   const asked = useRef('');
+  const turn = useRef(0); // which look is the newest: the server may spell the folder differently from what was asked
   const box = useRef<HTMLInputElement>(null);
   useEffect(() => void (box.current && (box.current.scrollLeft = box.current.scrollWidth)), [facts]); // the folder's name is at the end of its path
   const readKinds = () => api.kinds().then((r) => setKinds(r.kinds)).catch(fail);
@@ -56,20 +57,21 @@ export function NewFilm({ close }: { close: () => void }) {
     setFolder(at);
     if (at === asked.current) return;
     asked.current = at;
+    const mine = ++turn.current;
     setFacts(null);
     setWhy('');
+    setLooking(!!at);
     if (!at) return;
-    setLooking(true);
     try {
       const f = await api.lookAtFootage(at);
-      if (asked.current !== at) return;
+      if (turn.current !== mine) return;
       setFacts(f);
       setFolder(f.folder);
       asked.current = f.folder;
     } catch (e) {
-      if (asked.current === at) setWhy(e instanceof Error ? e.message : String(e));
+      if (turn.current === mine) setWhy(e instanceof Error ? e.message : String(e));
     } finally {
-      if (asked.current === at || !asked.current) setLooking(false);
+      if (turn.current === mine) setLooking(false);
     }
   };
   const pick = async () => {

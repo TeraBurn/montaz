@@ -490,16 +490,51 @@ export function orderClip(p, id, before) {
   return clip;
 }
 
+/** What a list falls into by `of(item)`: Map of key → items, in their order. (Map.groupBy is missing in Node.js 20.) */
+export function groupBy(list, of) {
+  const groups = new Map();
+  for (const x of list) {
+    const key = of(x);
+    if (groups.has(key)) groups.get(key).push(x);
+    else groups.set(key, [x]);
+  }
+  return groups;
+}
+
+/** The stretches of time that clips taken away leave empty, each once: not where another clip of their tracks still is. */
+function emptied(gone, tracks) {
+  let out = [];
+  for (const [a, b] of gone.map((c) => [c.start, clipEnd(c)]).sort((x, y) => x[0] - y[0])) {
+    const last = out.at(-1);
+    if (last && a < last[1] - 0.001) last[1] = Math.max(last[1], b);
+    else out.push([a, b]);
+  }
+  for (const c of [...tracks].flatMap((t) => t.clips)) {
+    const [from, to] = [c.start, clipEnd(c)];
+    out = out.flatMap(([a, b]) => (to <= a || from >= b ? [[a, b]] : [[a, from], [to, b]].filter(([x, y]) => y - x > 0.001)));
+  }
+  return out;
+}
+
 /** With `ripple` the later clips of the track close the gap ('all': those of every track). */
 export function removeClips(p, ids, { ripple = false } = {}) {
   const removed = [];
+  const tracks = new Set();
   for (const id of ids) {
     const f = findClip(p, id);
     if (!f) continue;
     f.track.clips.splice(f.index, 1);
     removed.push(f.clip);
-    if (ripple) for (const c of f.track.clips) if (c.start >= f.clip.start) c.start = r3(Math.max(0, c.start - f.clip.duration));
-    if (ripple === 'all') for (const t of p.tracks) if (t !== f.track) shiftLater(p, t, clipEnd(f.clip), -f.clip.duration, false);
+    tracks.add(f.track);
+    if (ripple && ripple !== 'all') for (const c of f.track.clips) if (c.start >= f.clip.start) c.start = r3(Math.max(0, c.start - f.clip.duration));
+  }
+  if (ripple === 'all') {
+    // A shot and the title on it leave one gap, not two.
+    const gaps = emptied(removed, tracks);
+    for (const t of p.tracks) {
+      for (const c of t.clips) c.start = r3(Math.max(0, c.start - gaps.reduce((n, [a, b]) => (b <= c.start + 0.001 ? n + b - a : n), 0)));
+      sortTrack(t);
+    }
   }
   return removed;
 }

@@ -28,6 +28,21 @@ export function resolvePath(p) {
   return cur;
 }
 
+/** Whether what stands behind an existing place is the rest of a path ("… - Firm\\clips") and not a wish. */
+function goesOn(at, rest) {
+  if (/^\S*[\\/]/.test(rest)) return true; // "2025\clips"
+  const own = rest.split(/["'“«]?(?:\b[A-Za-z]:[\\/]|\\\\)/)[0]; // up to another path that the wish names ("music D:\song.mp3")
+  if (own.includes('\\')) return true;
+  if (!own.includes('/')) return false;
+  // "for Reels/TikTok" is a wish, unless a folder beside this one is called so.
+  const name = `${path.basename(at)} ${own.split('/')[0]}`;
+  try {
+    return fs.readdirSync(path.dirname(at)).some((n) => same(n, name));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * A folder or file as somebody wrote it, perhaps with a wish behind it ("D:\Videos up to 3 minutes") or in quotes:
  * { at, rest }. `at` is the longest beginning that exists; when none does, all of it.
@@ -39,7 +54,7 @@ export function placeAndRest(words) {
   for (let end = said.length; end > 0; end = said.lastIndexOf(' ', end - 1)) {
     const at = resolvePath(said.slice(0, end).replace(/[\s,;]+$/, ''));
     const rest = said.slice(end).trim();
-    if (path.isAbsolute(at) && fs.existsSync(at) && !/^\S*[\\/]/.test(rest)) return { at, rest }; // "2025\clips" is no wish
+    if (path.isAbsolute(at) && fs.existsSync(at) && !goesOn(at, rest)) return { at, rest };
   }
   return { at: said, rest: '' };
 }

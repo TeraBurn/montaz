@@ -9,7 +9,7 @@ import { clipEnd, findClip } from '../shared/model.js';
 import { fileTime, sourceAt } from '../shared/speed.js';
 
 const BT709 = { matrix: 'bt709', primaries: 'bt709', transfer: 'bt709', fullRange: false };
-const OPEN = 7; // recordings read at the same time; the one not used for longest is closed
+const OPEN = 7; // recordings read at the same time, more when the film shows more of them at once; one not used any more is closed
 const OPEN_STILLS = 12; // for single moments, where the next ones are opened early
 
 /**
@@ -54,8 +54,10 @@ export function createFeed(project, { scale = 1, fps = 0, start = 0 } = {}) {
   function readerOf(clipId, plan) {
     let r = readers.get(clipId);
     if (!r) {
-      if (readers.size >= (fps ? OPEN : OPEN_STILLS)) {
+      while (readers.size >= (fps ? OPEN : OPEN_STILLS)) {
         const [oldest, o] = [...readers].reduce((a, b) => (b[1].used < a[1].used ? b : a));
+        // One that had its turn in the last rounds belongs to a picture that is being drawn: it is needed again at once.
+        if (o.reader.waiting || clock - o.used < readers.size * 2) break;
         o.reader.close();
         readers.delete(oldest);
       }

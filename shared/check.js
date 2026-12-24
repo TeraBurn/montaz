@@ -1,7 +1,7 @@
 // What is wrong, or worth a second look, in a film, found from the timeline alone: black holes, clips seen for a blink,
 // the same moment twice, music that stops too early, words cut in the middle… For people (the export window) and for AI
 // apps (check_video, which looks at the finished file too: core/filmcheck.mjs).
-import { TRANSITION_TYPES, allClips, clipEnd, fmtTime, pictureRect, projectDuration, speechRanges, trackTransitions } from './model.js';
+import { TRANSITION_TYPES, allClips, clipEnd, fmtTime, groupBy, pictureRect, projectDuration, speechRanges, trackTransitions } from './model.js';
 import { sourceAt } from './speed.js';
 import { onUntouched } from './repair.js';
 import { smoothState } from './smooth.js';
@@ -40,7 +40,7 @@ export function checkTimeline(p) {
   const nameOf = (c) => p.assets[c.assetId]?.name || c.name || c.type;
 
   // Files that are gone.
-  const gone = Map.groupBy(allClips(p).map((x) => x.clip ?? x).filter((c) => c.assetId && (!p.assets[c.assetId] || p.assets[c.assetId].missing)), (c) => c.assetId);
+  const gone = groupBy(allClips(p).map((x) => x.clip ?? x).filter((c) => c.assetId && (!p.assets[c.assetId] || p.assets[c.assetId].missing)), (c) => c.assetId);
   for (const clips of gone.values()) add('missing', clips[0].start, { ids: clips.map((c) => c.id), name: nameOf(clips[0]), n: clips.length, sure: true });
 
   // Moments with nothing on the screen.
@@ -162,7 +162,7 @@ export const tellFinding = (f, lang = 'en') => `${short(f.at)} ${TELL[f.kind][la
 /** The findings for an AI app: what, where, which clips, what to do. The same kind of finding many times over is counted. */
 export function describeFindings(list) {
   if (!list.length) return 'Timeline: nothing wrong found.';
-  const lines = (some) => [...Map.groupBy(some, (f) => f.kind)].flatMap(([kind, all]) => [
+  const lines = (some) => [...groupBy(some, (f) => f.kind)].flatMap(([kind, all]) => [
     ...all.slice(0, 6).map((f) => `- ${f.to && f.kind !== 'missing' ? span(f) : fmtTime(f.at)} ${TELL[kind][0](f)}${f.ids?.length ? ` [${f.ids.slice(0, 6).join(', ')}]` : ''}`),
     all.length > 6 && `- … and ${all.length - 6} more like this`,
     `  → ${TELL[kind][2]}`,

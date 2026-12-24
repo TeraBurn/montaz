@@ -97,25 +97,39 @@ export class FrameReader {
     this.bytes = width * height * { yuv420p: 1.5, yuva420p: 2.5, yuv420p10le: 3 }[pixFmt];
     this.child = null;
     this.busy = Promise.resolve();
+    this.waiting = 0; // pictures asked for and not given yet
+    this.closed = false;
   }
 
   /** The picture shown at second `s`: { t, data }. Calls are answered in order. */
   at(s) {
-    const mine = this.busy.then(() => this.#find(Math.max(0, s)));
+    this.waiting++;
+    const mine = this.busy.then(() => this.#find(Math.max(0, s))).finally(() => this.waiting--);
     this.busy = mine.catch(() => {});
     return mine;
   }
 
   /** Starts reading near second `s`, so the first at() finds its picture ready. */
   prepare(s) {
-    if (!this.child) this.#open(Math.max(0, s), this.#margins()[0]);
+    if (!this.child && !this.closed) this.#open(Math.max(0, s), this.#margins()[0]);
   }
 
+  /** Ends reading for good. Who still waits for a picture gets an error. */
   close() {
+    this.closed = true;
+    this.#stop();
+    this.wake?.();
+  }
+
+  #stop() {
     this.child?.kill();
     this.child = null;
     this.queue = [];
     this.times = [];
+  }
+
+  #alive() {
+    if (this.closed) throw new Error(`"${path.basename(this.file)}" is not read any more.`);
   }
 
   // How far before the wanted moment reading starts. The picture shown there may have begun earlier (a phone that
@@ -125,6 +139,7 @@ export class FrameReader {
   }
 
   async #find(s) {
+    this.#alive();
     const want = s + EPS;
     if (this.cur && want < this.cur.t) {
       const k = this.past.findLastIndex((f) => f.t <= want);
@@ -161,7 +176,7 @@ export class FrameReader {
   }
 
   #open(s, margin) {
-    this.close();
+    this.#stop();
     const start = Math.max(0, s - margin);
     Object.assign(this, { start, from: start, asked: s, cur: null, past: [], next: undefined, queue: [], times: [], ended: false, errors: '', wake: null, tb: 0, fill: 0, part: null });
     const chain = [];
@@ -235,6 +250,7 @@ export class FrameReader {
     while (!(this.queue.length && this.times.length)) {
       if (this.ended) return null;
       await new Promise((r) => (this.wake = r));
+      this.#alive();
     }
     const data = this.queue.shift();
     const t = this.times.shift();

@@ -93,6 +93,27 @@ ok(near(m.transformAt(find(i2.id), 1).x, 0.8), 'a cut at its start moves its poi
   m.removeClips(q, [c.id], { ripple: 'all' });
   ok(starts() === '4,0,0,2,0', 'a clip taken away, "all": every track closes up');
 }
+{
+  // Several clips taken away with "all": the time they covered goes once.
+  const film = () => {
+    const q = m.newProject('gaps', '16:9');
+    q.assets.v = { id: 'v', type: 'video', name: 'v.mp4', duration: 60, width: 1920, height: 1080, hasAudio: false };
+    const shots = [0, 4, 8, 12].map((start) => m.addClip(q, { assetId: 'v', start, duration: 4 }, 'V1'));
+    const titles = [[4, 4], [13, 2]].map(([start, duration]) => m.addClip(q, { type: 'text', text: 'x', start, duration }, 'V2'));
+    const music = m.addClip(q, { assetId: 'v', type: 'audio', start: 0, duration: 12 }, 'A2');
+    const left = () => q.tracks.flatMap((t) => t.clips).filter((c) => c.type !== 'audio').map((c) => c.start).sort((x, y) => x - y).join();
+    return { q, shots, titles, music, left };
+  };
+  let f = film();
+  m.removeClips(f.q, [f.shots[1].id, f.titles[0].id], { ripple: 'all' });
+  ok(f.left() === '0,4,8,9', 'a shot and the title on it, "all": the gap closes once');
+  f = film();
+  m.removeClips(f.q, [f.shots[2].id, f.shots[1].id], { ripple: 'all' });
+  ok(f.left() === '0,4,4,5', 'two shots in a row, "all": both gaps close, in any order');
+  f = film();
+  m.removeClips(f.q, [f.shots[1].id, f.music.id], { ripple: 'all' });
+  ok(f.left() === '0,4,4,8,9', 'a shot and the music under the film, "all": no shot lands on another');
+}
 
 // Zooms.
 const z = { type: 'video', start: 0, in: 0, duration: 20, speed: 1 };

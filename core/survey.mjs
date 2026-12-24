@@ -15,6 +15,7 @@ import { inPool } from './pool.mjs';
 import { shakeOf } from './shake.mjs';
 import { sideBySide } from './machine.mjs';
 import { TURN, clock, fromJpegs, layOut, moments, picturesOf, seconds } from './sheet.mjs';
+import { groupBy } from '../shared/model.js';
 
 export const TILE = { width: 240, height: 135, across: 6, down: 11 }; // a page: 1460 × 1525, read without being made smaller
 const MOST = 3000; // files of one folder
@@ -356,7 +357,7 @@ export function findCopies(list) {
     while (root.copyOf) root = list.find((y) => y.number === root.copyOf);
     if (root !== copy) copy.copyOf = root.number;
   };
-  const bySize = Map.groupBy(usable, (x) => x.size);
+  const bySize = groupBy(usable, (x) => x.size);
   for (const same of bySize.values()) for (let i = 1; i < same.length; i++) for (let j = 0; j < i; j++) if (!same[i].copyOf && endsOf(same[i]) === endsOf(same[j])) mark(same[i], same[j]);
   // The same recording made smaller or saved again (copiesOf).
   for (const x of usable) for (const key of x.facts.sameAs || []) {
@@ -623,7 +624,7 @@ export function overview(s) {
   if (!s.list.length) return `No videos, pictures or sounds in ${s.folder}.`;
   const here = videos.filter((x) => !x.away);
   const dated = [...videos, ...photos];
-  const count = (a, of) => [...Map.groupBy(a, of)].filter(([k]) => k).sort((x, y) => y[1].length - x[1].length).map(([k, v]) => `${k} (${v.length})`);
+  const count = (a, of) => [...groupBy(a, of)].filter(([k]) => k).sort((x, y) => y[1].length - x[1].length).map(([k, v]) => `${k} (${v.length})`);
   // By day; many days are told by month, many months by year.
   let by = (x) => x.facts.date.slice(0, 10);
   for (const cut of [7, 4]) if (new Set(dated.map(by)).size > 24) by = (x) => x.facts.date.slice(0, cut);
@@ -632,7 +633,7 @@ export function overview(s) {
     const ends = `${s.letter}${n[0]}–${s.letter}${n.at(-1)}`;
     return a.length < 2 ? a[0].number : n.at(-1) - n[0] === n.length - 1 ? ends : a.length < 6 ? n.map((x) => s.letter + x).join(', ') : `${a.length} files in ${ends}`;
   };
-  const days = [...Map.groupBy(dated, by)].sort((x, y) => x[0].localeCompare(y[0]));
+  const days = [...groupBy(dated, by)].sort((x, y) => x[0].localeCompare(y[0]));
   const cameras = count(videos, (x) => x.facts.camera);
   const nameless = videos.filter((x) => !x.away && !x.facts.camera).length;
   const copies = s.list.filter((x) => x.copyOf);

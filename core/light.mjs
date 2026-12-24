@@ -117,7 +117,12 @@ function tidy() {
   });
   for (const x of files.sort((a, b) => b.at - a.at)) {
     total += x.bytes;
-    if (now - x.at > (x.part ? DAY : KEEP_DAYS * DAY) || total > KEEP_BYTES) fs.rmSync(x.f, { force: true });
+    if (now - x.at <= (x.part ? DAY : KEEP_DAYS * DAY) && total <= KEEP_BYTES) continue;
+    try {
+      fs.rmSync(x.f, { force: true });
+    } catch {
+      /* a player or an antivirus holds it: next time */
+    }
   }
 }
 

@@ -121,6 +121,23 @@ for (let i = 0; i < 4 && /jobId "/.test(out.txt); i++) out = await call('export_
 assert.match(out.txt, /Export finished: .+\.mp4/);
 assert.match(out.txt, /The finished file is in order: 0:11/);
 ok('export_video: the draft, and a look at the finished file');
+// Exported again to the same file, now without sound: what is told is about the new one.
+const film = /Export finished: (.+\.mp4)/.exec(out.txt)[1];
+await call('update_clips', { updates: ['DJI_0001', 'DJI_0002', 'DJI_0003'].map((n) => ({ id: clipOf(n), muted: true })) });
+let again = await call('export_video', { quality: 'draft', output: film });
+for (let i = 0; i < 4 && /jobId "/.test(again.txt); i++) again = await call('export_status', { jobId: /jobId "([^"]+)"/.exec(again.txt)[1], wait: 50 });
+assert.match(again.txt, /Export finished[\s\S]*NO SOUND/);
+ok('exported again to the same file: it is looked at again');
+
+// More shots than one picture holds: the next answer goes on with the ones that are left.
+await call('create_project', { name: 'Πολλά πλάνα', format: '16:9' });
+await call('add_clips', { clips: Array.from({ length: 50 }, (_, i) => ({ asset: numberOf[i % 2 ? 'DJI_0001' : 'DJI_0002'], start: i * 0.7, in: (i % 5) + 0.1, duration: 0.7 })) });
+const most = await call('render_frames', { times: 'shots' });
+const goOn = /The first 48 of 50 shots; the rest: from (\d+(?:\.\d+)?)/.exec(most.txt);
+assert.ok(goOn, most.txt);
+const rest = await call('render_frames', { times: 'shots', from: +goOn[1] });
+assert.match(rest.txt, /^2 shots of [\s\S]*\n1 33\.6 [\s\S]*\n2 34\.3 /);
+ok('a film of 50 shots: 48, and then the last two');
 
 // What is learned stays for the next video of the kind, on this computer.
 await call('remember', { kind: 'hunting', note: 'Πιο αργές μεταβάσεις' });

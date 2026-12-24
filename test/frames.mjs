@@ -139,5 +139,33 @@ console.log('4. a zoomed part is the same part');
   ok(near(left, Math.round(left), 1e-6) && pl.width === 1920, 'and it lies on whole pixels of the frame');
 }
 
-fs.rmSync(tmp, { recursive: true, force: true });
+console.log('5. many recordings at once');
+{
+  const { createFeed } = await import('../core/feed.mjs');
+  const store = await import('../core/project.mjs');
+  const wall = store.createProject('wall', '16:9', 30);
+  wall.assets.s = { id: 's', type: 'video', name: 'steady.mp4', path: steady, src: steady, duration: 8, width: 160, height: 90, hasAudio: false };
+  const clips = range(10, (k) => ({ id: `c${k}`, type: 'video', assetId: 's', start: 0, in: k / 2, duration: 2, speed: 1, scale: 0.3, x: 0.5, y: 0.5 }));
+  wall.tracks = clips.map((c, k) => ({ id: `V${k + 1}`, kind: 'visual', clips: [c] }));
+  const { FrameReader: Reader } = await import('../core/frames.mjs');
+  const feed = createFeed(wall, { fps: 30 });
+  const told = await Promise.all(clips.map((c) => feed.plan(c.id, c.in)));
+  ok(told.every((x) => x.kind === 'feed'), 'ten videos on the screen at the same time');
+  const begun = Date.now();
+  const late = new Promise((_, rej) => setTimeout(rej, 60000, new Error('FAILED: they wait for each other')).unref());
+  const wrong = [];
+  for (let k = 0; k < 40; k++) {
+    const got = await Promise.race([Promise.all(clips.map((c) => feed.frame(c.id, c.in + k / 30))), late]);
+    got.forEach((g, n) => Math.abs(g.t - (clips[n].in + k / 30)) > 0.002 && wrong.push(`${n}:${k}`));
+  }
+  ok(!wrong.length, `each gets its own picture, 40 times over (${((Date.now() - begun) / 1000).toFixed(1)} s)`);
+  feed.close();
+  const r = new Reader(steady, { width: 160, height: 90, fps: 30 });
+  const waiting = [r.at(6), r.at(7)].map((x) => x.then(() => 'a picture', (e) => e.message));
+  await new Promise((res) => setImmediate(res));
+  r.close();
+  ok((await Promise.race([Promise.all(waiting), late])).every((x) => /not read any more/.test(x)), 'closed while pictures are awaited: whoever waits is told');
+}
+
+fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 });
 console.log('\nThe pictures for the export are the right ones.');

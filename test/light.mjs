@@ -106,6 +106,10 @@ ok((await makeLight(files.old)) === lightOf(files.old), 'made once, then found a
 ok(lightOf(files.plain) === null, 'none for what plays by itself');
 
 console.log('3. stopping, asking again, taking away');
+// Something old that cannot be deleted (here a folder; mostly a file that a player holds) does not stop the next copy.
+const held = path.join(process.env.MONTAZ_HOME, 'cache', 'light', 'held.mp4');
+fs.mkdirSync(held);
+fs.utimesSync(held, new Date(0), new Date(0));
 const big = await make('big.mkv', ...picture('1920x1080', 30, 20), '-c:v', 'mpeg4', '-q:v', '6');
 const settle = async (file, want) => {
   for (let i = 0; i < 400; i++) {
@@ -133,6 +137,7 @@ for (let s = lightState(big); s.state !== 'ready'; s = lightState(big)) {
 ok(lightOf(big) && seen.size > 2, `but when it is asked for, and its progress is told (${[...seen].map((x) => x * 10 + '%').join(' ')})`);
 dropLight(big);
 ok(!lightOf(big), 'and it can be taken away');
+ok(fs.existsSync(held), 'all this with an old copy in the way that cannot be deleted');
 askLight(broken);
 ok((await settle(broken, ['failed'])).error.length > 5, `what cannot be read says so: ${lightState(broken).error.slice(0, 60)}`);
 
