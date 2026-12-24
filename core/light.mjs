@@ -71,6 +71,23 @@ export function lightRecipe(info) {
   };
 }
 
+/**
+ * Reads in FFmpeg's text how far it has come: give it each piece as it arrives, it answers 0–1, or null when it cannot
+ * tell. The pieces are cut anywhere, also in the middle of a number, so a number counts once something follows it.
+ */
+export function howFar() {
+  let text = '';
+  let length = 0;
+  const seconds = (m) => m[1] * 3600 + m[2] * 60 + +m[3];
+  return (piece) => {
+    text = (text + piece).slice(length ? -400 : -50000);
+    const told = length ? null : /Duration: (\d+):(\d+):([\d.]+),/.exec(text);
+    if (told) length = seconds(told);
+    const now = [...text.matchAll(/time=(\d+):(\d+):([\d.]+) /g)].pop();
+    return now && length ? Math.min(0.99, seconds(now) / length) : null;
+  };
+}
+
 /** Makes the light copy of a recording and returns its path; `onProgress` gets 0–1. */
 export async function makeLight(file, { signal = null, onProgress = null } = {}) {
   const have = lightOf(file);
@@ -83,15 +100,13 @@ export async function makeLight(file, { signal = null, onProgress = null } = {})
   const out = path.join(dir(), keyOf(file, 'light1') + ext);
   const part = `${out}.${process.pid}.part${ext}`;
   try {
-    let length = 0;
+    const far = howFar();
     const r = await run(['-y', '-hide_banner', '-nostdin', '-i', file, ...args, '-ac', '2', part], {
       signal,
       gentle: true,
       onStderr: (s) => {
-        const d = /Duration: (\d+):(\d+):([\d.]+)/.exec(s);
-        if (d) length = d[1] * 3600 + d[2] * 60 + +d[3];
-        const t = [...s.matchAll(/time=(\d+):(\d+):([\d.]+)/g)].pop();
-        if (t && length) onProgress?.(Math.min(0.99, (t[1] * 3600 + t[2] * 60 + +t[3]) / length));
+        const x = far(s);
+        if (x != null) onProgress?.(x);
       },
     });
     if (r.code !== 0) throw new Error(r.stderr.trim().split('\n').slice(-3).join(' ').slice(-300));

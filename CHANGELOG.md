@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.9.0
+## 0.9.1
+
+(0.9.0 was never released.)
 
 **New video with AI**
 - One button on the home screen: choose the kind of video (hunting, fishing, family, trip, celebration, sport and action, talking to camera, narrated short, from photographs, advert), drop the folder with the footage, and say how long, what music, for whom and what shape. Montaz tells the AI how that kind of video is made, so you do not explain it every time. *Open in Claude* or *Open in ChatGPT* opens the app with the request written; you press send.

@@ -4,7 +4,7 @@ Where Montaz is going. Nothing here is a promise of dates; it is the order we th
 
 The guiding idea: **anything a person can do by hand, an AI app can do with a tool, and the other way round**, on the same project file, with every change undoable.
 
-## Done in 0.9.0
+## Done in 0.9.1
 
 - **New video with AI**: ready commands for each kind of video (hunting, family, trip…), with your own wishes kept on your computer.
 - **ChatGPT** beside Claude, with one button for each.

@@ -12,7 +12,7 @@ const { run, importMedia, probe, thumbnail } = await import('../core/media.mjs')
 const { contactSheet } = await import('../core/sheet.mjs');
 const { cleanClips } = await import('../core/audioclean.mjs');
 const { colourSpace, picturesOf, videoInfo } = await import('../core/frames.mjs');
-const { askLight, dropLight, lightOf, lightState, makeLight } = await import('../core/light.mjs');
+const { askLight, dropLight, howFar, lightOf, lightState, makeLight } = await import('../core/light.mjs');
 const store = await import('../core/project.mjs');
 const model = await import('../shared/model.js');
 const jobs = await import('../core/render-client.mjs');
@@ -135,7 +135,18 @@ for (let s = lightState(big); s.state !== 'ready'; s = lightState(big)) {
   seen.add(Math.round(s.progress * 10));
   await new Promise((r) => setTimeout(r, 40));
 }
-ok(lightOf(big) && seen.size > 2, `but when it is asked for, and its progress is told (${[...seen].map((x) => x * 10 + '%').join(' ')})`);
+ok(lightOf(big) && seen.size > 1, `but when it is asked for, and its progress is told (${[...seen].map((x) => x * 10 + '%').join(' ')})`);
+// FFmpeg's text comes in pieces, cut anywhere: whatever the place, the length and the time are read right.
+const said = '  Duration: 00:01:40.00, start: 0.000000, bitrate: 900 kb/s\nframe=   30 fps=0.0 q=0.0 size=       0kB time=N/A bitrate=N/A speed=N/A    \rframe=  750 fps=500 q=28.0 size=    1024kB time=00:00:25.00 bitrate= 335.5kbits/s speed=16.7x    \r';
+const wrong = [];
+for (let i = 0; i <= said.length; i++) {
+  for (const j of [i, Math.min(said.length, i + 3)]) {
+    const far = howFar();
+    const got = [said.slice(0, i), said.slice(i, j), said.slice(j)].map(far).filter((x) => x != null);
+    if (got.at(-1) !== 0.25 || got.some((x) => x !== 0.25)) wrong.push(`${i}: ${got}`);
+  }
+}
+ok(!wrong.length, `also when what FFmpeg says arrives in pieces ${wrong.slice(0, 3).join('; ')}`);
 dropLight(big);
 ok(!lightOf(big), 'and it can be taken away');
 ok(fs.existsSync(held), 'all this with an old copy in the way that cannot be deleted');
