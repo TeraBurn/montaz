@@ -246,9 +246,14 @@ export const keyOf = (file, extra = '') => {
 };
 
 export async function thumbnail(file, type, t = 0) {
-  if (type === 'image') return file;
   if (type === 'lottie' || type === 'lut') return null;
   const out = path.join(cacheDir('thumbs'), keyOf(file, 't' + t) + '.jpg');
+  if (type === 'image') {
+    // A photograph of many megapixels is not drawn whole into a small box.
+    if (!/\.jpe?g$/i.test(file) || fs.statSync(file).size < 1.5e6) return file;
+    if (!fs.existsSync(out)) await run(['-y', '-i', file, '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '4', out]);
+    return fs.existsSync(out) ? out : file;
+  }
   if (fs.existsSync(out)) return out;
   if (type === 'audio') return null;
   // Some recordings (camcorder .mts with few key pictures) cannot be opened in the middle: those are read from the start.
@@ -297,60 +302,4 @@ export async function detectSilences(file, { thresholdDb = -35, minSilence = 0.5
   }
   if (start != null) ranges.push({ start, end: Infinity });
   return ranges;
-}
-
-const xstackLayout = (n, cols) => Array.from({ length: n }, (_, i) => `${i % cols === 0 ? '0' : Array.from({ length: i % cols }, (_, k) => `w${k}`).join('+')}_${Math.floor(i / cols) === 0 ? '0' : Array.from({ length: Math.floor(i / cols) }, (_, k) => `h${k * cols}`).join('+')}`).join('|');
-
-/** Several JPEG pictures of the same size side by side in one JPEG (rows of up to `cols`). */
-export async function gridImages(buffers, { width = 300, cols = null } = {}) {
-  const n = buffers.length;
-  const c = cols || (n <= 4 ? n : Math.ceil(n / 2));
-  const dir = cacheDir('frames');
-  const stamp = Date.now() + '-' + Math.random().toString(36).slice(2, 6);
-  const files = buffers.map((b, i) => {
-    const f = path.join(dir, `${stamp}-g${i}.jpg`);
-    fs.writeFileSync(f, b);
-    return f;
-  });
-  try {
-    const args = ['-v', 'error'];
-    for (const f of files) args.push('-i', f);
-    const scaled = files.map((_, i) => `[${i}:v]scale=${width}:-2,setsar=1[s${i}]`).join(';');
-    const filter = n === 1 ? `[0:v]scale=${width}:-2[out]` : `${scaled};${files.map((_, i) => `[s${i}]`).join('')}xstack=inputs=${n}:layout=${xstackLayout(n, c)}:fill=black[out]`;
-    args.push('-filter_complex', filter, '-map', '[out]', '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-q:v', '4', 'pipe:1');
-    const { stdout, stderr, code } = await run(args, { binary: true });
-    if (code !== 0 || !stdout.length) throw new Error(`Could not put the frames together: ${stderr.slice(-300)}`);
-    return { jpeg: stdout, columns: c, rows: Math.ceil(n / c) };
-  } finally {
-    for (const f of files) fs.rmSync(f, { force: true });
-  }
-}
-
-/** A grid of evenly spaced frames from a video (or the image itself), as JPEG bytes, with the time of each frame. */
-export async function contactSheet(file, type, duration, { frames = 6, from = 0, to = null, width = 320 } = {}) {
-  if (type === 'image') {
-    const { stdout, stderr, code } = await run(['-v', 'error', '-i', file, '-frames:v', '1', '-vf', 'scale=768:-2:force_original_aspect_ratio=decrease', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-q:v', '5', 'pipe:1'], { binary: true });
-    if (code !== 0) throw new Error(stderr.slice(-300));
-    return { jpeg: stdout, times: [0], columns: 1 };
-  }
-  const end = to ?? duration;
-  const span = Math.max(0.1, end - from);
-  const n = Math.max(1, Math.min(16, frames));
-  const times = Array.from({ length: n }, (_, i) => Math.round((from + (span * (i + 0.5)) / n) * 100) / 100);
-  const cols = n <= 3 ? n : n <= 8 ? Math.ceil(n / 2) : 4;
-  const rows = Math.ceil(n / cols);
-  const args = ['-v', 'error'];
-  for (const t of times) args.push('-ss', String(t), '-i', file);
-  const scaled = times.map((_, i) => `[${i}:v]scale=${width}:-2,setsar=1[s${i}]`).join(';');
-  const layout = times.map((_, i) => `${(i % cols) === 0 ? '0' : Array.from({ length: i % cols }, (_, k) => `w${k}`).join('+')}_${Math.floor(i / cols) === 0 ? '0' : Array.from({ length: Math.floor(i / cols) }, (_, k) => `h${k * cols}`).join('+')}`).join('|');
-  const filter = n === 1 ? `[0:v]scale=${width * 2}:-2[out]` : `${scaled};${times.map((_, i) => `[s${i}]`).join('')}xstack=inputs=${n}:layout=${layout}:fill=black[out]`;
-  args.push('-filter_complex', filter, '-map', '[out]', '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-q:v', '5', 'pipe:1');
-  let { stdout, stderr, code } = await run(args, { binary: true });
-  if (code !== 0 || !stdout.length) {
-    // A recording that cannot be opened in the middle: read once from its start, one picture at each moment.
-    const pick = `select='${times.map((t) => `gte(t,${t})*(isnan(prev_t)+lt(prev_t,${t}))`).join('+')}',scale=${n === 1 ? width * 2 : width}:-2,setsar=1,tile=${cols}x${rows}`;
-    ({ stdout, stderr, code } = await run(['-v', 'error', '-t', String(end + 1), '-i', file, '-map', '0:v:0', '-vf', `setpts=PTS-STARTPTS,${pick}`, '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-q:v', '5', 'pipe:1'], { binary: true }));
-  }
-  if (code !== 0 || !stdout.length) throw new Error(`Could not read frames: ${stderr.slice(-300)}`);
-  return { jpeg: stdout, times, columns: cols, rows };
 }

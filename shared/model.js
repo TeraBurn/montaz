@@ -479,7 +479,7 @@ export function duplicateClips(p, ids) {
 const ease = (k) => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
 const lerp = (a, b, k) => a + (b - a) * k;
 
-/** A CSS-style cubic Bézier easing (fish-videos' easeOut is 0.16, 1, 0.3, 1). */
+/** A CSS-style cubic Bézier easing (the story projects' easeOut is 0.16, 1, 0.3, 1). */
 function bezier(x1, y1, x2, y2) {
   const at = (a, b, t) => 3 * a * t * (1 - t) ** 2 + 3 * b * t * t * (1 - t) + t ** 3;
   return (x) => {

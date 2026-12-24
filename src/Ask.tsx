@@ -1,10 +1,11 @@
-// "Ask Claude": ready requests for the open project. A click copies the request, with the project's name in it,
-// to the clipboard; you paste it into Claude. Your own requests are kept in the settings file (~/.montaz).
+// Ready requests for the open project. A click copies the request, with the project's name in it, to the clipboard; you
+// paste it into Claude or ChatGPT. Your own requests are kept in the settings file (~/.montaz). A new video has a window
+// of its own (NewFilm.tsx).
 import { useState } from 'react';
 import { api } from './api';
 import { fail, setState, toast, useStore } from './store';
 import type { Project } from './types';
-import { Icon, useT } from './ui';
+import { Icon, copyText, useT } from './ui';
 import { useStatus } from './Status';
 
 /** [English title, Greek title, English request, Greek request]; {project} becomes the project's name. */
@@ -50,23 +51,9 @@ const READY: [string, string, string, string][] = [
     'Στο Montaz, κάνε εξαγωγή του project «{project}» σε υψηλή ποιότητα, με αρχείο .srt δίπλα του, και πες μου πού είναι τα αρχεία.',
   ],
   [
-    'Undo Claude\'s last change', 'Αναίρεση της τελευταίας αλλαγής του Claude',
+    'Undo the AI\'s last change', 'Αναίρεση της τελευταίας αλλαγής του AI',
     'In Montaz, project "{project}": go back to the version before your last change.',
     'Στο Montaz, project «{project}»: γύρνα στην έκδοση πριν από την τελευταία σου αλλαγή.',
-  ],
-];
-
-/** New videos: these do not need an open project. */
-const NEW: [string, string, string, string][] = [
-  [
-    'A short from a script', 'Short από κείμενο',
-    'In Montaz, make a 40-second vertical video from this script: [your script]. Use the photos in [folder]. Calm voice, captions, a title at the start and my logo at the end. Tell me the ElevenLabs characters first.',
-    'Στο Montaz, φτιάξε ένα κάθετο βίντεο 40 δευτερολέπτων από αυτό το κείμενο: [το κείμενό σου]. Πάρε τις φωτογραφίες από [φάκελος]. Ήρεμη φωνή, υπότιτλοι, τίτλος στην αρχή και το λογότυπό μου στο τέλος. Πες μου πρώτα τους χαρακτήρες ElevenLabs.',
-  ],
-  [
-    'A 15-second ad', 'Διαφήμιση 15 δευτερολέπτων',
-    'In Montaz, make a 15-second 9:16 ad for [product]: three photos from [folder], one short line of text on each, the price and where to buy at the end, upbeat music.',
-    'Στο Montaz, φτιάξε μια διαφήμιση 15 δευτερολέπτων σε 9:16 για [προϊόν]: τρεις φωτογραφίες από [φάκελος], μία σύντομη φράση σε καθεμία, τιμή και πού το βρίσκεις στο τέλος, ζωηρή μουσική.',
   ],
 ];
 
@@ -81,19 +68,12 @@ export function AskPanel({ project }: { project: Project }) {
   const [draft, setDraft] = useState('');
   const own = config.prompts || [];
   const copy = async (text: string) => {
-    const full = fill(text, project);
     try {
-      await navigator.clipboard.writeText(full);
+      await copyText(fill(text, project));
+      toast(t('Copied. Paste it into your AI app.'));
     } catch {
-      // A browser that refuses the clipboard API (the app itself allows it): the old way, through a hidden field.
-      const ta = Object.assign(document.createElement('textarea'), { value: full });
-      document.body.appendChild(ta);
-      ta.select();
-      const ok = document.execCommand('copy');
-      ta.remove();
-      if (!ok) return fail(new Error(t('Could not copy. Select the text and copy it yourself.')));
+      fail(new Error(t('Could not copy. Select the text and copy it yourself.')));
     }
-    toast(t('Copied. Paste it into Claude.'));
   };
   const save = async (prompts: string[]) => {
     try {
@@ -113,14 +93,13 @@ export function AskPanel({ project }: { project: Project }) {
   );
   return (
     <div className="panel-body">
+      <button className="block" onClick={() => setState({ dialog: 'film' })}><Icon name="anim" /> {t('New video with AI')}</button>
       <p className="hint">
-        {t('Click a request to copy it, then paste it into Claude.')}{' '}
-        {connected ? <span className="ok">● {t('Claude connected')}</span> : <button className="link" onClick={() => setState({ dialog: 'connect' })}>{t('Connect Claude')}</button>}
+        {t('Click a request to copy it, then paste it into your AI app.')}{' '}
+        {!connected && <button className="link" onClick={() => setState({ dialog: 'connect' })}>{t('Connect an AI app')}</button>}
       </p>
       <h4>{t('For this project')}</h4>
       {READY.map(([en, gr, ten, tgr]) => row(en, el ? gr : en, el ? tgr : ten))}
-      <h4>{t('A new video')}</h4>
-      {NEW.map(([en, gr, ten, tgr]) => row(en, el ? gr : en, el ? tgr : ten))}
       <h4>{t('Your own')}</h4>
       {own.map((p, i) => row('own' + i, p.length > 60 ? p.slice(0, 58) + '…' : p, p, () => save(own.filter((_, j) => j !== i))))}
       <textarea rows={3} value={draft} placeholder={t('Write a request you use often. {project} becomes the project\'s name.')} onChange={(e) => setDraft(e.target.value)} />

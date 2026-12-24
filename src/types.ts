@@ -229,6 +229,8 @@ export interface ProjectInfo {
   duration: number;
   modified: number;
   path: string;
+  /** The picture it is known by: a moment of one of its files. */
+  cover?: { asset: string; at: number; full: boolean } | null;
 }
 
 export interface Config {
@@ -242,8 +244,46 @@ export interface Config {
   autoUpdate: boolean | null;
   transcribeEngine: '' | 'local' | 'elevenlabs';
   whisperModel: 'turbo' | 'small';
-  /** The person's own requests for the Ask Claude panel. */
+  /** The person's own requests for the AI panel. */
   prompts?: string[];
+  /** The AI app opened last from Montaz. */
+  assistant?: AiApp;
+}
+
+/** The AI apps Montaz can open by itself. */
+export type AiApp = 'claude' | 'chatgpt';
+
+/** Which AI apps are on this computer, and how they are connected by hand. */
+export interface Assistants {
+  folder: string;
+  /** null in a browser: there Montaz cannot open them. */
+  apps: Record<AiApp, boolean> | null;
+  mcp: { command: string; args: string[]; env?: Record<string, string> };
+  codex: string;
+  claudeCommand: string;
+}
+
+/** A kind of video (shared/kinds.js, or the person's own) with the notes the person keeps about it. */
+export interface Kind {
+  id: string;
+  icon: string;
+  name: { en: string; el: string };
+  what: { en: string; el: string } | null;
+  own: boolean;
+  notes: string;
+}
+
+/** What is in a folder with footage. */
+export interface Footage {
+  folder: string;
+  videos: number;
+  photos: number;
+  sounds: number;
+  seconds: number;
+  bytes: number;
+  copies: number;
+  pieces: number;
+  away: number;
 }
 
 export interface WhisperStatus {

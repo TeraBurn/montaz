@@ -34,7 +34,7 @@ console.log('1. a project with a transcript');
 const video = path.join(tmp, 'clip.mp4');
 const r = await run(['-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30:duration=4', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', video]);
 ok(r.code === 0, 'test video generated');
-let p = store.createProject('Ψάρια της Μεσογείου', '16:9', 30);
+let p = store.createProject('Ψάρια του Κόσμου', '16:9', 30);
 const [asset] = await importMedia(p.id, [video], { copy: true });
 p = store.loadProject(p.id);
 const said = 'Καλημέρα. Σήμερα βλέπουμε τα ψάρια της Μεσογείου, τον σαργό και τη μέλανουρα, κοντά στα βράχια.'.split(' ');

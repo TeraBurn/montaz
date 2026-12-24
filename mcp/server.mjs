@@ -7,7 +7,7 @@ import path from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { workspaceDir } from '../core/config.mjs';
+import { APP_ROOT, readConfig, workspaceDir } from '../core/config.mjs';
 import * as store from '../core/project.mjs';
 import * as media from '../core/media.mjs';
 import { isLottieFile } from '../core/lottie.mjs';
@@ -17,7 +17,7 @@ import * as m from '../shared/model.js';
 import * as subs from '../shared/subtitles.js';
 import * as bundle from '../core/bundle.mjs';
 import * as looks from '../core/looks.mjs';
-import { listMaterial, resolvePath } from '../core/paths.mjs';
+import { listMaterial, localTime, resolvePath } from '../core/paths.mjs';
 import { BUILTIN_LOOKS, lookSummary } from '../shared/looks.js';
 import { buildNarratedVideo } from '../shared/recipes.js';
 import { buildStory } from '../shared/story.js';
@@ -39,12 +39,19 @@ import { matchColour } from '../core/colourmatch.mjs';
 import { CLEAN_IDS, CLEAN_PRESETS } from '../shared/clean.js';
 import * as deliver from '../core/deliver.mjs';
 import { layoutVoice, spoken } from '../core/translate.mjs';
-import { readConfig } from '../core/config.mjs';
 import * as presence from '../core/presence.mjs';
 import * as machine from '../core/machine.mjs';
+import * as kinds from '../core/kinds.mjs';
+import * as footage from '../core/survey.mjs';
+import { clock, contactSheet, fromJpegs, layOut } from '../core/sheet.mjs';
+import { KINDS } from '../shared/kinds.js';
+import { orderOf } from '../shared/request.js';
+import { checkTimeline, describeFindings, isHeard, shotsOf } from '../shared/check.js';
+import { lookAtFilm, tellFilm } from '../core/filmcheck.mjs';
 import { SEABEDS } from '../shared/looks.js';
 
-const INSTRUCTIONS = `Montaz is a video editor you operate through these tools: a project is a timeline of tracks and clips. Rarer tools (speech, subtitles, voiceover, versions…) are run through "more".
+// The first 512 characters must be enough by themselves: some AI apps read no further.
+const INSTRUCTIONS = `Montaz is a video editor you operate through these tools; a project is a timeline of tracks and clips. A new video from somebody's footage: call start_video first (it knows what a hunting, family, travel… film needs, what this person likes, their computer and their folder), then survey_footage, create_project, import_media, add_clips, check_video, render_frames, export_video. Rarer tools (speech, colour, speed, subtitles, voiceover, undo…) run through "more"; more → guide tells how to use them well.
 
 Conventions
 - Times in seconds on the timeline; "in" is the offset into the source file.
@@ -53,16 +60,16 @@ Conventions
 - "project": id or name; omit it for the most recently changed project.
 
 How to work
-1. get_project first; never guess ids. The person may be editing in the Montaz window too: get_project again before big changes.
-2. You cannot see or hear files: look_at_media for footage, more → transcribe / get_transcript for speech, more → check_voice to hear a narration's delivery. After a visual change, check_layout (cheap, in words), then render_frames with sheet:true (all moments in one picture).
-3. Batch: add_clips / update_clips take many items. "word" starts a clip when a word is spoken. Text "preset" takes the project's styles (label, label-yellow, headline, name…). Clips with the same group (an end card) belong together: move them together.
-4. A story in scenes (the "Τα Ψάρια της Μεσογείου" kind, or from their fish-videos project) is one make_story call; a narration with SRT and pictures too (or more → make_narrated_video). Finished fish videos: more → deliver.
-5. Cleaning a recording: more → get_transcript, then cut_ranges (ripple keeps sync) or remove_silences. Captions come from transcripts: more → set_captions.
-6. Motion graphics: a "graphic" clip with "html" (canvas-sized transparent frame; vw/vh units; CSS animations with fill-mode both, or window.onFrame = (t, duration) => {}). No timers or requestAnimationFrame loops.
-7. Every change is a version marked "AI" (more → restore_version undoes it). Tell the person what you changed.
-8. export_video renders the MP4; follow it with export_status.`;
+1. get_project first; never guess ids. The person may be editing in the Montaz window too: get_project again before big changes, and build on what they changed.
+2. You cannot see or hear files: survey_footage for a folder, look_at_media for one file, more → transcribe / get_transcript for speech. After changes, render_frames with sheet:true (all moments in one picture).
+3. Batch: add_clips / update_clips take many items. "word" starts a clip when a word is spoken. Text "preset" takes the project's styles (label, headline, name…). Clips of one group (an end card) move together.
+4. Speech: cut with more → cut_ranges (keeps everything in sync) or remove_silences; captions come from transcripts: more → set_captions.
+5. A "graphic" clip has "html": a transparent frame of the canvas' size, vw/vh units, CSS animations with fill-mode both, or window.onFrame = (t, duration) => {}. No timers or requestAnimationFrame.
+6. check_video before you show or export; export_video renders the MP4, export_status follows it.
+7. Every change is a version marked "AI" (more → restore_version undoes it). Tell the person what you changed, in their language and plain words.`;
 
-const server = new McpServer({ name: 'montaz', version: '0.1.0' }, { instructions: INSTRUCTIONS });
+const { version } = JSON.parse(fs.readFileSync(path.join(APP_ROOT, 'package.json'), 'utf8'));
+const server = new McpServer({ name: 'montaz', version }, { instructions: INSTRUCTIONS });
 
 const text = (s) => ({ content: [{ type: 'text', text: String(s) }] });
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -70,7 +77,7 @@ const projectArg = z.string().optional().describe('Id or name; default: the last
 
 // The tools every message carries in full. The others are reached through "more" (one line each in its description,
 // their parameters on request), which keeps each message small. MONTAZ_ALL_TOOLS=1 lists every tool in full.
-const CORE = new Set(['list_projects', 'create_project', 'get_project', 'update_project', 'import_media', 'look_at_media', 'add_clips', 'update_clips', 'remove_clips', 'make_story', 'check_layout', 'render_frames', 'export_video', 'export_status']);
+const CORE = new Set(['start_video', 'survey_footage', 'list_projects', 'create_project', 'get_project', 'import_media', 'look_at_media', 'add_clips', 'update_clips', 'remove_clips', 'check_video', 'render_frames', 'export_video', 'export_status']);
 const ALL_TOOLS = process.env.MONTAZ_ALL_TOOLS === '1';
 const extra = new Map();
 
@@ -87,13 +94,16 @@ function tool(name, description, shape, handler, annotations = {}) {
   else extra.set(name, { description, shape, run });
 }
 
-/** A tool's parameters in a few lines: name, type, required or default, and the description. */
+/** A tool's parameters in a few lines: name, type, required or default, and the description; the fields of objects under them. */
 function paramsText(name, t) {
   const js = z.toJSONSchema(z.object(t.shape), { io: 'input', unrepresentable: 'any' });
-  const req = new Set(js.required || []);
   const typeOf = (p) => (p.enum ? p.enum.map((v) => JSON.stringify(v)).join('|') : p.anyOf ? p.anyOf.map(typeOf).join('|') : p.type === 'array' ? `${typeOf(p.items || {})}[]` : p.type === 'object' && p.properties ? `{${Object.keys(p.properties).join(', ')}}` : p.type || 'any');
-  const lines = Object.entries(js.properties || {}).map(([k, p]) => `- ${k}${req.has(k) ? '' : '?'}: ${typeOf(p)}${p.default !== undefined ? ` = ${JSON.stringify(p.default)}` : ''}${p.description ? ' — ' + p.description : ''}`);
-  return `${name}: ${t.description}\nargs:\n${lines.join('\n') || '(none: use {})'}`;
+  const lines = (o, deep) => Object.entries(o.properties || {}).flatMap(([k, p]) => {
+    const inside = [p, p.items].find((x) => x?.type === 'object' && x.properties);
+    const more = inside && deep < 3 && Object.values(inside.properties).some((x) => x.description || x.default !== undefined || x.enum || x.type === 'object') ? lines(inside, deep + 1) : [];
+    return [`${'  '.repeat(deep)}- ${k}${o.required?.includes(k) ? '' : '?'}: ${more.length ? (p === inside ? 'object' : 'object[]') : typeOf(p)}${p.default !== undefined ? ` = ${JSON.stringify(p.default)}` : ''}${p.description ? ' — ' + p.description : ''}`, ...more];
+  });
+  return `${name}: ${t.description}\nargs:\n${lines(js, 0).join('\n') || '(none: use {})'}`;
 }
 
 /** Load → change → save as an AI version. */
@@ -116,12 +126,113 @@ function atWord(p, word, after = 0) {
 
 const clipLine = (c) => `${c.id} (${c.type}) ${c.start}→${r2(m.clipEnd(c))}s`;
 
+// ---------- beginning a video ----------
+
+/** The survey of a folder, or null while its files are still being asked (many files, a slow disk): it goes on meanwhile. */
+const asking = new Map();
+async function surveyOf(place, ms = 40000) {
+  const at = resolvePath(place);
+  if (!asking.has(at)) asking.set(at, footage.survey(at).finally(() => asking.delete(at)));
+  let timer;
+  const late = new Promise((ok) => (timer = setTimeout(ok, ms, null)));
+  return Promise.race([asking.get(at), late]).finally(() => clearTimeout(timer));
+}
+const STILL = 'Its files are still being counted (many, or a slow disk): call survey_footage for it in half a minute.';
+let lastFolder = '';
+const told = new Set(); // folders whose overview was given in this conversation
+
+tool('start_video', 'Begin a video: call this first when somebody wants one made from their footage or pictures. Answers with how that kind of video is made, what this person likes, how strong and how busy the computer is, and what is in their folder, so that they need not explain it. With nothing given: what they prepared in the Montaz window, else the kinds to choose from.', {
+  kind: z.string().optional().describe(`${KINDS.map((k) => k.id).join(', ')}, a kind of their own, or the words they used.`),
+  footage: z.array(z.string()).optional().describe('Folders or files with their material (absolute paths).'),
+}, async ({ kind, footage: given }) => {
+  // What the person prepared in the window counts when nothing else was said, or the same kind without a folder (/hunting).
+  const waiting = given?.length ? null : kinds.readRequest();
+  const request = waiting && (!kind || kinds.whichKind(kind)?.id === kinds.whichKind(waiting.kind)?.id) ? waiting : null;
+  const which = kinds.whichKind(kind || request?.kind);
+  const places = given?.length ? given : request?.footage || [];
+  const minutes = request && Math.max(1, Math.round((Date.now() - request.time) / 60000));
+  const said = request ? `They prepared this in the Montaz window ${minutes} min ago${minutes > 90 ? ' (if they mean another video, leave it aside)' : ''}. Do not ask again what it settles.\n${request.wishes || '(no wishes written)'}` : '';
+  const folders = [...new Set(places.map((x) => {
+    const at = resolvePath(x);
+    return fs.existsSync(at) && !fs.statSync(at).isDirectory() ? path.dirname(at) : at;
+  }))];
+  const looked = await Promise.all(folders.map(async (f) => {
+    const s = await surveyOf(f).catch((e) => e);
+    if (s instanceof Error) return `${f}: ${s.message}`;
+    lastFolder = f;
+    if (!s) return `${f}: ${STILL}`;
+    told.add(s.folder);
+    const pages = footage.pagesOf(s.worth).length;
+    return `${footage.overview(s)}${pages ? `\nNext: survey_footage {"folder": ${JSON.stringify(s.folder)}} shows them in ${pages} picture sheet${pages > 1 ? 's (page 1, 2, …)' : ''}.` : ''}`;
+  }));
+  return text([
+    kinds.briefOf(which),
+    !which && `${kind ? `"${kind}" is none of the kinds Montaz knows.` : 'Which kind of video?'} If one of these fits what they want, call start_video again with it; else go on without.\n${kinds.kindList()}`,
+    said,
+    `This computer\n${machine.describe(await machine.look())}`,
+    looked.length ? `Their footage\n${looked.join('\n\n')}` : 'Their footage: not named yet. Ask for the folder (or use the files of an open project: get_project).',
+  ].filter(Boolean).join('\n\n'));
+}, { readOnlyHint: true });
+
+tool('survey_footage', 'See a whole folder of footage at once, before choosing: picture sheets with about 20 files each, every picture with its second, and for each file its date, length, size, camera, and whether it is dark, shaky, silent, a copy of another, already edited or only online. Every file has a number (A17) that stays the same and that import_media takes as a path. "closer" shows some files large, to choose the seconds. Nothing is imported or changed.', {
+  folder: z.string().optional().describe('Absolute path; default: the last one looked at.'),
+  page: z.number().int().min(1).default(1),
+  only: z.string().optional().describe('Only files whose date begins with this, or whose number or path has it: "2025-10", "A12", "beach"; "all": copies and pieces too.'),
+  closer: z.array(z.string()).min(1).max(3).optional().describe('Numbers of files to see large, 15 pictures each.'),
+  from: z.number().optional().describe('With closer: from this second of the file…'),
+  to: z.number().optional().describe('…to this one.'),
+}, async ({ folder, page, only, closer, from, to }) => {
+  if (closer) {
+    const content = [];
+    for (const number of closer) {
+      const c = await footage.closer(number, { from: from ?? 0, to: to ?? null });
+      content.push({ type: 'text', text: `${footage.lineOf({ number: String(number).replace('#', '').toUpperCase(), facts: c.facts, inside: c.file })}${c.times.length > 1 ? `\nPictures at ${c.times.join(', ')} s:` : ''}` }, { type: 'image', data: c.jpeg.toString('base64'), mimeType: 'image/jpeg' });
+    }
+    return { content };
+  }
+  const place = folder || lastFolder;
+  if (!place) throw new Error('Which folder?');
+  const s = await surveyOf(place);
+  lastFolder = resolvePath(place);
+  if (!s) return text(STILL);
+  const has = String(only || '').toLowerCase();
+  const list = !has ? s.worth : has === 'all' ? s.list : s.list.filter((x) => (footage.isNumber(has) ? x.number.toLowerCase() === has.replace('#', '') : (x.facts.date || '').startsWith(has) || x.inside.toLowerCase().includes(has)));
+  const pages = footage.pagesOf(list);
+  if (!pages.length) return text(`${footage.overview(s)}\n\nNo videos or pictures to show${has ? ` for "${only}"` : ''}.${list.length ? `\n${list.slice(0, 100).map((x) => footage.lineOf(x, s)).join('\n')}` : ''}`);
+  if (page > pages.length) throw new Error(`There ${pages.length > 1 ? `are ${pages.length} pages` : 'is 1 page'}.`);
+  const shown = pages[page - 1];
+  const late = await footage.ready(s, shown.map((q) => q.x));
+  const sheet = await footage.sheetOf(shown);
+  const rest = footage.toGo(s);
+  return { content: [
+    { type: 'text', text: [
+      page === 1 && !has && !told.has(s.folder) && `${footage.overview(s)}\n`,
+      `Page ${page} of ${pages.length}${late ? ` (${late} of its files are still being looked into: ask again for them)` : ''}. number, length, size + frames a second, date, camera · remarks | file`,
+      ...shown.map((q) => footage.lineOf(q.x, s)),
+      rest && !late && `(${rest} files of other pages are being looked into meanwhile; more copies may be found.)`,
+    ].filter(Boolean).join('\n') },
+    { type: 'image', data: sheet.jpeg.toString('base64'), mimeType: 'image/jpeg' },
+  ] };
+}, { readOnlyHint: true });
+
+tool('remember', 'Keep what this person likes in their videos, for next time: start_video tells it at the beginning of every such video. For lasting tastes they told you ("no loud music", "up to ten minutes"), not for things about one video. Kept only on this computer; they can read and change it in the Montaz window. Tell them what you kept.', {
+  kind: z.string().describe('Which videos: a kind (hunting, family…), "all", or a new name for a kind of their own.'),
+  note: z.string().describe('One short sentence, in their language.'),
+  instead: z.boolean().default(false).describe('Replace all notes of that kind by this text (after reading them with start_video).'),
+}, async ({ kind, note, instead }) => {
+  const which = kind === kinds.ALL ? { id: kinds.ALL, name: 'every video' } : kinds.whichKind(kind);
+  const id = which?.id ?? kinds.newKind(kind);
+  if (instead) kinds.setNotes(id, note);
+  else kinds.addNote(id, note);
+  return text(`Kept for ${which?.name ?? `"${kind}", a new kind`}. Its notes now:\n${kinds.notesOf(id) || '(none)'}`);
+});
+
 // ---------- projects ----------
 
 tool('list_projects', 'List all Montaz projects, most recently changed first.', {}, async () => {
   const all = store.listProjects();
   if (!all.length) return text(`No projects yet in ${workspaceDir()}. Use create_project.`);
-  return text(all.map((p) => `- "${p.name}" (id: ${p.id}) — ${p.width}x${p.height}, ${p.duration}s, changed ${new Date(p.modified).toISOString().slice(0, 16).replace('T', ' ')}`).join('\n') + `\n\nWorkspace: ${workspaceDir()}`);
+  return text(all.map((p) => `- "${p.name}" (id: ${p.id}) — ${p.width}x${p.height}, ${p.duration}s, changed ${localTime(new Date(p.modified)).slice(0, 16).replace('T', ' ')}`).join('\n') + `\n\nWorkspace: ${workspaceDir()}`);
 }, { readOnlyHint: true });
 
 tool('create_project', 'Create a new, empty project.', {
@@ -137,20 +248,22 @@ tool('get_project', 'Describe a project: its tracks, every clip with id and time
   return text(m.describeProject(store.loadProject(store.resolveProjectId(project))));
 }, { readOnlyHint: true });
 
-tool('update_project', 'Change project settings: name, format (canvas size), fps or background colour. Clips keep their relative positions when the format changes.', {
+tool('update_project', 'Change project settings: name, format (canvas size), fps, background colour or loudness. Clips keep their relative positions when the format changes.', {
   project: projectArg,
   name: z.string().optional(),
   format: z.enum(['9:16', '16:9', '1:1', '4:5']).optional(),
   fps: z.number().optional(),
   background: z.string().optional().describe('CSS colour.'),
-}, async ({ project, name, format, fps, background }) => {
+  loudness: z.number().min(-40).max(-5).nullable().optional().describe('Even out the loudness of the whole sound on export, in LUFS: -14 for YouTube and phones, -16 for calm films; null: leave it as it is.'),
+}, async ({ project, name, format, fps, background, loudness }) => {
   const { p } = mutate(project, 'project settings', (p) => {
     if (name) p.name = name;
     if (format) m.setFormat(p, format);
     if (fps) p.fps = fps;
     if (background) p.background = background;
+    if (loudness !== undefined) p.loudness = loudness;
   });
-  return text(`Project "${p.name}" is now ${p.width}x${p.height} at ${p.fps} fps, background ${p.background}.`);
+  return text(`Project "${p.name}" is now ${p.width}x${p.height} at ${p.fps} fps, background ${p.background}${p.loudness ? `, sound evened out to ${p.loudness} LUFS on export` : ''}.`);
 });
 
 tool('duplicate_project', 'Copy a project under a new name (for example before making a vertical version).', { project: projectArg, newName: z.string() }, async ({ project, newName }) => {
@@ -179,12 +292,14 @@ tool('update_track', 'Rename, mute or hide a track.', {
 
 tool('import_media', 'Add video, audio, image, Lottie (.json, .lottie) or LUT (.cube) files from disk to the project. At once, whatever their size: files stay where they are, nothing is converted.', {
   project: projectArg,
-  paths: z.array(z.string()).describe('Absolute file paths. A folder path imports the media files directly inside it.'),
+  paths: z.array(z.string()).describe('Absolute file paths, or numbers from survey_footage ("A17"). A folder path imports the media files directly inside it.'),
 }, async ({ project, paths }) => {
   const id = store.resolveProjectId(project);
   const files = [];
+  const numbers = new Map(); // file → its number
   for (const given of paths) {
-    const p = resolvePath(given);
+    const p = footage.isNumber(given) ? footage.fileOf(given) : resolvePath(given);
+    if (footage.isNumber(given)) numbers.set(p, given.replace('#', '').toUpperCase());
     if (fs.existsSync(p) && fs.statSync(p).isDirectory()) {
       for (const f of fs.readdirSync(p).sort()) {
         if (media.isMediaName(f)) files.push(path.join(p, f));
@@ -195,15 +310,15 @@ tool('import_media', 'Add video, audio, image, Lottie (.json, .lottie) or LUT (.
   if (!files.length) throw new Error('No media files found at those paths.');
   const assets = await media.importMedia(id, files, { skipBad: true });
   if (!assets.length) throw new Error(`None of these files could be read: ${assets.skipped.map((x) => `${path.basename(x.file)}: ${x.why}`).join('; ')}`);
-  return text(`Imported ${assets.length} file(s):\n` + assets.map((a) => `- ${a.id} | ${a.type} | "${a.name}"${a.duration ? ` | ${r2(a.duration)}s` : ''}${a.width ? ` | ${a.width}x${a.height}` : ''}${a.type === 'video' ? (a.hasAudio ? ' | has audio' : ' | no audio') : ''}`).join('\n') + (assets.skipped.length ? `\nNot imported: ${assets.skipped.map((x) => x.why).join('; ')}` : ''));
+  return text(`Imported ${assets.length} file(s):\n` + assets.map((a) => `- ${a.id}${numbers.has(store.sourceFile(id, a)) ? ` = ${numbers.get(store.sourceFile(id, a))}` : ''} | ${a.type} | "${a.name}"${a.duration ? ` | ${r2(a.duration)}s` : ''}${a.width ? ` | ${a.width}x${a.height}` : ''}${a.type === 'video' ? (a.hasAudio ? ' | has audio' : ' | no audio') : ''}`).join('\n') + (assets.skipped.length ? `\nNot imported: ${assets.skipped.map((x) => x.why).join('; ')}` : ''));
 });
 
-tool('look_at_media', 'See what is in a video or image asset: returns a grid of evenly spaced frames with their source timestamps. Use it to pick shots and in/out points.', {
+tool('look_at_media', 'See what is in one video or image of the project: evenly spaced pictures, each with its second of the file, to choose "in" and the length. (A whole folder: survey_footage.)', {
   project: projectArg,
   asset: z.string().describe('Asset id.'),
   frames: z.number().min(1).max(16).default(8),
-  from: z.number().optional().describe('Start of the stretch to look at, in source seconds.'),
-  to: z.number().optional(),
+  from: z.number().optional().describe('Look only from this second of the file…'),
+  to: z.number().optional().describe('…to this one.'),
 }, async ({ project, asset, frames, from, to }) => {
   const id = store.resolveProjectId(project);
   const p = store.loadProject(id);
@@ -212,8 +327,9 @@ tool('look_at_media', 'See what is in a video or image asset: returns a grid of 
   if (a.type === 'audio') throw new Error('That asset is audio only. Use transcribe to read it.');
   if (a.type === 'lut') throw new Error('That asset is a LUT. Give it to clips with grade_clips and look with render_frames.');
   if (a.type === 'lottie') throw new Error(`That asset is a Lottie animation (${a.width}x${a.height}, ${r2(a.duration)}s). Place it with add_clips and look at it with render_frames.`);
-  const sheet = await media.contactSheet(store.sourceFile(id, a), a.type, a.duration, { frames, from: from ?? 0, to: to ?? null });
-  const caption = a.type === 'image' ? `Image "${a.name}" (${a.width}x${a.height}).` : `"${a.name}" — frames left to right, top to bottom, at source seconds: ${sheet.times.join(', ')} (grid ${sheet.columns} wide).`;
+  if (a.type !== 'image' && from >= a.duration) throw new Error(`"${a.name}" is ${r2(a.duration)} s long.`);
+  const sheet = await contactSheet(store.sourceFile(id, a), a, { frames, from: from ?? 0, to: to ?? null });
+  const caption = a.type === 'image' ? `Image "${a.name}" (${a.width}x${a.height}).` : `"${a.name}" (${r2(a.duration)} s) at ${sheet.times.join(', ')} s:`;
   return { content: [{ type: 'text', text: caption }, { type: 'image', data: sheet.jpeg.toString('base64'), mimeType: 'image/jpeg' }] };
 }, { readOnlyHint: true });
 
@@ -303,18 +419,24 @@ const updateShape = z.object({ id: z.string(), track: z.string().optional(), ass
 tool('add_clips', 'Put clips on the timeline: media from assets (video, audio, image, Lottie), text, or HTML motion graphics. Several at once, in order.', {
   project: projectArg,
   clips: z.array(z.object({
-    asset: z.string().optional().describe('Asset id for video/audio/image clips.'),
+    asset: z.string().optional().describe('Asset id; or a number from survey_footage ("A17") or a path: imported by itself.'),
     type: z.enum(['text', 'graphic', 'ring']).optional().describe('For clips without an asset. ring: a circle drawn around a spot of a picture.'),
     track: z.string().optional().describe('Default: V1 for video/images, V2 for text/graphics, A1 for audio.'),
     ...clipProps,
   })),
 }, async ({ project, clips }) => {
-  const { result } = mutate(project, 'add clips', (p) => clips.map((c) => {
+  const id = store.resolveProjectId(project);
+  // Files that are not in the project yet, named by their number or path: import them first.
+  const known = store.loadProject(id).assets;
+  const files = new Map(clips.filter((c) => c.asset && !known[c.asset] && (footage.isNumber(c.asset) || path.isAbsolute(c.asset))).map((c) => [c.asset, footage.isNumber(c.asset) ? footage.fileOf(c.asset) : resolvePath(c.asset)]));
+  const imported = files.size ? await media.importMedia(id, [...files.values()]) : [];
+  const idOf = new Map([...files.keys()].map((k, i) => [k, imported[i].id]));
+  const { result } = mutate(id, 'add clips', (p) => clips.map((c) => {
     const { asset, track, word, after, ...rest } = c;
     if (!asset && !rest.type) throw new Error('Each clip needs an "asset" or a "type" (text, graphic or ring).');
     if (word) rest.start = atWord(p, word, after);
     rest.style = checkStyle(rest.style, 'Clip');
-    return m.addClip(p, { ...rest, assetId: asset }, track);
+    return m.addClip(p, { ...rest, assetId: idOf.get(asset) ?? asset }, track);
   }));
   return text(`Added ${result.length} clip(s):\n` + result.map((c) => '- ' + clipLine(c)).join('\n'));
 });
@@ -842,7 +964,7 @@ const fishShape = z.object({
   flip: z.boolean().optional(), swim: z.number().optional(), rotate: z.number().optional(), opacity: z.number().optional(),
 }).catchall(z.any());
 const sceneShape = z.object({
-  id: z.string().optional().describe('A fish-videos scene id (hook, marks, reveal, full, cta…).'),
+  id: z.string().optional().describe('The scene\'s id (hook, marks, reveal, full, cta…).'),
   start: z.number().optional(), at: z.string().optional().describe('Or start on a spoken word.'),
   kind: z.enum(['fish', 'reveal', 'full', 'cta', 'map']).optional().describe('reveal: name; full, cta: end cards; map (or id map…): Mediterranean.'),
   mood: z.enum(['shallow', 'deep', 'warm', 'danger', 'barren']).optional(),
@@ -862,12 +984,12 @@ const sceneShape = z.object({
   title: z.string().optional(), channel: z.string().optional(), pill: z.string().optional(), url: z.string().optional(),
 });
 
-tool('make_story', 'A narrated video from scenes as data: drawn ocean, swimming photos, labels and rings on spoken words, name reveal, end cards, subtitles. From a fish-videos story or a narration + SRT. Scenes left out get defaults; every part is an editable clip.', {
+tool('make_story', 'A narrated video from scenes as data: drawn sea, swimming photos, labels and rings on spoken words, maps, name reveal, end cards, subtitles. From a narration + SRT + photos, or from a folder of written stories. Scenes left out get defaults; every part is an editable clip. Read guide {about: "stories"} first.', {
   project: z.string().optional().describe('Existing project (timeline replaced), or give name/format.'),
   name: z.string().optional(),
   format: z.enum(['9:16', '16:9', '1:1', '4:5']).optional(),
   look: z.string().default('ocean'),
-  fishVideos: z.object({ root: z.string().describe('The fish-videos folder.'), fish: z.string().describe('Folder name, e.g. two-banded-seabream.'), video: z.enum(['short', 'youtube']).default('short') }).optional(),
+  fishVideos: z.object({ root: z.string().describe('A folder of stories about animals, with video/ and fish/ in it. Only read.'), fish: z.string().describe('Folder name of the animal, e.g. two-banded-seabream.'), video: z.enum(['short', 'youtube']).default('short') }).optional(),
   narration: z.string().optional().describe('Without fishVideos: the narration audio file.'),
   subtitles: z.string().optional().describe('Without fishVideos: SRT/VTT file (times for scenes and words).'),
   photos: z.array(z.string()).optional().describe('Without fishVideos: photo files.'),
@@ -1026,9 +1148,9 @@ tool('translate_story', 'The same video in another language: every sentence is r
   language: z.string().describe('The new language as an ISO code: en, de, fr, it, es…'),
   // Only what changes is given (a ring's new word without its place, a label's text…), so the scene's fields are not checked here.
   scenes: z.array(z.object({ id: z.string().optional(), lines: z.array(z.string()).optional().describe('The scene\'s sentences in the new language, in order. "|" marks where a subtitle breaks.'), altAt: when }).catchall(z.any())).describe('Every scene of the original, in order (same ids), with its sentences and, in make_story\'s fields, its texts on screen translated: headline, chips (text and an "at" word of the NEW sentences), rings\' and glows\' "at" words, name / alt / latin, the cards\' title / channel / pill / url, panels big / small, map labels as {text, place: the Greek place name}. A list replaces the original\'s item by item (give every item you keep, at least its text or word); what you leave out stays as it was.'),
-  name: z.string().optional().describe('Default: the original\'s name with the language, e.g. "Κακαρέλος – Short (EN)".'),
-  brand: z.string().optional().describe('The brand text in the corner, translated (e.g. "Fish of the Mediterranean").'),
-  voice: z.string().optional().describe('ElevenLabs voice id. Default: the voice that read the original (from the fish-videos script), else the default voice.'),
+  name: z.string().optional().describe('Default: the original\'s name with the language, e.g. "The harbour – Short (EN)".'),
+  brand: z.string().optional().describe('The brand text in the corner, translated.'),
+  voice: z.string().optional().describe('ElevenLabs voice id. Default: the voice that read the original (from its script), else the default voice.'),
   model: z.string().optional().describe('ElevenLabs model. Default: eleven_v3 (reads many languages and takes the language code).'),
   dryRun: z.boolean().default(false).describe('Only check the scenes and count the characters; nothing is generated.'),
 }, async (a) => {
@@ -1146,6 +1268,34 @@ tool('check_layout', 'Check a video\'s layout without looking at pictures: text 
   return text(`Checked ${ts.length} moments.\n${describeIssues(layoutIssues(data, { safeBottom: p.height > p.width ? 400 : 0 }))}`);
 }, { readOnlyHint: true });
 
+tool('check_video', 'Check a film before you show or export it: black holes and flashes, files that are gone, the same moment twice, clips seen for a blink, words cut in the middle, music that stops too early or covers voices, jerky slow motion, too much zoom, texts too short to read, and the layout of texts and pictures. "file" looks at a finished MP4 instead: length, black pictures, silence, loudness (export_video and export_status do that by themselves).', {
+  project: projectArg,
+  file: z.string().optional().describe('Absolute path of an exported film.'),
+}, async ({ project, file }) => {
+  if (file) return text(tellFilm(await lookAtFilm(resolvePath(file))));
+  const id = store.resolveProjectId(project);
+  const p = store.loadProject(id);
+  if (!m.projectDuration(p)) return text('The timeline is empty.');
+  const out = [`"${p.name}", ${m.fmtTime(m.projectDuration(p))}`, describeFindings(checkTimeline(p))];
+  const times = layoutTimes(p);
+  if (times.length) out.push(`Layout (${times.length} moments):\n${await jobs.layoutAt(id, times).then((d) => describeIssues(layoutIssues(d, { safeBottom: p.height > p.width ? 400 : 0 })), (e) => `could not be checked: ${e.message}`)}`);
+  return text(`${out.join('\n')}\n\nIt cannot judge the pictures: render_frames {"times": "shots"}.`);
+}, { readOnlyHint: true });
+
+// ---------- how things are done well ----------
+
+const GUIDES = {
+  speech: 'cleaning up a recording of somebody talking, talk in footage, captions, subtitle files',
+  effects: 'slow and fast motion, zoom, repairs, colours, transitions',
+  graphics: 'motion graphics in HTML',
+  narration: 'a video from a script, or from a narration with its SRT and pictures',
+  stories: 'drawn scenes with make_story; the same video in another language',
+  formats: 'vertical from landscape, project files',
+};
+tool('guide', 'How something is done well in Montaz, step by step, with the tools and numbers that work. Read the one you need before you begin.', {
+  about: z.enum(Object.keys(GUIDES)).describe(Object.entries(GUIDES).map(([k, v]) => `${k}: ${v}`).join('; ')),
+}, async ({ about }) => text(fs.readFileSync(path.join(APP_ROOT, 'mcp', 'guides', `${about}.md`), 'utf8')), { readOnlyHint: true });
+
 // ---------- project files ----------
 
 tool('save_project_file', 'Save a copy of a project as one .montaz file (a ZIP with the timeline, the media and the history), to back it up or move it to another computer. The project itself does not change.', {
@@ -1220,14 +1370,16 @@ tool('generate_sound', 'Create a sound effect or a music bed with ElevenLabs and
 
 // ---------- seeing and exporting ----------
 
-tool('render_frames', 'See the edited video: renders still frames of the timeline at the given times, exactly as the export will look (captions, text and graphics included). Use it to check your work.', {
+tool('render_frames', 'See the edited video exactly as the export will look (captions, text and graphics included): the whole film at a glance, or stills at chosen times. Use it to check your work.', {
   project: projectArg,
-  times: z.union([z.array(z.number()).min(1).max(8), z.literal('sentences')]).describe('Timeline seconds, or "sentences": the end of every voice clip, in sheets.'),
-  sheet: z.boolean().default(false).describe('All frames side by side in one smaller picture (about a third of the tokens); good for a first look.'),
-}, async ({ project, times, sheet }) => {
+  times: z.union([z.array(z.number()).min(1).max(8), z.enum(['shots', 'sentences'])]).describe('Timeline seconds. "shots": the middle of every shot, up to 48 in one picture. "sentences": the end of every voice clip, in sheets.'),
+  sheet: z.boolean().default(false).describe('The chosen times side by side in one smaller picture (about a third of the tokens).'),
+  from: z.number().default(0).describe('With shots: from this second on, for a longer film.'),
+}, async ({ project, times, sheet, from }) => {
   const id = store.resolveProjectId(project);
   const p = store.loadProject(id);
-  // As fish-videos' stills.mjs: 4 frames before the end of every sentence (one voice clip each), in sheets of 12.
+  if (times === 'shots') return allShots(id, p, from);
+  // 4 frames before the end of every sentence (one voice clip each), in sheets of 12.
   const all = times === 'sentences' ? sentenceEnds(p) : times;
   if (!all.length) throw new Error('No voice clips on track A1 to take sentences from: give times.');
   if (times === 'sentences') sheet = true;
@@ -1236,8 +1388,9 @@ tool('render_frames', 'See the edited video: renders still frames of the timelin
     const content = [];
     for (let i = 0; i < frames.length; i += 12) {
       const part = all.slice(i, i + 12);
-      const g = await media.gridImages(frames.slice(i, i + 12), { width: p.height > p.width ? 270 : 400 });
-      content.push({ type: 'text', text: `${i ? '' : times === 'sentences' ? `${all.length} sentence ends. ` : ''}Frames at ${part.join(', ')}s, left to right${g.rows > 1 ? ', then the next row' : ''}:` });
+      const tile = tileOf(p, p.height > p.width ? 270 : 400);
+      const g = await layOut((await Promise.all(frames.slice(i, i + 12).map((f) => fromJpegs(f, tile.width, tile.height)))).map(([rgb], k) => ({ rgb, time: part[k] })), { ...tile, across: part.length <= 4 ? part.length : Math.ceil(part.length / 2), above: true });
+      content.push({ type: 'text', text: `${i ? '' : times === 'sentences' ? `${all.length} sentence ends. ` : ''}At ${part.join(', ')} s (written over each):` });
       content.push({ type: 'image', data: g.jpeg.toString('base64'), mimeType: 'image/jpeg' });
     }
     return { content };
@@ -1250,7 +1403,28 @@ tool('render_frames', 'See the edited video: renders still frames of the timelin
   return { content };
 }, { readOnlyHint: true });
 
-/** The end of every voice clip on A1, 4 frames early (where fish-videos takes its stills). */
+/** A small picture of the project's shape, `width` wide. */
+const tileOf = (p, width) => ({ width, height: Math.round((width * p.height) / p.width / 2) * 2 });
+
+/** Every shot of the film in one picture, numbered, and a line for each: when, which clip, which file. */
+async function allShots(id, p, from) {
+  const length = m.projectDuration(p);
+  if (!length) throw new Error('The timeline is empty.');
+  let shots = shotsOf(p).filter((s) => s.to > from);
+  // Films of drawn scenes or one long take: evenly spaced moments say more.
+  if (shots.length < 3) shots = Array.from({ length: 24 }, (_, i) => ({ from: from + ((length - from) * i) / 24, to: from + ((length - from) * (i + 1)) / 24 }));
+  const part = shots.slice(0, 48);
+  const tile = tileOf(p, p.height > p.width ? 144 : 240);
+  const frames = await jobs.renderFrames(id, part.map((s) => r2((s.from + s.to) / 2)), { maxSize: Math.max(tile.width, tile.height) });
+  const pictures = await Promise.all(frames.map((f) => fromJpegs(f, tile.width, tile.height)));
+  const g = await layOut(pictures.map(([rgb], i) => ({ rgb, name: `${i + 1}`, time: part[i].from })), { ...tile, across: p.height > p.width ? 10 : 6, above: true });
+  return { content: [
+    { type: 'text', text: `${shots.length > 48 ? `The first 48 of ${shots.length} shots; the rest: from ${r2(part.at(-1).to)}.` : `${part.length} ${part[0].clip ? 'shots' : 'moments'}`} of "${p.name}" (${m.fmtTime(length)}). Over each: its number and when it begins.${part[0].clip ? `\n${part.map((s, i) => `${i + 1} ${clock(s.from)} (${r2(s.to - s.from)} s) ${s.clip.id} ${p.assets[s.clip.assetId]?.name ?? ''}`).join('\n')}` : ''}` },
+    { type: 'image', data: g.jpeg.toString('base64'), mimeType: 'image/jpeg' },
+  ] };
+}
+
+/** The end of every voice clip on A1, 4 frames early. */
 function sentenceEnds(p) {
   const track = p.tracks.find((t) => t.id === 'A1') || p.tracks.find((t) => t.kind === 'audio');
   const back = 4 / (p.fps || 30);
@@ -1271,12 +1445,18 @@ tool('check_computer', 'What this computer has, how busy it is right now and how
 const exportGuess = (e) => `about ${machine.spell(e.seconds)} for ${m.fmtTime(e.length)} of video, ${machine.gigabytes(e.bytes)}${e.sure ? '' : ' (a first guess)'}.${e.room.ok ? (e.room.tight ? ` Little room would be left on ${e.room.disk}.` : '') : ` It does not fit: ${machine.gigabytes(e.room.need)} needed on ${e.room.disk}, ${machine.gigabytes(e.room.free)} free. Tell the person.`}`;
 
 const exportJobs = new Map();
-const describeJob = (st) => {
-  if (st.state === 'done') return `Export finished: ${st.output}\n${st.width}x${st.height}, ${r2(st.duration)}s, ${(st.bytes / 1048576).toFixed(1)} MB, rendered in ${st.seconds}s.${st.missing ? `\nEmpty in it, because the file is no longer where it was: ${st.missing.join(', ')}. Ask the person where it went, import it again and use it in those clips.` : ''}`;
+const seenFilms = new Map(); // a finished film is looked at once
+const mute = new Set(); // exports of films that have no sound on the timeline either
+async function describeJob(st) {
+  if (st.state === 'done') {
+    if (!seenFilms.has(st.output)) seenFilms.set(st.output, lookAtFilm(st.output).then((x) => tellFilm(x, { length: st.duration, quiet: mute.has(st.id) }), () => ''));
+    return `${finished(st)}\n${await seenFilms.get(st.output)}`.trim();
+  }
   if (st.state === 'error') return `Export failed: ${st.error}`;
   if (st.state === 'cancelled') return 'Export was cancelled.';
   return `Export ${st.id} is ${st.state}: ${Math.round((st.progress || 0) * 100)}%${st.eta != null ? `, about ${st.eta}s left` : ''}. Call export_status with jobId "${st.id}" to follow it.`;
-};
+}
+const finished = (st) => `Export finished: ${st.output}\n${st.width}x${st.height}, ${r2(st.duration)}s, ${(st.bytes / 1048576).toFixed(1)} MB, rendered in ${st.seconds}s.${st.missing ? `\nEmpty in it, because the file is no longer where it was: ${st.missing.join(', ')}. Ask the person where it went, import it again and use it in those clips.` : ''}`;
 
 /** A file in a folder, named after the project and not taken yet: "Name.mp4", else "Name (2).mp4"… (nor its .srt). */
 function freeName(dir, name, quality) {
@@ -1297,7 +1477,7 @@ tool('export_video', 'Render the project to an MP4 file. Returns when finished, 
 }, async ({ project, output, quality, subtitles }) => {
   const id = store.resolveProjectId(project);
   const p = store.loadProject(id);
-  const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+  const stamp = localTime().slice(0, 16).replace(/[:T]/g, '-');
   const out = output && path.isAbsolute(output) && !/\.mp4$/i.test(output) ? freeName(output, p.name, quality) : output || path.join(workspaceDir(), 'exports', `${id}-${stamp}${quality === 'draft' ? '-draft' : quality === '4k' ? '-4k' : ''}.mp4`);
   if (!/\.mp4$/i.test(out) || !path.isAbsolute(out)) throw new Error('output must be an absolute path: a folder, or a file ending in .mp4');
   if (subtitles) {
@@ -1312,14 +1492,15 @@ tool('export_video', 'Render the project to an MP4 file. Returns when finished, 
   if (guess && !guess.room.ok) throw new Error(`Not started. ${exportGuess(guess)}`);
   const { id: jobId, done } = jobs.startJob({ type: 'video', projectId: id, output: out, fps: p.fps, ...q });
   exportJobs.set(jobId, done);
+  if (!isHeard(p)) mute.add(jobId);
   const st = await jobs.waitJob(jobId, done, 45);
-  return text(describeJob(st) + (guess && st.state !== 'done' && st.state !== 'error' ? `\nExpected on this computer: ${exportGuess(guess)}` : ''));
+  return text((await describeJob(st)) + (guess && st.state !== 'done' && st.state !== 'error' ? `\nExpected on this computer: ${exportGuess(guess)}` : ''));
 });
 
-tool('deliver', 'Hand finished videos over as fish-videos does: into <folder>\\<name>\\ "<name> – Short.mp4", "<name> – YouTube.mp4" (4K), their "… υπότιτλοι.srt", the texts from fish-videos with the YouTube chapters, and Φωνή\\ (narration MP3s at −16 LUFS, whole and by section, and the text). Refuses while check_voice finds cuts or punctuation read through. Replaces an earlier delivery.', {
+tool('deliver', 'Hand over the finished videos of a written story (make_story with fishVideos): into <folder>\\<name>\\ "<name> – Short.mp4", "<name> – YouTube.mp4" (4K), their "… υπότιτλοι.srt", the story\'s texts with the YouTube chapters, and Φωνή\\ (narration MP3s at −16 LUFS, whole and by section, and the text). Refuses while check_voice finds cuts or punctuation read through. Replaces an earlier delivery.', {
   projects: z.array(z.string()).min(1).max(2).describe('The Short and/or the YouTube project.'),
   folder: z.string().describe('Absolute folder; one named after the video is made inside.'),
-  name: z.string().optional().describe('Name on the files (default: the fish name).'),
+  name: z.string().optional().describe('Name on the files (default: the story\'s name).'),
   quality: z.enum(['draft', 'high', '4k']).optional().describe('Default: high for the Short, 4k for YouTube.'),
 }, async ({ projects, folder, name, quality }) => {
   if (!path.isAbsolute(folder)) throw new Error('folder must be an absolute path.');
@@ -1350,7 +1531,7 @@ tool('deliver', 'Hand finished videos over as fish-videos does: into <folder>\\<
 });
 
 tool('export_status', 'Follow a running export.', { jobId: z.string(), wait: z.number().default(40).describe('Seconds to wait for it to finish before answering.') }, async ({ jobId, wait }) => {
-  return text(describeJob(await jobs.waitJob(jobId, exportJobs.get(jobId) || null, Math.min(55, wait))));
+  return text(await describeJob(await jobs.waitJob(jobId, exportJobs.get(jobId) || null, Math.min(55, wait))));
 }, { readOnlyHint: true });
 
 // ---------- versions ----------
@@ -1371,11 +1552,14 @@ if (extra.size) {
   const TOPICS = [
     ['Speech', 'check_voice (pitch, pauses, levels), check_noise, clean_audio, transcribe, get_transcript, fix_transcript, rewrite_transcript, snap_to_speech, cut_ranges, remove_silences, set_captions'],
     ['Subtitle files', 'read_subtitles, import_subtitles, export_subtitles, find_material'],
-    ['Whole videos', 'make_narrated_video (SRT + pictures), translate_story, deliver (fish videos), list_looks, save_look'],
+    ['Whole videos', 'make_narrated_video (SRT + pictures), make_story (drawn scenes), translate_story, deliver, list_looks, save_look'],
+    ['Layout', 'check_layout (texts and pictures at given moments; check_video does it for all)'],
     ['ElevenLabs', 'list_voices, generate_voiceover, generate_sound'],
     ['Clips', 'find_moments (shots, beats), split_clip, speed_ramp, smooth_motion, move_picture (zoom), repair_picture (shake, grain), duplicate_clips, update_track, grade_clips, match_color'],
+    ['How-to', `guide (step by step: ${Object.keys(GUIDES).join(', ')})`],
+    ['The person', 'remember (a lasting taste, for next time)'],
     ['This computer', 'check_computer (its strength, how busy, how long an export takes)'],
-    ['Projects', 'duplicate_project, save_project_file, open_project_file, restore_version (undo), list_versions'],
+    ['Projects', 'update_project (name, format, fps), duplicate_project, save_project_file, open_project_file, restore_version (undo), list_versions'],
   ];
   const named = new Set(TOPICS.flatMap(([, l]) => l.split(', ').map((x) => x.split(' ')[0])));
   const rest = [...extra.keys()].filter((n) => !named.has(n));
@@ -1392,7 +1576,19 @@ if (extra.size) {
   });
 }
 
+// The kinds of video as ready requests, for AI apps that show them (Claude: /montaz:hunting; others in their menus).
+for (const k of KINDS) {
+  server.registerPrompt(k.id, {
+    title: `${k.name.en} · ${k.name.el}`,
+    description: `${k.film.en[0].toUpperCase()}${k.film.en.slice(1)}. ${k.what.en}`,
+    argsSchema: { footage: z.string().optional().describe('Folder with the footage (absolute path)'), wishes: z.string().optional().describe('What you want in it, in your own words') },
+  }, ({ footage: at, wishes }) => ({
+    messages: [{ role: 'user', content: { type: 'text', text: `${orderOf({ kind: k.id, footage: at ? [at] : [], wishes })}\n(Follow what start_video answers; ask me only what it leaves open.${at ? ' If that folder is not there, its path was cut at a space: ask me for it.' : ''})` } }],
+  }));
+}
+
 // The open Montaz window shows "Claude connected" while this server runs (core/presence.mjs).
 server.server.oninitialized = () => presence.announce(server.server.getClientVersion()?.name);
+process.stdin.once('end', footage.stopSurveys); // the conversation is over: nothing goes on looking into files
 await server.connect(new StdioServerTransport());
 presence.announce();

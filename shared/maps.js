@@ -84,7 +84,7 @@ export const PLACES = {
   'Βόσπορος': P(29.06, 41.12, 'pin'),
   'Δαρδανέλια': P(26.4, 40.2, 'pin'),
 };
-// Routes and waterways drawn often enough to have a name (as in fish-videos' MedMap).
+// Routes and waterways drawn often enough to have a name (as in a story project's MedMap).
 export const ROUTES = {
   // Red Sea → Gulf of Suez → the canal → Eastern Mediterranean → Aegean (the way Lessepsian species came).
   suez: [[43.2, 12.8], [42.0, 14.5], [40.6, 17.0], [39.0, 19.8], [37.6, 22.3], [36.2, 24.6], [35.0, 26.4], [34.2, 27.5], [33.7, 28.15], [33.15, 28.95], [32.56, 29.92],
@@ -131,7 +131,7 @@ export function fitCamera(points, aspect) {
  * opts: { camera: [{ t, lon, lat, zoom }], labels: [{ text, lonlat, kind, t, until?, rotate?, size? }],
  *         routes: [{ points: [[lon, lat]…], t0, t1, color?, from?, fish? (an image URL that swims at the tip) }],
  *         canal?: { t0, t1 }, bounds?: [[west, south], [east, north]], fontCss?, colors? }
- * Times are seconds from the clip's start. With bounds, zoom 1 shows exactly that area (as fish-videos' MedMap);
+ * Times are seconds from the clip's start. With bounds, zoom 1 shows exactly that area (as MedMap);
  * without, zoom 1 is 60° of longitude across the frame.
  */
 export function mapHtml(opts) {

@@ -28,6 +28,10 @@ export function resolvePath(p) {
   return cur;
 }
 
+const two = (n) => String(n).padStart(2, '0');
+/** A date as this computer's clock shows it: "2026-12-24T08:36:05". */
+export const localTime = (d = new Date()) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
+
 export const VIDEO_EXT = ['.mp4', '.mov', '.m4v', '.webm', '.mkv', '.avi', '.mts', '.m2ts', '.ts', '.mpg', '.mpeg', '.vob', '.3gp', '.wmv', '.flv', '.mxf', '.insv', '.360'];
 export const IMAGE_EXT = ['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.avif', '.gif', '.svg'];
 export const AUDIO_EXT = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.oga', '.flac', '.opus', '.wma', '.aif', '.aiff'];

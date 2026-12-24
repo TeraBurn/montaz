@@ -83,7 +83,9 @@ input[type='color'] { width: 26px; height: 26px; padding: 0; border: 1px solid v
 .grid article b { margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .grid article div { display: flex; gap: 12px; margin-top: 2px; }
 .cover { height: 150px; width: 100%; justify-content: center; background: var(--panel); padding: 14px; }
-.cover span { display: block; height: 100%; max-width: 100%; border-radius: 4px; background: linear-gradient(160deg, #134e4a, #0c4a6e 60%, #1e1b4b); }
+.cover span { display: block; height: 100%; max-width: 100%; border-radius: 4px; overflow: hidden; background: linear-gradient(160deg, #134e4a, #0c4a6e 60%, #1e1b4b); }
+.cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.cover img.part { object-fit: contain; padding: 12%; }
 
 /* editor */
 .editor { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 46px minmax(0, 1fr) 286px; }
@@ -95,7 +97,8 @@ input[type='color'] { width: 26px; height: 26px; padding: 0; border: 1px solid v
 .panel-body { padding: 10px 12px; overflow: auto; min-height: 0; }
 .panel-body h4 { margin: 14px 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--dim); font-weight: 600; }
 .ask-row { display: flex; align-items: center; gap: 4px; margin-bottom: 5px; }
-.ask-row .ask { flex: 1; display: flex; align-items: center; gap: 7px; text-align: left; padding: 7px 9px; font-size: 12.5px; line-height: 1.3; }
+.ask-row .ask { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; text-align: left; white-space: normal; padding: 7px 9px; font-size: 12.5px; line-height: 1.3; }
+.ask-row .ask svg { flex: none; }
 .ask-row .ask span { flex: 1; }
 .ask-row .ask:hover { border-color: var(--accent); }
 .panel-body .hint .ok { color: var(--accent); white-space: nowrap; }
@@ -267,6 +270,33 @@ table.keys td:first-child { width: 42%; }
 .styles-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
 .styles-row button { padding: 4px 6px; border-radius: 6px; line-height: 1.1; }
 .styles-row button.on { outline: 2px solid #2dd4bf; }
+
+/* A new video with an AI app (NewFilm.tsx) and connecting one (Connect.tsx) */
+.kinds { display: grid; grid-template-columns: repeat(6, 1fr); gap: 7px; }
+.kinds button { flex-direction: column; justify-content: center; gap: 5px; min-height: 62px; padding: 8px 3px; font-size: 11.5px; line-height: 1.15; white-space: normal; text-align: center; overflow-wrap: anywhere; }
+.kinds button svg { color: var(--dim); flex: none; }
+.kinds button.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--raised)); }
+.kinds button.on svg { color: var(--accent); }
+.kinds button.add { background: none; border-style: dashed; color: var(--dim); }
+.ownkind { display: grid; gap: 6px; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.ownkind textarea { margin: 0; }
+.ownkind button { justify-self: end; }
+.pickrow { display: flex; gap: 8px; }
+.pickrow input { flex: 1; }
+.newfilm h4 { margin-top: 14px; }
+.newfilm > textarea { margin: 10px 0; }
+.choices { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; margin-top: 10px; }
+.choices .field { grid-template-columns: 62px 1fr; }
+.care { color: #fbbf24; margin: 6px 0; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; padding: 3px; margin: 0 0 14px; border: 1px solid var(--line); border-radius: 10px; background: #0f1318; }
+.seg button { justify-content: center; border-color: transparent; background: none; color: var(--dim); }
+.seg button.on { background: var(--raised); border-color: var(--line); color: var(--text); font-weight: 600; }
+.copyable { position: relative; }
+.copyable pre.code { padding-right: 112px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.steps code { white-space: nowrap; word-break: normal; }
+.copyable button { position: absolute; top: 7px; right: 7px; padding: 4px 9px; font-size: 12px; }
+.findings { display: grid; gap: 5px; justify-items: start; }
+.findings button { white-space: normal; text-align: left; }
 
 /* Who is connected (Status.tsx) */
 button.claude.on { border-color: rgba(45, 212, 191, 0.45); color: var(--text); }

@@ -22,9 +22,15 @@ import { findMoments } from '../core/moments.mjs';
 import { smoothClips } from '../core/smooth.mjs';
 import * as whisper from '../core/whisper.mjs';
 import * as machine from '../core/machine.mjs';
+import { localTime } from '../core/paths.mjs';
 import { connectedClients } from '../core/presence.mjs';
+import { appLink, codexConfig, keepReady, makeReady } from '../core/assistants.mjs';
+import * as kinds from '../core/kinds.mjs';
+import { stopSurveys, survey } from '../core/survey.mjs';
 import { addClip } from '../shared/model.js';
 import * as subs from '../shared/subtitles.js';
+import { KINDS } from '../shared/kinds.js';
+import { pointerOf, wishesOf } from '../shared/request.js';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml',
@@ -111,11 +117,35 @@ function mcpConfig() {
   return packaged ? { command: process.execPath, args: [script], env: { ELECTRON_RUN_AS_NODE: '1' } } : { command: 'node', args: [script] };
 }
 
+/** The same as one command for a terminal, for Claude Code in every folder. */
+function claudeCommand({ command, args, env = {} }) {
+  const vars = Object.entries(env).map(([k, v]) => `--env ${k}=${v} `).join(''); // another option must follow it, not the name
+  return `claude mcp add ${vars}--scope user montaz -- ${[command, ...args].map((x) => (/[\s&()]/.test(x) ? `"${x}"` : x)).join(' ')}`;
+}
+
+/** A folder with footage in numbers, for the window where a video is ordered. */
+function footageOf(s) {
+  const of = (type) => s.worth.filter((x) => x.facts.type === type).length;
+  return {
+    folder: s.folder,
+    videos: of('video'),
+    photos: of('image'),
+    sounds: of('audio'),
+    seconds: Math.round(s.worth.reduce((n, x) => n + (x.facts.type === 'video' ? x.facts.duration || 0 : 0), 0)),
+    bytes: s.worth.reduce((n, x) => n + x.size, 0),
+    copies: s.list.filter((x) => x.copyOf).length,
+    pieces: s.list.filter((x) => x.pieceOf).length,
+    away: s.list.filter((x) => x.away).length,
+  };
+}
+
 /**
  * `job`: the server of an export or of still frames. Its page sees `job.project` (the project as it was when the job
  * started, whatever is edited meanwhile) and gets its video pictures from `job.feed`.
  */
 export async function startServer({ port = 0, token = crypto.randomBytes(18).toString('hex'), native = {}, job = null } = {}) {
+  // A projects' folder that Claude or ChatGPT was opened in before gets this version's commands, and where Montaz is now.
+  if (!job && native.openAssistant) keepReady(workspaceDir(), mcpConfig());
   const dist = path.join(APP_ROOT, 'dist');
   const clients = new Set();
   const liveJobs = new Map();
@@ -126,7 +156,7 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
     for (const c of clients) c.write(msg);
   };
 
-  // Tell the open window when a project file changes on disk (that is how Claude's edits show up live).
+  // Tell the open window when a project file changes on disk (that is how the edits of an AI app show up live).
   const timers = new Map();
   let watcher = null;
   try {
@@ -156,7 +186,7 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
     const m = req.method;
     const is = (method, ...pattern) => m === method && seg.length === pattern.length && pattern.every((x, i) => x === '*' || x === seg[i]);
 
-    if (is('GET', 'state')) return sendJson(res, 200, { config: publicConfig(), projects: store.listProjects(), native: Object.keys(native), appRoot: APP_ROOT, mcp: mcpConfig() });
+    if (is('GET', 'state')) return sendJson(res, 200, { config: publicConfig(), projects: store.listProjects({ covers: true }), native: Object.keys(native), appRoot: APP_ROOT, mcp: mcpConfig() });
     if (is('POST', 'config')) {
       const b = await readJson(req);
       const patch = {};
@@ -164,9 +194,9 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
       if ('autoUpdate' in b) patch.autoUpdate = b.autoUpdate === true;
       if ('transcribeEngine' in b) patch.transcribeEngine = b.transcribeEngine === 'local' || b.transcribeEngine === 'elevenlabs' ? b.transcribeEngine : '';
       if ('whisperModel' in b) patch.whisperModel = b.whisperModel === 'small' ? 'small' : 'turbo';
-      // The person's own requests for the Ask Claude panel: plain texts, a few of them.
+      // The person's own requests for the AI panel: plain texts, a few of them.
       if (Array.isArray(b.prompts)) patch.prompts = b.prompts.filter((p) => typeof p === 'string' && p.trim()).slice(0, 30).map((p) => p.trim().slice(0, 2000));
-      // Where projects are kept. Takes full effect (live updates from Claude) after Montaz restarts.
+      // Where projects are kept. Takes full effect (live updates from an AI app) after Montaz restarts.
       if ('workspace' in b) {
         if (!path.isAbsolute(String(b.workspace)) || /^(\\\\|\/\/)/.test(String(b.workspace))) throw new HttpError(400, 'Choose a folder on this computer.');
         fs.mkdirSync(path.join(b.workspace, 'projects'), { recursive: true });
@@ -178,6 +208,58 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
     }
     // Who is connected: the AI apps (one entry per running MCP server) and ElevenLabs.
     if (is('GET', 'status')) return sendJson(res, 200, { claude: connectedClients(), elevenLabs: { hasKey: publicConfig().hasElevenLabsKey } });
+    // The kinds of video with the person's own notes, for the window where a video is ordered.
+    if (is('GET', 'kinds')) {
+      return sendJson(res, 200, { kinds: [
+        ...KINDS.map(({ id, icon, name, what }) => ({ id, icon, name, what, own: false, notes: kinds.notesOf(id) })),
+        ...kinds.ownKinds().map(({ id, name }) => ({ id, icon: 'anim', name: { en: name, el: name }, what: null, own: true, notes: kinds.notesOf(id) })),
+      ] });
+    }
+    if (is('POST', 'kinds')) {
+      const b = await readJson(req);
+      return sendJson(res, 200, { id: kinds.newKind(b.name, b.notes) });
+    }
+    if (is('PUT', 'kinds', '*')) {
+      kinds.setNotes(seg[1], (await readJson(req)).notes);
+      return sendJson(res, 200, { ok: true });
+    }
+    if (is('DELETE', 'kinds', '*')) {
+      kinds.removeKind(seg[1]);
+      return sendJson(res, 200, { ok: true });
+    }
+    // The folder of a new video: how much is in it. Looking into its files goes on until nobody waits for them.
+    if (is('POST', 'footage')) {
+      const b = await readJson(req);
+      if (!b.path || !path.isAbsolute(b.path) || !fs.existsSync(b.path)) throw new HttpError(400, 'There is no such folder.');
+      return sendJson(res, 200, footageOf(await survey(b.path)));
+    }
+    if (is('DELETE', 'footage')) {
+      stopSurveys();
+      return sendJson(res, 200, { ok: true });
+    }
+    // Claude and ChatGPT: which of them is on this computer, how they are connected by hand, and opening one of them in
+    // the projects' folder with a message written there. The link is made here; the page only names the app.
+    if (is('GET', 'assistants')) {
+      const mcp = mcpConfig();
+      const apps = native.assistants ? await native.assistants() : null; // in a browser nothing can be opened
+      return sendJson(res, 200, { folder: workspaceDir(), apps, mcp, codex: codexConfig(mcp).replace(/^#.*\n/, ''), claudeCommand: claudeCommand(mcp) });
+    }
+    if (is('POST', 'assistants', 'open')) {
+      if (!native.openAssistant) throw new HttpError(404, 'Not available outside the desktop app.');
+      const b = await readJson(req);
+      const lang = b.lang === 'el' ? 'el' : 'en';
+      const folder = workspaceDir();
+      const message = b.request ? pointerOf(b.request, lang) : lang === 'el' ? 'Βλέπεις τα projects μου στο Montaz;' : 'Can you see my Montaz projects?';
+      const link = appLink(b.app, { message, folder }); // only Claude and ChatGPT
+      const { kept } = makeReady(folder, mcpConfig());
+      if (b.request) {
+        stopSurveys(); // what was found is kept; the rest is looked at by the AI app's own server
+        kinds.saveRequest({ kind: b.request.kind, footage: b.request.footage, wishes: wishesOf(b.request, lang) });
+      }
+      await native.openAssistant({ link });
+      writeConfig({ assistant: b.app });
+      return sendJson(res, 200, { kept });
+    }
     // What this computer is, what it can do and how busy it is (core/machine.mjs), for its own window.
     if (is('GET', 'computer')) return sendJson(res, 200, await machine.look({ again: url.searchParams.get('again') === '1' }));
     // A video copy being made (POST …/smooth, …/repair): how far it is, and stopping it.
@@ -355,7 +437,7 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
       if (on('POST', 'export')) {
         const b = await readJson(req);
         const p = store.loadProject(id);
-        const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+        const stamp = localTime().slice(0, 16).replace(/[:T]/g, '-');
         const output = b.output || path.join(workspaceDir(), 'exports', `${id}-${stamp}.mp4`);
         if (!/\.mp4$/i.test(output) || !path.isAbsolute(output)) throw new HttpError(400, 'The export path must be a full path ending in .mp4.');
         // Optional subtitle file next to the video (same name, .srt), for YouTube, Vimeo and players.
@@ -412,7 +494,9 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
           return sendFile(req, res, light || (!job && fs.existsSync(own) ? own : file));
         }
         if (kind === 'thumb') {
-          const thumb = await media.thumbnail(file, asset.type, Math.min(1, (asset.duration || 0) / 2));
+          const at = Number(url.searchParams.get('at')); // a moment of the file, else its first second
+          const long = asset.duration || 0;
+          const thumb = await media.thumbnail(file, asset.type, at > 0 ? Math.min(at, Math.max(0, long - 0.1)) : Math.min(1, long / 2));
           if (!thumb) throw new HttpError(404, 'No thumbnail.');
           return sendFile(req, res, thumb, { cache: true });
         }
@@ -455,6 +539,7 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
     close: () => {
       watcher?.close();
       stopLight();
+      stopSurveys();
       for (const c of clients) c.end();
       server.close();
     },

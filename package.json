@@ -1,7 +1,7 @@
 {
   "name": "montaz",
   "version": "0.8.2",
-  "description": "Montaz — open-source, AI-first video editor. Claude edits your videos through MCP; ElevenLabs gives them a voice.",
+  "description": "Montaz — open-source, AI-first video editor. Claude or ChatGPT edits your videos through MCP; ElevenLabs gives them a voice.",
   "license": "MIT",
   "type": "module",
   "main": "electron/main.mjs",
@@ -17,7 +17,8 @@
     "dist:win": "vite build && node scripts/dist.mjs --win",
     "dist:mac": "vite build && node scripts/dist.mjs --mac",
     "demo": "node scripts/demo.mjs",
-    "icon": "node scripts/make-icon.mjs"
+    "icon": "node scripts/make-icon.mjs",
+    "skills": "node scripts/skills.mjs"
   },
   "build": {
     "appId": "app.montaz.editor",

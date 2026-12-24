@@ -1,9 +1,9 @@
-// Who is connected: Claude (or another AI app, through the MCP server) and ElevenLabs. The top bar shows a green
-// dot while Claude is connected and the Connect window says what it did last; Settings, under the ElevenLabs key,
-// says whether the key works and how many characters are left (Montaz calls ElevenLabs itself, with that key).
+// Who is connected: the AI apps (Claude, ChatGPT or another one, through the MCP server) and ElevenLabs. The top bar shows
+// a green dot and the app's name while one is connected and the Connect window says what it did last; Settings, under the
+// ElevenLabs key, says whether the key works and how many characters are left (Montaz calls ElevenLabs itself, with that key).
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { setState, useStore } from './store';
-import { Icon, useT } from './ui';
+import { Icon, day, useT } from './ui';
 import { version } from '../package.json';
 
 export interface ClientInfo { client: string; started: string; last: string | null; tool: string | null }
@@ -45,45 +45,53 @@ function ago(iso: string | null, el: boolean) {
   if (m < 60) return el ? `${m} λεπ. πριν` : `${m} min ago`;
   const h = Math.round(m / 60);
   if (h < 24) return el ? `${h} ώρ. πριν` : `${h} h ago`;
-  return new Date(iso).toLocaleDateString();
+  return day(iso);
 }
 
-/** The top bar's button: "Connect Claude", or a green dot and "Claude connected". */
-export function ClaudeButton({ compact = false }: { compact?: boolean }) {
+/** The connected apps by name, each once: "Claude Code" is Claude too. */
+function byName(s: Status | null) {
+  const all = new Map<string, ClientInfo[]>();
+  for (const c of s?.claude || []) {
+    const name = c.client.replace(/ Code$/, '');
+    all.set(name, [...(all.get(name) || []), c]);
+  }
+  return [...all];
+}
+
+/** The top bar's button: "Connect AI", or a green dot and who is connected. */
+export function AiButton({ compact = false }: { compact?: boolean }) {
   const t = useT();
   const s = useStatus();
-  const on = !!s?.claude.length;
+  const names = byName(s).map(([name]) => name).join(' + ');
   const last = s?.claude.find((c) => c.last);
   const lang = useStore((x) => x.lang);
-  const title = on ? `${s!.claude.map((c) => c.client).join(', ')}${last ? ` · ${t('last action')}: ${last.tool} (${ago(last.last, lang === 'el')})` : ''}` : t('Connect Claude');
+  const title = names ? `${names}: ${t('connected')}${last ? ` · ${t('last action')}: ${last.tool} (${ago(last.last, lang === 'el')})` : ''}` : t('Connect an AI app');
   return (
-    <button className={on ? 'claude on' : 'claude'} onClick={() => setState({ dialog: 'connect' })} title={title}>
-      {on ? <i className="live" /> : <Icon name="plug" />} {on ? (compact ? 'Claude' : t('Claude connected')) : t('Connect Claude')}
+    <button className={names ? 'claude on' : 'claude'} onClick={() => setState({ dialog: 'connect' })} title={title}>
+      {names ? <i className="live" /> : <Icon name="plug" />} {names ? (compact ? names : `${names}: ${t('connected')}`) : t('Connect AI')}
     </button>
   );
 }
 
-/** At the top of the Connect window: is Claude connected now. */
+/** At the top of the Connect window: which AI apps are connected now, and what each did last. */
 export function StatusPanel() {
   const t = useT();
   const s = useStatus();
-  const lang = useStore((x) => x.lang);
-  const el = lang === 'el';
+  const el = useStore((x) => x.lang) === 'el';
+  const all = byName(s);
   return (
     <div className="connstatus">
-      <div className={'cs-row ' + (s?.claude.length ? 'ok' : '')}>
-        <i className={s?.claude.length ? 'live' : 'off'} />
-        <b>Claude</b>
-        {s?.claude.length ? (
+      {all.map(([name, some]) => (
+        <div key={name} className="cs-row ok">
+          <i className="live" />
+          <b>{name}</b>
           <span>
-            {t('Connected')}: {s.claude.map((c) => c.client).join(', ')}
-            {s.claude.length > 1 ? ` (${s.claude.length} ${t('sessions')})` : ''}
-            {s.claude[0].last ? <span className="dim"> · {t('last action')}: <code>{s.claude[0].tool}</code> {ago(s.claude[0].last, el)}</span> : <span className="dim"> · {t('waiting for your request')}</span>}
+            {t('Connected')}{some.length > 1 ? ` (${some.length} ${t('conversations')})` : ''}
+            <span className="dim"> · {some[0].last ? <>{t('last action')}: <code>{some[0].tool}</code> {ago(some[0].last, el)}</> : t('waiting for your request')}</span>
           </span>
-        ) : (
-          <span className="dim">{t('Not connected yet: follow the steps below.')}</span>
-        )}
-      </div>
+        </div>
+      ))}
+      {!all.length && <div className="cs-row"><i className="off" /><span className="dim">{t('No AI app is connected now.')}</span></div>}
     </div>
   );
 }
@@ -112,7 +120,7 @@ export function ElevenLabsStatus({ hasKey }: { hasKey: boolean }) {
             {t('Key works')}
             {acc.limit != null && acc.used != null ? ` · ${num(Math.max(0, acc.limit - acc.used))} ${t('of')} ${num(acc.limit)} ${t('characters left')}` : ''}
             {acc.tier ? <span className="dim"> · {acc.tier}</span> : null}
-            {acc.resets ? <span className="dim"> · {t('renews')} {new Date(acc.resets).toLocaleDateString()}</span> : null}
+            {acc.resets ? <span className="dim"> · {t('renews')} {day(acc.resets)}</span> : null}
           </span>
         ) : (
           <span className="error">{acc.error === 'The key was not accepted.' ? t('The key was not accepted.') : acc.error}</span>

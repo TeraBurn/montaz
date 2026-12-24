@@ -422,7 +422,7 @@ function RingEl({ project, clip, local, opacity, active, selected }: { project: 
   const ry = Math.max(1, (clip.ry ?? clip.rx ?? 0.08) * rect.w);
   const p = clamp(local / 0.67, 0, 1); // strokes itself in over 20 frames
   if (clip.points?.length) {
-    // A glow along part of the picture (fish-videos Glow): wide blurred light, the colour, a pale core; it breathes.
+    // A glow along part of the picture (the story projects' Glow): wide blurred light, the colour, a pale core; it breathes.
     const r = Math.max(1, (clip.rx ?? 0.08) * rect.w);
     const d = clip.points.map((q, i) => `${i ? 'L' : 'M'}${(cx + q[0] * r).toFixed(1)} ${(cy + q[1] * r).toFixed(1)}`).join(' ');
     const color = clip.color || '#ff3b2f';

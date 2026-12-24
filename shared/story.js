@@ -85,7 +85,7 @@ export function lookStyles(look) {
   return st;
 }
 
-/** The big number and the small line of a card (fish-videos Big / Small). */
+/** The big number and the small line of a card (the story projects' Big / Small). */
 export function panelText(look, which, size, color) {
   const f = look.fonts || {};
   return which === 'big'
@@ -124,7 +124,7 @@ export function buildStory(p, opts) {
   const timeOf = (s, v, fallback, what, from = s.start - 0.3) => {
     if (v == null || v === '') return fallback;
     if (typeof v === 'number') return v;
-    // "+2.5": seconds from the scene's start (fish-videos counts frames from the scene's start: frames / 30)
+    // "+2.5": seconds from the scene's start (story projects count frames from the scene's start: frames / 30)
     if (/^\+\d/.test(v)) return r3(s.start + parseFloat(v.slice(1)));
     const off = String(v).match(/^(.*\S)\s*([+-]\d+(?:\.\d+)?)$/);
     if (off) {
@@ -299,7 +299,7 @@ export function buildStory(p, opts) {
         route = { points, t0, t1: t1 != null && t1 > t0 ? t1 : r3(t0 + Math.min(3, Math.max(1.2, (s.end - s.start) * 0.5))), color: rspec.color ? colors[rspec.color] || rspec.color : colors.accent, from: Math.max(0, Math.min(0.95, +rspec.from || 0)), fish: rspec.fishSrc || null };
       }
     }
-    // The Suez Canal lit up: from 0.4 s before its time to 0.67 s after (fish-videos: 12 frames before the word, 20 after).
+    // The Suez Canal lit up: from 0.4 s before its time to 0.67 s after (in story projects 12 frames before the word, 20 after).
     let canal = null;
     if (spec.canal) {
       const c = spec.canal === true ? {} : spec.canal;
@@ -530,7 +530,7 @@ export function buildStory(p, opts) {
       const host = fishes[r.on || 0];
       if (!host) return warnings.push(`A ring in scene ${s.i + 1} has no photo to sit on.`);
       const a = opts.assets[host.assetId];
-      // Spots are given on the photo scaled to 1200 px wide (the fish-videos convention), whatever its real size.
+      // Spots are given on the photo scaled to 1200 px wide (the convention of story projects), whatever its real size.
       const pw = 1200;
       const ph = a?.width && a?.height ? (1200 * a.height) / a.width : 800;
       const rx = r.rx ?? r.r ?? 60;

@@ -1,0 +1,13 @@
+---
+name: short-video
+description: "Makes a narrated short video with Montaz, the video editor on this computer. A text, a voice and pictures: facts, stories, nature, history. For whoever asks for one, in any language (Greek: Short με αφήγηση)."
+---
+
+<!-- Made by Montaz: it writes this file anew, so changes here are lost. -->
+
+They want a narrated short video, made with Montaz. What they want in it is in their message.
+
+1. Call the Montaz tool `start_video` with `kind: "short"` and, as `footage`, the folders or files they named (absolute paths). It answers with how such a video is made, what this person likes, how strong their computer is and what is in the folder.
+2. Follow that answer. Do not ask them to explain what such a video needs: ask only what the answer leaves open, once, everything together, with your suggestion for each, in their language.
+3. No folder named? Ask for it in one line. They may also mean a project that is there (`list_projects`).
+4. No Montaz tools here? Then Montaz is not connected: tell them to open Montaz, press "Connect" and follow what it says. Do not edit the video with anything else.

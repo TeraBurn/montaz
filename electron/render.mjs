@@ -378,7 +378,7 @@ export async function runJob(job, baseUrl, token, shown) {
     }
     args.push('-map', '0:v');
     if (audio) args.push('-map', audio.map, '-c:a', 'aac', '-b:a', '192k', '-ar', '48000');
-    args.push('-c:v', 'copy', '-t', String(total / fps), '-movflags', '+faststart', job.output);
+    args.push('-c:v', 'copy', '-t', String(total / fps), '-metadata', 'comment=Made with Montaz', '-movflags', '+faststart', job.output);
     const ff = spawn(ffmpegPath(), args, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
     let fferr = '';
     ff.stderr.on('data', (d) => (fferr = (fferr + d).slice(-2000)));

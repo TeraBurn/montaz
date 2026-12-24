@@ -1,5 +1,5 @@
 // Listens to a project's voice (track A1) the way the fish videos are checked before they go out, with the same
-// measures and limits as fish-videos' pick-take.mjs --rise and gaps.mjs:
+// measures and limits as a story project's pick-take.mjs --rise and gaps.mjs:
 //   - the end of a statement must fall: the pitch of its last 0.35 s against the rest, in semitones (−6 to −18 is
 //     good; above −4 needs a fix). A yes/no question must rise by +5 or more; a question with a question word
 //     («Πώς…», «Τι…») falls like a statement;
@@ -21,7 +21,7 @@ import { run } from './media.mjs';
 export const RATE = 16000;
 const HOP = 0.01; // level frames
 const QUIET_DB = -42;
-/** The limits, as in fish-videos (gaps.mjs GAP_MAX, THROUGH_MIN, STOP_MIN; pick-take.mjs). */
+/** The limits, as in the story project (gaps.mjs GAP_MAX, THROUGH_MIN, STOP_MIN; pick-take.mjs). */
 export const LIMITS = { cut: 0.25, comma: 0.1, stop: 0.2, fall: -4, goodFall: -6, questionRise: 5 };
 const r2 = (n) => Math.round(n * 100) / 100;
 
@@ -145,7 +145,7 @@ function voiceRange(x, spans) {
 /**
  * samples: Float32Array of the voice at RATE (timeline time 0 = sample 0)
  * words:   [{ text (with its punctuation), t, end? }] in timeline seconds; may be empty
- * clips:   [{ start, end, name }] the voice clips (one per sentence in fish-videos projects)
+ * clips:   [{ start, end, name }] the voice clips (one per sentence in story projects)
  */
 export function analyzeVoice({ samples, words = [], clips = [] }) {
   const db = levels(samples);
@@ -171,7 +171,7 @@ export function analyzeVoice({ samples, words = [], clips = [] }) {
     if (normWord(text)) ws.push({ ...w, text });
     else if (/^[—–]/.test(text) && ws.length) ws[ws.length - 1] = { ...ws[ws.length - 1], text: ws[ws.length - 1].text + text };
   }
-  // The clip each word is in: cuts and run-throughs are looked for inside one clip (one sentence of fish-videos).
+  // The clip each word is in: cuts and run-throughs are looked for inside one clip (one sentence of a story project).
   const clipOf = (t) => clips.findIndex((c) => t >= c.start - 0.05 && t < c.end);
   const groups = new Map();
   ws.forEach((w) => {
@@ -242,7 +242,7 @@ export function analyzeVoice({ samples, words = [], clips = [] }) {
     });
   } else clips.forEach((c, k) => sentences.push({ start: c.start, end: voiceEnd(c.start + 0.3, c.end), limit: c.end, text: c.name || '', question: false, clip: k }));
 
-  // Endings: pick-take.mjs's measure (the last 0.35 s of voiced sound against the rest). In fish-videos a voice clip
+  // Endings: pick-take.mjs's measure (the last 0.35 s of voiced sound against the rest). In a story project a voice clip
   // is one line, measured whole up to where the voice stops; a sentence inside a line is not measured there either.
   // A long narration in one clip has each sentence measured on its own.
   const perClip = new Map();
@@ -296,7 +296,7 @@ export function analyzeVoice({ samples, words = [], clips = [] }) {
   };
 }
 
-/** Cuts and run-throughs: what fish-videos' deliver.mjs refuses to deliver with. */
+/** Cuts and run-throughs: what the story project's deliver.mjs refuses to deliver with. */
 export const blocksDelivery = (r) => r.issues.pauses.length + r.issues.through.length;
 
 /** Words with their punctuation and timeline times: transcripts first, else the subtitle texts laid over the known word times. */
@@ -317,7 +317,7 @@ export function voiceWords(p) {
     });
   });
   if (!raw.length) return { words: [], from: null };
-  // Exact word times (fish-videos alignment) when the project has them; the subtitle spread otherwise.
+  // Exact word times (a story project's alignment) when the project has them; the subtitle spread otherwise.
   const known = p.words || [];
   if (known.length) {
     let j = 0;

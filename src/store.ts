@@ -20,7 +20,7 @@ export interface State {
   canUndo: boolean;
   canRedo: boolean;
   saveState: 'saved' | 'saving' | 'dirty';
-  dialog: '' | 'export' | 'settings' | 'computer' | 'new' | 'connect' | 'keys';
+  dialog: '' | 'export' | 'settings' | 'computer' | 'new' | 'connect' | 'film' | 'keys';
   update: UpdateStatus | null;
 }
 
@@ -117,7 +117,7 @@ export function closeProject() {
   refresh().catch(fail);
 }
 
-/** Replace the project with what the server has (after an import, a voiceover, or an edit made by Claude). */
+/** Replace the project with what the server has (after an import, a voiceover, or an edit made by an AI app). */
 export function replaceProject(project: Project, note = '') {
   if (!state.project || state.project.id !== project.id) return;
   past.push(JSON.stringify(state.project));
@@ -207,7 +207,7 @@ async function save(forceLabel = '') {
     else scheduleSave();
   } catch (e) {
     if (e instanceof ApiError && e.status === 409 && e.data.project) {
-      // Someone else (Claude) changed the project in the meantime: their version wins.
+      // Someone else (an AI app) changed the project in the meantime: their version wins.
       adopt(e.data.project, { keepView: true });
       toast(state.lang === 'el' ? 'Το project ενημερώθηκε από αλλού' : 'The project was updated from outside');
     } else fail(e);
@@ -235,7 +235,7 @@ async function checkExternal(rev?: number) {
     future = [];
     setState({ canUndo: true, canRedo: false });
     adopt(project, { keepView: true });
-    toast(state.lang === 'el' ? 'Ενημερώθηκε από το Claude' : 'Updated by Claude');
+    toast(state.lang === 'el' ? 'Ενημερώθηκε από το AI' : 'Updated by the AI');
   } catch {
     /* the project may have been moved */
   }

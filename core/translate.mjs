@@ -5,7 +5,7 @@ import { normWord } from '../shared/model.js';
 
 const r3 = (n) => Math.round(n * 1000) / 1000;
 
-/** The text sent to the voice: "|" marks where a subtitle breaks (as in the fish-videos scripts), not spoken. */
+/** The text sent to the voice: "|" marks where a subtitle breaks (as in the scripts of a story project), not spoken. */
 export const spoken = (line) => String(line).replace(/\s*\|\s*/g, ' ').replace(/\s+/g, ' ').trim();
 
 /**

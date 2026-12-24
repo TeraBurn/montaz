@@ -1,10 +1,10 @@
-// Delivery the way the fish videos are handed over (fish-videos' deliver.mjs and export-voice.mjs), for projects
+// Delivery the way narrated stories are handed over (the story project's deliver.mjs and export-voice.mjs), for projects
 // made with make_story: into one folder per video,
 //   <Name> – YouTube.mp4, <Name> – YouTube υπότιτλοι.srt, <Name> – Short.mp4, <Name> – Short υπότιτλοι.srt,
-//   the two text files from fish-videos (with the YouTube chapters from the timeline), and
+//   the two text files from the story project (with the YouTube chapters from the timeline), and
 //   Φωνή\ — the whole narration of each video as an MP3 at −16 LUFS, one MP3 per section of the YouTube video,
 //   and the narration text.
-// Nothing is delivered while check_voice finds a cut or punctuation read straight through. fish-videos is only read.
+// Nothing is delivered while check_voice finds a cut or punctuation read straight through. The story project is only read.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -47,7 +47,7 @@ export function withChapters(md, chapters) {
   return lines.join('\n');
 }
 
-/** The story a project was made from in fish-videos, read again (titles, lines, texts); null for other projects. */
+/** The story a project was made from, read again in the story project (titles, lines, texts); null for other projects. */
 export function fishStoryOf(p) {
   const fv = p.story?.fishVideos;
   if (!fv?.root || !fv?.fish) return null;
@@ -149,7 +149,7 @@ export async function deliverFiles(projects, dir, name) {
 
     const sections = sectionsOf(p, st);
     if (label === 'YouTube') chapters = chapterLines(sections.filter((s) => s.titled));
-    // Texts written in fish-videos, copied with this video's chapters.
+    // Texts written in the story project, copied with this video's chapters.
     if (st?.texts) {
       const src = label === 'YouTube' ? st.texts.youtube : st.texts.short;
       if (src) {
@@ -162,7 +162,7 @@ export async function deliverFiles(projects, dir, name) {
         const f = path.join(dir, label === 'YouTube' ? 'YouTube – τίτλος, περιγραφή, tags.txt' : 'Short – κείμενα για Facebook, TikTok, Instagram, Shorts.txt');
         fs.writeFileSync(f, md);
         files.push(f);
-      } else notes.push(`fish-videos has no texts/${label === 'YouTube' ? 'YouTube' : 'Short'}.md yet: write it there, then deliver again.`);
+      } else notes.push(`The story project has no texts/${label === 'YouTube' ? 'YouTube' : 'Short'}.md yet: write it there, then deliver again.`);
     }
 
     // Φωνή: the whole narration, its sections (YouTube) and its text.
@@ -191,7 +191,7 @@ export async function deliverFiles(projects, dir, name) {
   return { files, chapters, notes, video };
 }
 
-/** The name the files carry: the fish's name from fish-videos, else the project's name before « – ». */
+/** The name the files carry: the subject's name from the story project, else the project's name before « – ». */
 export function deliveryName(projects, asked) {
   if (asked) return clean(asked);
   for (const { p } of projects) {

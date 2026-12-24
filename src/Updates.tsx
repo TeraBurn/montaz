@@ -1,7 +1,7 @@
 import { api } from './api';
 import { fail, setState, useStore } from './store';
 import { checkForUpdates, downloadUpdate, installUpdate, openUpdatePage, updateWaiting } from './update-state';
-import { Fold, Icon, useT } from './ui';
+import { Fold, Icon, day, useT } from './ui';
 
 /** Small notice in the top bar when a new version is out; opens Settings, where the buttons are. */
 export function UpdatePill() {
@@ -65,7 +65,7 @@ export function UpdatesSection() {
         {u.installable
           ? t('Updates come from the official Montaz page on GitHub. The installer is checked before it runs; your projects and settings are kept.')
           : t('This copy of Montaz cannot replace itself (portable zip, Mac or source). It tells you when a new version is out and opens the download page.')}
-        {u.checkedAt > 0 && <> {t('Last check')}: {new Date(u.checkedAt).toLocaleString()}.</>}
+        {u.checkedAt > 0 && <> {t('Last check')}: {day(u.checkedAt, true)}.</>}
       </p>
     </Fold>
   );

@@ -2,7 +2,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { workspaceDir } from './config.mjs';
-import { newProject, projectDuration } from '../shared/model.js';
+import { clipEnd, newProject, projectDuration } from '../shared/model.js';
+import { shotsOf } from '../shared/check.js';
+import { sourceAt } from '../shared/speed.js';
 
 const MAX_VERSIONS = 80;
 
@@ -27,7 +29,22 @@ function slugify(name) {
   return s || 'project';
 }
 
-export function listProjects() {
+/**
+ * The picture a project is known by on the home screen: its first shot that lasts a second, else its largest picture.
+ * { asset, at (second of the file), full (it fills the frame) } or null.
+ */
+function coverOf(p) {
+  const shots = shotsOf(p);
+  const shot = shots.find((s) => s.to - s.from >= 1) || shots[0];
+  const rest = shot ? [] : p.tracks.filter((t) => t.kind === 'visual' && !t.hidden).flatMap((t) => t.clips.filter((c) => (c.type === 'video' || c.type === 'image') && p.assets[c.assetId]));
+  const clip = shot?.clip || rest.sort((a, b) => (b.scale ?? 1) - (a.scale ?? 1))[0];
+  if (!clip) return null;
+  const into = shot ? shot.from - clip.start + Math.min(1, (shot.to - shot.from) / 2) : Math.min(1, (clipEnd(clip) - clip.start) / 2);
+  return { asset: clip.assetId, at: clip.type === 'video' ? Math.round(sourceAt(clip, into) * 100) / 100 : 0, full: !!shot };
+}
+
+/** All projects, the last changed first; with covers: the picture each is known by. */
+export function listProjects({ covers = false } = {}) {
   const dir = projectsDir();
   const out = [];
   for (const id of fs.readdirSync(dir)) {
@@ -35,7 +52,7 @@ export function listProjects() {
     try {
       const stat = fs.statSync(file);
       const p = JSON.parse(fs.readFileSync(file, 'utf8'));
-      out.push({ id, name: p.name, width: p.width, height: p.height, fps: p.fps, duration: projectDuration(p), modified: stat.mtimeMs, path: path.join(dir, id) });
+      out.push({ id, name: p.name, width: p.width, height: p.height, fps: p.fps, duration: projectDuration(p), modified: stat.mtimeMs, path: path.join(dir, id), ...(covers && { cover: coverOf(p) }) });
     } catch {
       /* not a project folder */
     }

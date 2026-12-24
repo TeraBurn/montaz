@@ -11,7 +11,8 @@ let me = null;
 let lastWrite = 0;
 
 const NAMES = { 'claude-code': 'Claude Code', 'claude-ai': 'Claude', claude: 'Claude', 'claude-desktop': 'Claude' };
-const nice = (n) => NAMES[String(n || '').toLowerCase()] || n || 'AI';
+// ChatGPT's app and the Codex programs carry "codex" in the name they give.
+const nice = (n) => NAMES[String(n || '').toLowerCase()] || (/codex|chatgpt|openai/i.test(n || '') ? 'ChatGPT' : n || 'AI');
 
 function write() {
   try {

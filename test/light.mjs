@@ -8,7 +8,8 @@ import path from 'node:path';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'montaz-light-'));
 process.env.MONTAZ_HOME = path.join(tmp, 'home');
 process.env.MONTAZ_WORKSPACE = path.join(tmp, 'workspace');
-const { run, contactSheet, importMedia, probe, thumbnail } = await import('../core/media.mjs');
+const { run, importMedia, probe, thumbnail } = await import('../core/media.mjs');
+const { contactSheet } = await import('../core/sheet.mjs');
 const { cleanClips } = await import('../core/audioclean.mjs');
 const { colourSpace, picturesOf, videoInfo } = await import('../core/frames.mjs');
 const { askLight, dropLight, lightOf, lightState, makeLight } = await import('../core/light.mjs');
@@ -179,7 +180,7 @@ console.log('6. files that are hard to open');
 // A camcorder file with one key picture cannot be opened in the middle; a second sound track may be one FFmpeg cannot read.
 const lone = await make('lone.mts', ...picture('640x360', 25), ...tone, '-c:v', 'libx264', '-g', '900', '-preset', 'veryfast', '-c:a', 'aac');
 ok(await thumbnail(lone, 'video', 1), 'a camcorder file with one key picture has a thumbnail');
-const sheet = await contactSheet(lone, 'video', 2, { frames: 4 });
+const sheet = await contactSheet(lone, await probe(lone), { frames: 4 });
 fs.writeFileSync(at('sheet.jpg'), sheet.jpeg);
 const seen4 = await run(['-v', 'error', '-i', at('sheet.jpg'), '-vf', 'crop=iw/2:ih/2:0:0,scale=16:9:flags=area,format=gray', '-f', 'rawvideo', 'pipe:1'], { binary: true });
 const last4 = await run(['-v', 'error', '-i', at('sheet.jpg'), '-vf', 'crop=iw/2:ih/2:iw/2:ih/2,scale=16:9:flags=area,format=gray', '-f', 'rawvideo', 'pipe:1'], { binary: true });

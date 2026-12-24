@@ -26,7 +26,7 @@ The guiding idea: **anything a person can do by hand, Claude can do with a tool,
 ## Done in 0.4.0
 
 - **Ask Claude** panel in the editor: ready requests copied with one click, and your own.
-- Fish-video drawings built in (boat, nets, crab, shrimp, shells…), `check_voice` with stricter limits, `deliver`, stills at every sentence end.
+- Drawings for sea stories built in (boat, nets, crab, shrimp, shells…), `check_voice` with stricter limits, `deliver`, stills at every sentence end.
 
 ## Done in 0.3.0
 

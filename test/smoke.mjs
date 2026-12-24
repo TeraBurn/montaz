@@ -10,7 +10,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'montaz-test-'));
 process.env.MONTAZ_HOME = path.join(tmp, 'home');
 process.env.MONTAZ_WORKSPACE = path.join(tmp, 'workspace');
 
-const { run, importMedia, probe, detectSilences, contactSheet } = await import('../core/media.mjs');
+const { run, importMedia, probe, detectSilences } = await import('../core/media.mjs');
+const { contactSheet } = await import('../core/sheet.mjs');
 const store = await import('../core/project.mjs');
 const model = await import('../shared/model.js');
 const jobs = await import('../core/render-client.mjs');
@@ -35,7 +36,7 @@ const info = await probe(video);
 ok(info.width === 1280 && info.height === 720 && Math.abs(info.duration - 6) < 0.1 && info.hasAudio && info.videoCodec === 'h264', `probe: ${JSON.stringify(info)}`);
 const sil = await detectSilences(tone, { minSilence: 0.4 });
 ok(sil.length === 1 && Math.abs(sil[0].start - 1) < 0.1 && Math.abs(sil[0].end - 2.5) < 0.1, `silence found at ${JSON.stringify(sil)}`);
-const sheet = await contactSheet(video, 'video', info.duration, { frames: 6 });
+const sheet = await contactSheet(video, info, { frames: 6 });
 ok(sheet.jpeg.length > 5000 && sheet.times.length === 6, `contact sheet ${sheet.jpeg.length} bytes`);
 
 console.log('3. project + edits');
@@ -112,11 +113,11 @@ voiceTone(4.0, 5.0, 160, 230);
 voiceTone(5.3, 5.36, 300, 300, 0.3);
 const vwords = [['Ένα', 0.2], ['δύο', 0.7], ['τρία.', 1.2], ['Τέσσερα', 2.3], ['πέντε', 3.0], ['έξι', 4.0], ['εφτά.', 4.5]].map(([text, t]) => ({ text, t }));
 const heard = vc.analyzeVoice({ samples: voiceBuf, words: vwords, clips: [{ start: 0, end: 2, name: 'one' }, { start: 2.2, end: 5.5, name: 'two' }] });
-ok(heard.issues.rising.length === 1 && heard.issues.rising[0].t === 2.2, `the rising statement is found, measured over its whole clip as fish-videos does (${JSON.stringify(heard.issues.rising)})`);
+ok(heard.issues.rising.length === 1 && heard.issues.rising[0].t === 2.2, `the rising statement is found, measured over its whole clip as in story projects (${JSON.stringify(heard.issues.rising)})`);
 ok(heard.issues.pauses.length === 1 && heard.issues.pauses[0].word === 'πέντε', 'the pause without a comma is found');
 ok(heard.issues.bursts.length === 1, 'the click after the voice is found');
 ok(/Endings that go UP/.test(vc.describeVoice(heard, 'test')), 'the report names the problem');
-// The fish-videos limits (gaps.mjs, pick-take.mjs): a comma and a «·» read straight through, a yes/no question that
+// The limits of story projects (gaps.mjs, pick-take.mjs): a comma and a «·» read straight through, a yes/no question that
 // falls, a question with a question word that falls like a statement (fine), a lone dash as a pause mark.
 voiceBuf.fill(0);
 voiceTone(0.2, 1.7, 160, 160);

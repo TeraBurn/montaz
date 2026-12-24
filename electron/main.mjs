@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer } from '../server/index.mjs';
+import { isAppLink } from '../core/assistants.mjs';
 import { stopLight } from '../core/light.mjs';
 import { MEDIA_EXT } from '../core/media.mjs';
 import { createUpdater } from './updater.mjs';
@@ -105,6 +106,14 @@ if (renderArg) {
     },
     showItem: async ({ path: p }) => {
       if (p && fs.existsSync(p)) shell.showItemInFolder(p);
+      return true;
+    },
+    // Is Claude or ChatGPT here? The system knows which program opens their links.
+    assistants: async () => ({ claude: !!app.getApplicationNameForProtocol('claude://'), chatgpt: !!app.getApplicationNameForProtocol('codex://') }),
+    // Opens one of them in a folder with a message written, not sent (core/assistants.mjs makes the link). No other links.
+    openAssistant: async ({ link }) => {
+      if (!isAppLink(link)) throw new Error('Montaz can open Claude or ChatGPT.');
+      await shell.openExternal(link);
       return true;
     },
     // Opens an exported video, a picture or a folder with the system's own app; never a program or script.

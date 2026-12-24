@@ -3,7 +3,7 @@
 // fish, a person and a ruler for size, a darker tint over the water, and free drawings (SVG/HTML written per video).
 //
 // Each one is the HTML of a graphic clip. It is drawn in reference pixels (1080×1920 for portrait, 1920×1080 for
-// landscape) inside a box scaled to the frame, so positions read like the fish-videos code. Time comes only from
+// landscape) inside a box scaled to the frame, so positions read like a story project's code. Time comes only from
 // window.onFrame(t) (seconds from the clip's start); nothing uses timers, and nothing uses blend modes, which are
 // slow to export. Times inside (at, litAt…) are seconds from the clip's start.
 
@@ -33,7 +33,7 @@ const js = (v) => JSON.stringify(v).replace(/</g, '\\u003c');
 // CSS colours only (no url(), no quotes): they go into style attributes and scripts.
 const color = (c, d) => (typeof c === 'string' && /^[#a-z0-9(),.%\s-]+$/i.test(c) && !/url/i.test(c) ? c : d);
 
-// Shared helpers inside a graphic: fit() scales the reference box to the frame, ap() is fish-videos' appear()
+// Shared helpers inside a graphic: fit() scales the reference box to the frame, ap() is the story project's appear()
 // (0 → 1 over d seconds from at, eased out), io() eases in and out, rnd() is a fixed sequence.
 const LIB = (refW, seed = 11) =>
   `var R=document.getElementById('r');function fit(){var k=innerWidth/${refW};if(k>0)R.style.transform='scale('+k+')'}fit();var NS='http://www.w3.org/2000/svg';function el(p,n,a){var e=document.createElementNS(NS,n);for(var k in a)e.setAttribute(k,a[k]);p.appendChild(e);return e}function cl(x){return x<0?0:x>1?1:x}function eo(x){return x>=1?1:(1-Math.pow(2,-10*x))/(1-Math.pow(2,-10))}function ap(t,at,d){return eo(cl((t-at)/(d||.6)))}function io(x){x=cl(x);return x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2}var s=${seed};function rnd(){s=(s*9301+49297)%233280;return s/233280}`;
@@ -51,7 +51,7 @@ const sans = (ctx) => `'${ctx.fonts.sans || 'Commissioner Variable'}',sans-serif
 
 // ---------- the card ----------
 
-/** A dark rounded card that rises in (fish-videos Panel). x, y = its top left; w, h its size. */
+/** A dark rounded card that rises in (the story project's Panel). x, y = its top left; w, h its size. */
 export function panelHtml(o, ctx) {
   const card = color(o.background, ctx.colors.card || 'rgba(4,28,46,0.8)');
   const k = o.dim ? 0.45 : 1;
@@ -177,7 +177,7 @@ const drawing = (g, ctx) => {
     `var D=document.getElementById('dw'),inner=window.onFrame,anim=${js(anim)};window.onFrame=function(t,d){fit();var p=anim==='none'?1:ap(t,0,anim==='pop'?.4:.6);D.style.opacity=p.toFixed(3);D.style.transform=anim==='rise'?'translateY('+((1-p)*50).toFixed(1)+'px)':anim==='pop'?'scale('+(.85+.15*p).toFixed(3)+')':'none';if(inner)try{inner(t,d)}catch(e){}};`);
 };
 
-// ---------- the drawings fish-videos reuses from story to story (Boat, Net, Longline, Handline, HandNet, Crab,
+// ---------- the drawings that sea stories reuse (Boat, Net, Longline, Handline, HandNet, Crab,
 // Shrimp, Lens, Decline, LifeBar, Reeds, Shell), with the same shapes, colours and motion. x, y mean what they mean
 // there: the boat's waterline middle, the net's top left, a shell's centre; a crab, a shrimp, a lens, the decline
 // curve and a life bar are boxes whose top left is x, y (so they also fit in a card). ----------

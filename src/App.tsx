@@ -1,16 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
-import { api } from './api';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { api, thumbUrl } from './api';
 import { Editor } from './Editor';
-import { fail, flushSave, openProject, refresh, setState, startEvents, toast, useStore } from './store';
+import { fail, flushSave, openProject, refresh, seek, setState, startEvents, toast, useStore } from './store';
 import { openProjectFile } from './files';
 import { SHORTCUTS } from './Editor';
 import { UpdatePill, UpdateQuestion, UpdatesSection } from './Updates';
 import { startUpdatePolling } from './update-state';
-import { Field, Fold, Icon, Modal, fmt, useT } from './ui';
-import { ClaudeButton, ElevenLabsStatus, MadeBy, StatusPanel, TeraburnLink } from './Status';
+import { Field, Fold, Icon, Modal, day, fmt, useT } from './ui';
+import { AiButton, ElevenLabsStatus, MadeBy, TeraburnLink } from './Status';
 import { TranscriptionSection } from './Transcription';
 import { ComputerDialog, gigabytes, spell } from './Computer';
+import { Connect } from './Connect';
+import { NewFilm } from './NewFilm';
 import { exportSettings, FORMATS } from '../shared/model.js';
+import { checkTimeline, tellFinding } from '../shared/check.js';
 
 function Home() {
   const t = useT();
@@ -35,7 +38,7 @@ function Home() {
         <span className="grow" />
         <UpdatePill />
         <button onClick={() => api.setConfig({ language: lang === 'el' ? 'en' : 'el' }).then(() => setState({ lang: lang === 'el' ? 'en' : 'el' }))}>{lang === 'el' ? 'EN' : 'ΕΛ'}</button>
-        <ClaudeButton />
+        <AiButton />
         <button onClick={() => setState({ dialog: 'computer' })}><Icon name="chip" /> {t('Computer')}</button>
         <button onClick={() => setState({ dialog: 'settings' })}><Icon name="gear" /> {t('Settings')}</button>
       </header>
@@ -44,7 +47,8 @@ function Home() {
           <h1>{t('Projects')}</h1>
           <span className="grow" />
           {native.includes('pickOpen') && <button onClick={() => openProjectFile('project')} title={t('Open a .montaz file (it is copied in as a new project)')}><Icon name="folder" /> {t('Open file…')}</button>}
-          <button className="primary" onClick={() => setState({ dialog: 'new' })}><Icon name="plus" /> {t('New project')}</button>
+          <button onClick={() => setState({ dialog: 'new' })}><Icon name="plus" /> {t('New project')}</button>
+          <button className="primary" onClick={() => setState({ dialog: 'film' })}><Icon name="anim" /> {t('New video with AI')}</button>
         </div>
         {config && (
           <p className="dim where">
@@ -53,15 +57,17 @@ function Home() {
           </p>
         )}
         <UpdateQuestion />
-        {!projects.length && <p className="empty">{t('No projects yet. Create your first one, or ask Claude to create it.')}</p>}
+        {!projects.length && <p className="empty">{t('No projects yet. Let an AI app make your first video, or start an empty project.')}</p>}
         <div className="grid">
           {projects.map((p) => (
             <article key={p.id} onDoubleClick={() => openProject(p.id).catch(fail)}>
               <button className="cover" onClick={() => openProject(p.id).catch(fail)} aria-label={`${t('Open')} ${p.name}`}>
-                <span style={{ aspectRatio: `${p.width} / ${p.height}` }} />
+                <span style={{ aspectRatio: `${p.width} / ${p.height}` }}>
+                  {p.cover && <img src={thumbUrl(p.id, p.cover.asset, p.cover.at)} className={p.cover.full ? '' : 'part'} loading="lazy" alt="" draggable={false} onError={(e) => (e.currentTarget.hidden = true)} />}
+                </span>
               </button>
               <b>{p.name}</b>
-              <span className="dim">{p.width}×{p.height} · {fmt(p.duration)} · {new Date(p.modified).toLocaleDateString()}</span>
+              <span className="dim">{p.width}×{p.height} · {fmt(p.duration)} · {day(p.modified)}</span>
               <div>
                 <button className="link" onClick={() => openProject(p.id).catch(fail)}>{t('Open')}</button>
                 <button className="link" onClick={() => duplicate(p.id, p.name)}>{t('Duplicate')}</button>
@@ -144,7 +150,7 @@ function Settings({ close }: { close: () => void }) {
               const { config: c } = await api.setConfig({ workspace: dir });
               setState({ config: c });
               refresh().catch(fail);
-              toast(t('Projects folder changed. Restart Montaz so live updates from Claude follow it.'));
+              toast(t('Projects folder changed. Restart Montaz so live updates from the AI follow it.'));
             } catch (e) {
               fail(e);
             }
@@ -159,38 +165,9 @@ function Settings({ close }: { close: () => void }) {
   );
 }
 
-function Connect({ close }: { close: () => void }) {
-  const lang = useStore((s) => s.lang);
-  const t = useT();
-  const [info, setInfo] = useState<{ appRoot: string; mcp: { command: string; args: string[]; env?: Record<string, string> } } | null>(null);
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    fetch('/api/state', { headers: { 'x-montaz-token': new URLSearchParams(location.search).get('token') || '' } }).then((r) => r.json()).then(setInfo).catch(fail);
-  }, []);
-  const snippet = info ? JSON.stringify({ mcpServers: { montaz: info.mcp } }, null, 2) : '…';
-  const el = lang === 'el';
-  return (
-    <Modal title={t('Connect Claude')} onClose={close} width={620}>
-      <StatusPanel />
-      <ol className="steps">
-        <li>{el ? 'Άνοιξε την εφαρμογή Claude στον υπολογιστή και πήγαινε στην καρτέλα Code.' : 'Open the Claude desktop app and go to the Code tab.'}</li>
-        <li>{el ? 'Άνοιξε εκεί τον φάκελο του Montaz:' : 'Open the Montaz folder there:'} <code>{info?.appRoot}</code></li>
-        <li>{el ? 'Το Claude βρίσκει μόνο του τη σύνδεση (αρχείο .mcp.json) — αποδέξου την όταν ρωτήσει.' : 'Claude finds the connection by itself (the .mcp.json file) — accept it when asked.'}</li>
-        <li>{el ? 'Ρώτα: «Βλέπεις τα projects μου στο Montaz;»' : 'Ask: "Can you see my Montaz projects?"'}</li>
-      </ol>
-      <p className="hint">{el ? 'Για άλλες εφαρμογές AI με MCP (Claude Desktop chat, ChatGPT, Cursor…) πρόσθεσε αυτή τη ρύθμιση:' : 'For other AI apps that support MCP (Claude Desktop chat, ChatGPT, Cursor…) add this configuration:'}</p>
-      <pre className="code">{snippet}</pre>
-      <p className="hint">{el ? 'Το Montaz δεν χρειάζεται να είναι ανοιχτό για να δουλέψει το Claude. Αν είναι, βλέπεις τις αλλαγές ζωντανά — και κάθε αλλαγή του AI μπαίνει στο Ιστορικό για αναίρεση.' : 'Montaz does not have to be open for Claude to work. If it is, you watch the changes live — and every AI change lands in History so you can undo it.'}</p>
-      <footer>
-        <button onClick={() => navigator.clipboard.writeText(snippet).then(() => setCopied(true))}><Icon name="copy" /> {copied ? t('Copied') : t('Copy')}</button>
-        <button className="primary" onClick={close}>{t('Close')}</button>
-      </footer>
-    </Modal>
-  );
-}
-
 function ExportDialog({ close }: { close: () => void }) {
   const t = useT();
+  const lang = useStore((s) => s.lang);
   const project = useStore((s) => s.project)!;
   const native = useStore((s) => s.native);
   const [quality, setQuality] = useState('standard');
@@ -206,6 +183,7 @@ function ExportDialog({ close }: { close: () => void }) {
     api.estimate(project.id, exportSettings(quality, project)).then((g) => on && setGuess(g)).catch(() => {});
     return () => void (on = false);
   }, [quality, project.id]);
+  const wrong = useMemo(() => checkTimeline(project), [project]);
   const timer = useRef(0);
   useEffect(() => () => clearInterval(timer.current), []);
   const start = async () => {
@@ -250,6 +228,12 @@ function ExportDialog({ close }: { close: () => void }) {
         <p className="hint">{sizeOf(exportSettings(quality, project).scale || 1)} · {project.fps} fps · MP4 (H.264 + AAC)</p>
         {guess && <p className="hint">{t('On this computer about')} <b>{spell(guess.seconds, t)}</b>{guess.length > 20 && <>, {gigabytes(guess.bytes)}</>}{!guess.sure && <> ({t('a first guess')})</>}</p>}
         {guess && !guess.room.ok && <p className="error">{t('There is not enough room for it on')} {guess.room.disk}: {gigabytes(guess.room.need)} {t('are needed,')} {gigabytes(guess.room.free)} {t('are free.')}</p>}
+        {wrong.length > 0 && (
+          <Fold title={t('Worth a look first')} state={wrong.length === 1 ? tellFinding(wrong[0], lang) : `${wrong.length} ${t('places')}`}>
+            <div className="findings">{wrong.slice(0, 12).map((f, i) => <button key={i} className="link" onClick={() => { seek(f.at); close(); }}>{tellFinding(f, lang)}</button>)}</div>
+            <p className="hint">{t('Click one to go there. If it is meant so, just export.')}</p>
+          </Fold>
+        )}
         {hasWords && <label className="check"><input type="checkbox" checked={withSrt} onChange={(e) => setWithSrt(e.target.checked)} /> {t('Also save subtitles (.srt) next to the video')}</label>}
         <footer><button onClick={close}>{t('Cancel')}</button><button className="primary" onClick={start}><Icon name="download" /> {t('Start export')}</button></footer>
       </>}
@@ -315,6 +299,7 @@ export function App() {
       {dialog === 'settings' && <Settings close={close} />}
       {dialog === 'computer' && <ComputerDialog close={close} />}
       {dialog === 'connect' && <Connect close={close} />}
+      {dialog === 'film' && <NewFilm close={close} />}
       {dialog === 'export' && <ExportDialog close={close} />}
       {dialog === 'keys' && <Keys close={close} />}
       {note && <div className={'toast ' + note.kind} role="status" onClick={() => setState({ toast: null })}>{note.text}</div>}

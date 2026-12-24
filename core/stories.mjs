@@ -1,4 +1,4 @@
-// Reads a narrated story made by the fish-videos project (Remotion): its timeline (scenes, one voice clip per
+// Reads a narrated story made in a story project (Remotion, with video/ and fish/ in it): its timeline (scenes, one voice clip per
 // sentence, word times, subtitle cues), the photos, the brand pictures and the fish's names. Read only: nothing
 // in that folder is changed; make_story imports the files into a Montaz project.
 import fs from 'node:fs';
@@ -12,7 +12,7 @@ const exists = (f) => f && fs.existsSync(f);
 /** Lists the fish that have a timeline for a video kind ("short" or "youtube"). */
 export function listFishStories(root) {
   const dir = path.join(resolvePath(root), 'video', 'src', 'fish');
-  if (!fs.existsSync(dir)) throw new Error(`No fish-videos project in "${root}" (expected video/src/fish).`);
+  if (!fs.existsSync(dir)) throw new Error(`No story project in "${root}" (expected video/src/fish).`);
   return fs
     .readdirSync(dir)
     .filter((f) => /^[a-z0-9-]+$/.test(f))
@@ -25,7 +25,7 @@ export function readFishStory(root, fish, video = 'short') {
   if (!['short', 'youtube'].includes(video)) throw new Error('video is "short" or "youtube".');
   const base = resolvePath(root);
   const tlFile = path.join(base, 'video', 'src', 'fish', fish, `${video}.timeline.json`);
-  if (!fs.existsSync(tlFile)) throw new Error(`No ${video} timeline for "${fish}" (${tlFile}). Narrate it first in fish-videos.`);
+  if (!fs.existsSync(tlFile)) throw new Error(`No ${video} timeline for "${fish}" (${tlFile}). Narrate it first there.`);
   const tl = JSON.parse(fs.readFileSync(tlFile, 'utf8'));
   const fps = tl.fps || 30;
   const pub = path.join(base, 'video', 'public');
@@ -100,7 +100,7 @@ export function readFishStory(root, fish, video = 'short') {
 }
 
 /** "Τον λένε κακαρέλο, ή αλλιώς χαρατζίδα." → "ή αλλιώς χαρατζίδα" */
-/** Greek letters to the Latin spelling fish-videos uses for photo names (Δράκαινα → drakaina, Βλάχος → vlachos). */
+/** Greek letters to the Latin spelling story projects use for photo names (Δράκαινα → drakaina, Βλάχος → vlachos). */
 const LATIN = { α: 'a', β: 'v', γ: 'g', δ: 'd', ε: 'e', ζ: 'z', η: 'i', θ: 'th', ι: 'i', κ: 'k', λ: 'l', μ: 'm', ν: 'n', ξ: 'x', ο: 'o', π: 'p', ρ: 'r', σ: 's', ς: 's', τ: 't', υ: 'i', φ: 'f', χ: 'x', ψ: 'ps', ω: 'o' };
 const latin = (s) => [...String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()].map((c) => LATIN[c] ?? c).join('').replace(/[^a-z]/g, '');
 const plain = (f) => path.basename(f, path.extname(f)).toLowerCase().replace(/ch/g, 'x').replace(/y/g, 'i').replace(/-\d+$/, '').replace(/[^a-z]/g, '');

@@ -7,7 +7,7 @@ import { Timeline, deleteSelection, splitAtPlayhead } from './Timeline';
 import { UpdatePill } from './Updates';
 import { changeLight, useLights } from './light';
 import type { Asset, Clip, Grade, NoiseReport, Project, Repairs } from './types';
-import { Color, Field, Icon, Num, Slider, fmt, useT } from './ui';
+import { Color, Field, Icon, Num, Slider, day, fmt, useT } from './ui';
 import { CAPTION_PRESETS, CAPTION_PRESET_NOTES, FONTS, FORMATS, TEXT_PRESETS, TRANSITIONS, TRANSITION_TYPES, addClip, captionLines, duplicateClips, findClip, formatOf, groupIds, pictureRect, projectDuration, rewriteWords, setFormat, rampClip, trackTransitions, motionHere, placeClip, transformAt, updateClip } from '../shared/model.js';
 import { RAMP_MAX, RAMP_MIN, localAt, rampMoment, sourceAt, speedAtSource } from '../shared/speed.js';
 import { keyLocal } from '../shared/motion.js';
@@ -16,7 +16,7 @@ import { onUntouched, recipeOf, sameRecipe } from '../shared/repair.js';
 import { onOriginal, smoothState } from '../shared/smooth.js';
 import { GRADE } from '../shared/colour.js';
 import { CLEAN_PRESETS } from '../shared/clean.js';
-import { ClaudeButton } from './Status';
+import { AiButton } from './Status';
 import { AskPanel } from './Ask';
 import { progressText, readyToTranscribe, useWhisperProgress } from './Transcription';
 
@@ -565,7 +565,7 @@ function HistoryPanel({ project }: { project: Project }) {
         {versions?.map((v) => (
           <div key={v.id}>
             <span className={'badge ' + v.source}>{v.source === 'ai' ? 'AI' : '•'}</span>
-            <div><b>{v.label}</b><i>{new Date(v.time).toLocaleString()}</i></div>
+            <div><b>{v.label}</b><i>{day(v.time, true)}</i></div>
             <button className="link" onClick={() => restore(v.id)}>{t('Restore')}</button>
           </div>
         ))}
@@ -1198,7 +1198,7 @@ export const SHORTCUTS: [string, string][] = [
 
 // ---------- the editor ----------
 
-const PANELS: [string, string, string][] = [['media', 'media', 'Media'], ['text', 'text', 'Text'], ['captions', 'captions', 'Captions'], ['voice', 'voice', 'Voice'], ['ask', 'plug', 'Claude'], ['history', 'history', 'History']];
+const PANELS: [string, string, string][] = [['media', 'media', 'Media'], ['text', 'text', 'Text'], ['captions', 'captions', 'Captions'], ['voice', 'voice', 'Voice'], ['ask', 'anim', 'AI'], ['history', 'history', 'History']];
 
 export function Editor() {
   const t = useT();
@@ -1245,7 +1245,7 @@ export function Editor() {
         <span className="dim" title={t('Every change is saved automatically.')}>{saveState === 'saved' ? '✓ ' + t('Saved') : t('Saving…')}</span>
         <span className="grow" />
         <UpdatePill />
-        <ClaudeButton compact />
+        <AiButton compact />
         <button className="icon" onClick={() => setState({ dialog: 'computer' })} title={t('This computer')}><Icon name="chip" /></button>
         <button className="icon" onClick={() => setState({ dialog: 'settings' })} title={t('Settings')}><Icon name="gear" /></button>
         <button className="primary" onClick={() => (projectDuration(project) > 0 ? setState({ dialog: 'export' }) : toast(t('The timeline is empty.')))}><Icon name="download" /> {t('Export')}</button>

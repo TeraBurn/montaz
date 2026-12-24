@@ -72,7 +72,7 @@
 
 ## 0.5.3
 
-- Fish stories no longer lay the underwater sound under the narration: in headphones it was heard as a crackle behind the voice (fish-videos removed it too). A look can still ask for one with `ambience: {file, volume}`.
+- Sea stories no longer lay the underwater sound under the narration: in headphones it was heard as a crackle behind the voice. A look can still ask for one with `ambience: {file, volume}`.
 
 **Background noise out of a voice**
 - Select a clip with sound: the inspector has **Background noise**. *Check for noise* listens to the pauses between the words and says what is there (mains hum 50/60 Hz, hiss and fans, low rumble and wind, crackle and clicks, clipping) and how loud it is under the voice, and marks the cleaning to use.
@@ -88,14 +88,14 @@
 
 (0.5.0 was never released: its Mac build failed.)
 
-**Fish videos come out as in fish-videos** (from rebuilding the sand smelt's Short)
+**Stories come out as in the Remotion project they were first made in** (from rebuilding one of them)
 - Photos keep the size asked for: Montaz measures the visible part of a cut-out photo (its transparent margin does not count), so a fish is made smaller only when its body would really leave the frame.
 - A scene with no photo given shows the fish's own photo (the one named after it, e.g. Atherina.webp), not its prey. Photos can be named with or without the extension.
-- Photos in a scene can appear and leave on a word or a time (`at`, `until`) and swim in from another place (`from`, `moveAt`, `moveUntil`, `ease`), with fish-videos' easing curves. The water surface can come and go too.
+- Photos in a scene can appear and leave on a word or a time (`at`, `until`) and swim in from another place (`from`, `moveAt`, `moveUntil`, `ease`), with the same easing curves. The water surface can come and go too.
 - The seabed takes a place and a size: `{kind: "sand", y: 1240}`, `{kind: "algae", count: 34, height: 380}`.
 - Times relative to the scene: `"+2.5"`. Words with an apostrophe («Γι' αυτό») are found as spoken.
-- A seabed can list its parts each with its own options: `{kinds: [{kind: "sand", y: 1240}, {kind: "algae", count: 34, height: 380}]}`. A shoal with a time fades in over 20 frames from 8 frames before it, as in fish-videos (`fadeIn` on any drawing to choose).
-- Maps as in fish-videos' MedMap: `bounds` (zoom 1 shows that area, so the same zoom numbers), the Suez route by name with the fish swimming along it, the canal lighting up, rotated and sized sea labels, labels and the route drawn with the same timing, widths and dashes. Times like `"σουεζ+1.33"` (a word plus seconds).
+- A seabed can list its parts each with its own options: `{kinds: [{kind: "sand", y: 1240}, {kind: "algae", count: 34, height: 380}]}`. A shoal with a time fades in over 20 frames from 8 frames before it, as there (`fadeIn` on any drawing to choose).
+- Maps as in that project's MedMap: `bounds` (zoom 1 shows that area, so the same zoom numbers), the Suez route by name with the fish swimming along it, the canal lighting up, rotated and sized sea labels, labels and the route drawn with the same timing, widths and dashes. Times like `"σουεζ+1.33"` (a word plus seconds).
 - «Γι'» as a start or end word is that word, never the start of «για» or «γιατί».
 - `make_story` with `patch: true` changes only the scenes given and keeps the rest. `alt: ""` on the reveal leaves out the «ή αλλιώς» chip.
 
@@ -106,11 +106,11 @@
 - "Teraburn" in the top bar and in "made by" links to teraburn.com (the English page when the app is in English).
 
 **Fish videos made in Montaz, handed over as before**
-- The drawings the fish videos reuse from story to story are built in (`make_story` scenes, `draw`): a fishing boat that rocks on the surface, a trawl net (it can drift across), a longline whose hooks appear as it is laid, a handline, a hand net that dips, a crab, a shrimp, a lens with plankton, a shrimp or a worm, a falling population curve, a bar for a life span, swaying reeds, and mussels, oysters and venus clams that can crack open. Same shapes, colours and motion as in fish-videos; the crab, shrimp, lens, curve and bar also fit in a card.
-- `check_voice` now measures exactly as fish-videos' `pick-take.mjs --rise` and `gaps.mjs`: the end of a statement must fall (−6 to −18 semitones; above −4 needs another take); a yes/no question must rise by 5 or more, while «Πώς…;», «Τι…;» fall like statements; a cut is 0.25 s of silence between words with no punctuation, or more pauses in a sentence than it has marks; a comma, «·» or «:» needs 0.1 s of silence and a stop, «;», «!» or «?» 0.2 s. A sentence clip is measured whole, as there. On the greater weever's YouTube video both list the same three sentences with the same numbers.
-- `deliver` (MCP, via `more`): the Short and the YouTube project go into `<folder>\<fish>\` as fish-videos' `deliver.mjs` leaves them — "Δράκαινα – Short.mp4", "Δράκαινα – YouTube.mp4" (4K), "… υπότιτλοι.srt", the two text files from fish-videos with the YouTube chapters from the timeline, and `Φωνή\` with the narration as MP3 at −16 LUFS (whole, and by section for YouTube) and its text. It refuses while `check_voice` finds a cut or punctuation read straight through. fish-videos is only read.
+- The drawings sea stories reuse are built in (`make_story` scenes, `draw`): a fishing boat that rocks on the surface, a trawl net (it can drift across), a longline whose hooks appear as it is laid, a handline, a hand net that dips, a crab, a shrimp, a lens with plankton, a shrimp or a worm, a falling population curve, a bar for a life span, swaying reeds, and mussels, oysters and venus clams that can crack open. Same shapes, colours and motion as in the Remotion project; the crab, shrimp, lens, curve and bar also fit in a card.
+- `check_voice` now measures exactly as that project's `pick-take.mjs --rise` and `gaps.mjs`: the end of a statement must fall (−6 to −18 semitones; above −4 needs another take); a yes/no question must rise by 5 or more, while «Πώς…;», «Τι…;» fall like statements; a cut is 0.25 s of silence between words with no punctuation, or more pauses in a sentence than it has marks; a comma, «·» or «:» needs 0.1 s of silence and a stop, «;», «!» or «?» 0.2 s. A sentence clip is measured whole, as there. On a real narration both list the same three sentences with the same numbers.
+- `deliver` (MCP, via `more`): the Short and the YouTube project go into `<folder>\<fish>\` as that project's `deliver.mjs` leaves them — "Name – Short.mp4", "Name – YouTube.mp4" (4K), "… υπότιτλοι.srt", the two text files from the story project with the YouTube chapters from the timeline, and `Φωνή\` with the narration as MP3 at −16 LUFS (whole, and by section for YouTube) and its text. It refuses while `check_voice` finds a cut or punctuation read straight through. The story project is only read.
 - A story for YouTube keeps its subtitles with the project (not on the picture), for the .srt and for `check_voice`.
-- `render_frames` with `times: "sentences"`: a still at the end of every sentence, in sheets of twelve, as fish-videos' `stills.mjs`.
+- `render_frames` with `times: "sentences"`: a still at the end of every sentence, in sheets of twelve, as that project's `stills.mjs`.
 
 ## 0.3.0
 
@@ -121,7 +121,7 @@
 - Files and folders whose accented names were saved on a Mac (Unicode NFD, common on OneDrive) now open when typed normally, in every tool that takes a path.
 
 **The same video in another language**
-- `translate_story` (MCP, via `more`): Claude translates a story made with `make_story` scene by scene; ElevenLabs reads every sentence again with the same voice (`eleven_v3`, with the language code), and a new project, e.g. "Κακαρέλος – Short (EN)", gets the same scenes, photos, rings, seabed, cards and map laid out on the new voice's words, with the texts on screen and the subtitles in the new language. `dryRun` first counts the ElevenLabs characters, so nothing is spent before you agree. The original stays as it was.
+- `translate_story` (MCP, via `more`): Claude translates a story made with `make_story` scene by scene; ElevenLabs reads every sentence again with the same voice (`eleven_v3`, with the language code), and a new project, e.g. "The harbour – Short (EN)", gets the same scenes, photos, rings, seabed, cards and map laid out on the new voice's words, with the texts on screen and the subtitles in the new language. `dryRun` first counts the ElevenLabs characters, so nothing is spent before you agree. The original stays as it was.
 
 **Who is connected**
 - The top bar shows when Claude is connected: a green dot and "Claude connected", with the last thing it did in the tooltip. The Connect window lists the connected AI apps (several Claude sessions too). Settings shows, under the ElevenLabs key, whether the key works, the plan and how many characters are left this month. Each running MCP server keeps a small file in `~/.montaz/clients`; nothing leaves the computer except the account check, which goes to ElevenLabs only.
@@ -138,8 +138,8 @@
 - The MCP server lists its 14 main tools in full and reaches the other 26 through one tool, `more` (it shows a tool's parameters on request). What every message carries went from about 43,000 to about 18,000 characters. `MONTAZ_ALL_TOOLS=1` lists every tool in full.
 - `add_clips` / `update_clips` take a project's text styles by name (`preset: "label-yellow"`); a misspelt style field is now reported instead of ignored.
 
-**Stories in scenes ("Τα Ψάρια της Μεσογείου" style)**
-- `make_story` (MCP): a video in scenes from data — per scene an ocean mood, photos, a headline, labels and rings, each appearing on a spoken word. It can open a story straight from a fish-videos project (scenes, each line's voice with word times, subtitles, photos, icon, thumbnail), or work from a narration, its SRT and photos.
+**Stories in scenes**
+- `make_story` (MCP): a video in scenes from data — per scene an ocean mood, photos, a headline, labels and rings, each appearing on a spoken word. It can open a story straight from a Remotion story project (scenes, each line's voice with word times, subtitles, photos, icon, thumbnail), or work from a narration, its SRT and photos.
 - Built-in look `ocean`: drawn underwater scene with five moods (light rays, specks, bubbles), Commissioner and Literata fonts (Greek included), rounded labels that pop in, serif headlines that rise, the name reveal, a "full video" card and an app card; sound levelled to −14 LUFS.
 - Photos can swim gently (`swim`), be mirrored (`flip`) and cast a shadow; the Inspector has a slider and checkboxes for them.
 - New clip type `ring`: a circle or ellipse on a spot of a photo that follows the photo as it moves; drag it in the preview, change its size, colour and line in the Inspector.
@@ -156,7 +156,7 @@
 - `check_voice` (MCP): hears the narration the way the fish videos are checked — statements whose pitch goes up at the end, pauses where the text has no punctuation, punctuation read straight through, clicks or breaths after the voice stops, sentences louder or quieter than the rest, and the pace.
 
 **Export**
-- `export_video` takes a folder as `output`: the file is named after the project ("Κακαρέλος – Short.mp4"), and a file already there is never replaced ("… (2).mp4").
+- `export_video` takes a folder as `output`: the file is named after the project ("The harbour – Short.mp4"), and a file already there is never replaced ("… (2).mp4").
 - New quality "4K": the frames are drawn at 2160 px on the short side (2160×3840 for a Short, 3840×2160 for YouTube), so text and graphics are sharp, not enlarged afterwards.
 - Faster: the next frame is drawn while the encoder takes the previous one (simple videos export about a quarter faster). On machines with 12 or more cores, long videos are drawn in parts by several processes at once and joined without encoding again (`workers` in the export job); the frame-accuracy test checks both ways.
 - A motion graphic that started before the page had its size (the first frames of an export) is started again once it has one: the first scene of an export no longer misses its light rays, specks and bubbles.

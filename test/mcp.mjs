@@ -60,18 +60,20 @@ const call = async (name, args = {}) => {
 const tools = await client.listTools();
 listed = new Set(tools.tools.map((t) => t.name));
 console.log(`${tools.tools.length} tools: ${[...listed].join(', ')}`);
-// What every message carries: the listed tools and the instructions. Keep it small (it was ~43,000 characters;
-// 20,338 since import ranges and music ducking).
+// What every message carries: the listed tools and the instructions. Keep it small (it was ~43,000 characters, then
+// ~20,300; 17,900 since the ready commands took over what a new video needs).
 const carried = JSON.stringify(tools.tools).length + (client.getInstructions() || '').length;
 console.log(`Tool list + instructions: ${carried} characters`);
-if (!packaged && (carried > 20500 || tools.tools.length > 16)) throw new Error(`The tool list grew to ${carried} characters / ${tools.tools.length} tools`);
+if (!packaged && (carried > 18500 || tools.tools.length > 16)) throw new Error(`The tool list grew to ${carried} characters / ${tools.tools.length} tools`);
+// Some AI apps read the first 512 characters of the instructions and no more: they must say where to begin.
+if (!/start_video[\s\S]*"more"/.test((client.getInstructions() || '').slice(0, 512))) throw new Error('The first 512 characters of the instructions should name start_video and more');
 if (!packaged) {
   const help = await call('more', { tool: 'save_look' });
   if (!/args:\n- name: string/.test(help.txt) || !/- base\?/.test(help.txt)) throw new Error('more without args should list the parameters');
   const bad = await call('more', { tool: 'split_clip', args: { at: 'x' }, __expectError: true });
   if (!/Wrong args/.test(bad.txt)) throw new Error('more should check the args');
 }
-await call('create_project', { name: 'Ψάρια της Μεσογείου', format: '9:16' });
+await call('create_project', { name: 'Ψάρια του Κόσμου', format: '9:16' });
 const imp = await call('import_media', { paths: [clip] });
 const asset = imp.txt.match(/- (a\w+) \|/)[1];
 await call('look_at_media', { asset, frames: 4 });
@@ -117,7 +119,7 @@ await call('restore_version', { project: pid, versionId: versions.txt.match(/- (
 
 // A whole video from existing material, in a folder whose name is stored decomposed (NFD), as Macs and
 // OneDrive do; the tools are given the composed (NFC) spelling a person would type.
-const matDir = path.join(tmp, 'Ψάρια Μεσογείου'.normalize('NFD'), 'Γύλος'.normalize('NFD'));
+const matDir = path.join(tmp, 'Ψάρια Κόσμου'.normalize('NFD'), 'Γύλος'.normalize('NFD'));
 fs.mkdirSync(path.join(matDir, 'Φωνή'.normalize('NFD')), { recursive: true });
 const voiceFile = path.join(matDir, 'Φωνή'.normalize('NFD'), 'αφήγηση Short.mp3'.normalize('NFD'));
 await run(['-y', '-f', 'lavfi', '-i', 'sine=frequency=220:duration=9', '-c:a', 'libmp3lame', '-q:a', '6', voiceFile]);
@@ -128,12 +130,12 @@ for (const [i, c] of ['orange', 'yellow', 'red'].entries()) {
 const fishSrt = [[0.4, 2.2, 'Ο γύλος ζει στα βράχια.'], [2.2, 4.6, 'Είναι πολύχρωμος και γρήγορος.'], [4.6, 6.8, 'Τρώει μικρά καβουράκια.'], [6.8, 8.6, 'Μάθε κι άλλα στην εφαρμογή.']]
   .map(([a, b, t], i) => `${i + 1}\n00:00:0${Math.floor(a)},${String(Math.round((a % 1) * 1000)).padStart(3, '0')} --> 00:00:0${Math.floor(b)},${String(Math.round((b % 1) * 1000)).padStart(3, '0')}\n${t}\n`).join('\n');
 fs.writeFileSync(path.join(matDir, 'Γύλος – Short υπότιτλοι.srt'.normalize('NFD')), fishSrt);
-const typed = path.join(tmp, 'Ψάρια Μεσογείου', 'Γύλος'); // NFC, as typed
-const found = await call('find_material', { folder: path.join(tmp, 'Ψάρια Μεσογείου'), match: 'γύλος' });
+const typed = path.join(tmp, 'Ψάρια Κόσμου', 'Γύλος'); // NFC, as typed
+const found = await call('find_material', { folder: path.join(tmp, 'Ψάρια Κόσμου'), match: 'γύλος' });
 if (!found.txt.includes('Γύλος – Short υπότιτλοι.srt') || !found.txt.includes('gylos-2.png')) throw new Error('find_material did not list the NFD-named material');
 const read = await call('read_subtitles', { path: path.join(typed, 'Γύλος – Short υπότιτλοι.srt') });
 if (!read.txt.includes('2.2–4.6s  Είναι πολύχρωμος')) throw new Error('read_subtitles did not give times and text');
-await call('save_look', { name: 'Ψάρια', base: 'sea', brand: 'Τα Ψάρια της Μεσογείου', endCard: { title: 'Τα Ψάρια της Μεσογείου', pill: 'Δωρεάν εφαρμογή', url: 'example.org' } });
+await call('save_look', { name: 'Ψάρια', base: 'sea', brand: 'Τα Ψάρια του Κόσμου', endCard: { title: 'Τα Ψάρια του Κόσμου', pill: 'Δωρεάν εφαρμογή', url: 'example.org' } });
 const lk = await call('list_looks');
 if (!/Ψάρια \(based on sea\)/.test(lk.txt)) throw new Error('save_look / list_looks failed');
 const made = await call('make_narrated_video', {
@@ -149,13 +151,13 @@ const made = await call('make_narrated_video', {
 });
 if (!/Built "Γύλος – Short".*9\.\d+s/.test(made.txt) || !/Closing card from 6\.8s/.test(made.txt) || !/gylos-2\.png/.test(made.txt) || /Note:/.test(made.txt)) throw new Error('make_narrated_video result unexpected');
 const gp = await call('get_project', { project: 'Γύλος – Short' });
-for (const want of ['Τα Ψάρια της Μεσογείου', 'Το πιο πολύχρωμο ψάρι;', 'πολύχρωμος', 'Coris julis', 'Δωρεάν εφαρμογή', 'Μάθε κι άλλα στην εφαρμογή.']) if (!gp.txt.includes(want)) throw new Error(`built project lacks "${want}"`);
+for (const want of ['Τα Ψάρια του Κόσμου', 'Το πιο πολύχρωμο ψάρι;', 'πολύχρωμος', 'Coris julis', 'Δωρεάν εφαρμογή', 'Μάθε κι άλλα στην εφαρμογή.']) if (!gp.txt.includes(want)) throw new Error(`built project lacks "${want}"`);
 const gf = await call('render_frames', { project: 'Γύλος – Short', times: [1, 3, 5.5, 8] });
 gf.imgs.forEach((im, i) => fs.writeFileSync(path.join(process.env.MONTAZ_TEST_OUT || tmp, `mcp-narrated-${i}.jpg`), Buffer.from(im.data, 'base64')));
 await call('make_narrated_video', { look: 'nope', name: 'x', narration: voiceFile, photos: [voiceFile], __expectError: true }).catch(() => {});
 
-// A story narrated elsewhere (a small stand-in for the fish-videos project): scenes as data, labels and rings on words.
-const fv = path.join(tmp, 'fish-videos');
+// A story narrated elsewhere (a small stand-in for a story project): scenes as data, labels and rings on words.
+const fv = path.join(tmp, 'stories');
 const fpub = path.join(fv, 'video', 'public');
 for (const d of [path.join(fv, 'video', 'src', 'fish', 'rainbow-wrasse'), path.join(fpub, 'fish', 'rainbow-wrasse', 'short'), path.join(fpub, 'fish', 'rainbow-wrasse', 'photos'), path.join(fpub, 'brand'), path.join(fpub, 'audio'), path.join(fv, 'fish', 'rainbow-wrasse')]) fs.mkdirSync(d, { recursive: true });
 const lineTexts = ['Ο γύλος αλλάζει φύλο.', 'Έχει μια μαύρη κηλίδα και μια πορτοκαλί λωρίδα.', 'Τον λένε γύλο, ή αλλιώς ιουλίδα.', 'Μάθε κι άλλα.'];
@@ -222,7 +224,7 @@ const typo = await call('update_clips', { project: 'Ιστορία γύλου', 
 if (!/fontSzie/.test(typo.txt)) throw new Error('a misspelt style field should be named in the error');
 const nope = await call('add_clips', { project: 'Ιστορία γύλου', clips: [{ type: 'text', text: 'x', preset: 'nope' }], __expectError: true });
 if (!/Unknown text style "nope".*label-yellow/.test(nope.txt)) throw new Error('an unknown preset should list the styles');
-// Without the fish-videos project: a narration and its subtitles, scenes started by a spoken word.
+// Without a story project: a narration and its subtitles, scenes started by a spoken word.
 const plain = await call('make_story', {
   name: 'Απλή ιστορία', look: 'Ωκεανός', narration: voiceFile, subtitles: path.join(typed, 'Γύλος – Short υπότιτλοι.srt'), photos: [0, 1].map((i) => path.join(typed, `gylos-${i}.png`)),
   scenes: [{ start: 0, headline: { text: 'Γεια!' } }, { at: 'ειναι', chips: [{ text: 'πολύχρωμος', at: 'πολυχρωμος' }] }],
@@ -264,13 +266,13 @@ const cleaned = await call('clean_audio', { project: 'Ιστορία γύλου'
 if (!/^Cleaned with "hiss": \d+ clip\(s\), \d+ file\(s\)\. The originals are kept/.test(cleaned.txt)) throw new Error(`clean_audio result unexpected:\n${cleaned.txt}`);
 const back = await call('clean_audio', { project: 'Ιστορία γύλου', preset: 'original' });
 if (!/^Back to the original sound: \d+ clip/.test(back.txt)) throw new Error(`clean_audio original unexpected:\n${back.txt}`);
-// A still at the end of every sentence (fish-videos' stills.mjs), in sheets.
+// A still at the end of every sentence (a story project's stills.mjs), in sheets.
 const ends = await call('render_frames', { project: 'Ιστορία γύλου', times: 'sentences' });
-if (!/^\d+ sentence ends\. Frames at /.test(ends.txt) || !ends.imgs.length) throw new Error(`render_frames sentences unexpected:\n${ends.txt}`);
-// deliver: nothing while the voice check lists a cut or a run-through; else the files as fish-videos' deliver.mjs leaves them.
-const handed = await call('deliver', { projects: ['Ιστορία γύλου'], folder: path.join(tmp, 'Ψάρια Μεσογείου – Βίντεο'), quality: 'draft', __expectError: true });
+if (!/^\d+ sentence ends\. At [\d., ]+ s /.test(ends.txt) || !ends.imgs.length) throw new Error(`render_frames sentences unexpected:\n${ends.txt}`);
+// deliver: nothing while the voice check lists a cut or a run-through; else the files as a story project's deliver.mjs leaves them.
+const handed = await call('deliver', { projects: ['Ιστορία γύλου'], folder: path.join(tmp, 'Ψάρια Κόσμου – Βίντεο'), quality: 'draft', __expectError: true });
 if (/Cuts:|read straight through/.test(voice.txt)) {
-  if (!/^Not delivered/.test(handed.txt) || fs.existsSync(path.join(tmp, 'Ψάρια Μεσογείου – Βίντεο'))) throw new Error(`deliver should refuse with these voice faults:\n${handed.txt}`);
+  if (!/^Not delivered/.test(handed.txt) || fs.existsSync(path.join(tmp, 'Ψάρια Κόσμου – Βίντεο'))) throw new Error(`deliver should refuse with these voice faults:\n${handed.txt}`);
 } else {
   const job = handed.txt.match(/jobId "([^"]+)"/);
   const done = job ? await call('export_status', { jobId: job[1], wait: 55 }) : handed;

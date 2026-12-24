@@ -1,0 +1,6 @@
+# Made by Montaz: the connection of ChatGPT (Codex) with Montaz in this folder.
+[mcp_servers.montaz]
+command = "node"
+args = ["mcp/server.mjs"]
+startup_timeout_sec = 30
+tool_timeout_sec = 1800

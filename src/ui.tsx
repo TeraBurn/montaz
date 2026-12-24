@@ -1,22 +1,61 @@
 // Small shared pieces of the interface: translations, icons and form controls.
 import { useEffect, useState, type ReactNode } from 'react';
-import { useStore } from './store';
+import { getState, useStore } from './store';
 
 const el: Record<string, string> = {
+  // A new video with an AI app, and connecting one
+  'New video with AI': 'Νέο βίντεο με AI',
+  'Kind of video': 'Είδος βίντεο',
+  'A kind of mine': 'Δικό μου είδος',
+  'Name, for example: Beekeeping': 'Όνομα, π.χ. Μελισσοκομία',
+  'What such a video needs: what to show, what to leave out, music, length…': 'Τι θέλει ένα τέτοιο βίντεο: τι να δείχνει, τι να μένει έξω, μουσική, διάρκεια…',
+  'Montaz tells the AI how such a video is made: you need not explain it.': 'Το Montaz λέει στο AI πώς γίνεται ένα τέτοιο βίντεο: δεν χρειάζεται να το εξηγήσεις.',
+  Footage: 'Υλικό',
+  'Where is the footage?': 'Πού είναι τα βίντεο;',
+  'Drop a folder here, or choose it': 'Σύρε εδώ τον φάκελο με τα βίντεο, ή διάλεξέ τον',
+  "The folder's full path": 'Η πλήρης διαδρομή του φακέλου',
+  'Choose…': 'Διάλεξε…',
+  'Looking into the folder…': 'Κοιτάζω τον φάκελο…',
+  'No videos or pictures in this folder.': 'Δεν υπάρχουν βίντεο ή φωτογραφίες σε αυτόν τον φάκελο.',
+  'There is no such folder.': 'Δεν βρέθηκε αυτός ο φάκελος.',
+  'Name the folder with the footage, not a whole disk.': 'Διάλεξε τον φάκελο με τα βίντεο, όχι ολόκληρο δίσκο.',
+  'Anything else you want, in your own words (you may leave it empty)': 'Ό,τι άλλο θέλεις, με δικά σου λόγια (μπορείς να το αφήσεις κενό)',
+  'What I always like in these videos': 'Τι μου αρέσει σε αυτά τα βίντεο',
+  'nothing yet': 'τίποτα ακόμα',
+  'For example: up to ten minutes, calm music, few titles': 'Π.χ. έως δέκα λεπτά, ήρεμη μουσική, λίγοι τίτλοι',
+  'It stays on this computer. Your AI app reads it when it begins such a video, and adds to it when you correct its taste.': 'Μένουν σε αυτόν τον υπολογιστή. Το AI που χρησιμοποιείς τα διαβάζει όταν ξεκινά τέτοιο βίντεο, και προσθέτει ό,τι του διορθώνεις.',
+  'Remove this kind': 'Αφαίρεση του είδους',
+  'Remove this kind and its notes?': 'Να αφαιρεθεί αυτό το είδος με τις σημειώσεις του;',
+  'Open in': 'Άνοιγμα στο',
+  'Go on in': 'Συνέχισε στο',
+  'Copy the message': 'Αντιγραφή του μηνύματος',
+  'Nothing opened, or the message is not there? Copy it and paste it yourself.': 'Δεν άνοιξε, ή δεν βλέπεις το μήνυμα; Αντίγραψέ το και κόλλησέ το εσύ.',
+  'Claude or ChatGPT was not found on this computer.': 'Δεν βρέθηκε το Claude ή το ChatGPT σε αυτόν τον υπολογιστή.',
+  'How to connect': 'Πώς συνδέεται',
+  'Connect an AI app': 'Σύνδεση με AI',
+  'Another app': 'Άλλη εφαρμογή',
+  'By hand': 'Με το χέρι',
+  'for the chat of Claude, or for every folder': 'για τη συνομιλία του Claude ή για κάθε φάκελο',
+  'for every folder': 'για κάθε φάκελο',
+  'Left as they were, because Montaz did not write them:': 'Έμειναν όπως ήταν, γιατί δεν τα έγραψε το Montaz:',
+  'Get it': 'Κατέβασέ το',
+  connected: 'συνδεδεμένο',
+  'Worth a look first': 'Δες πρώτα',
+  places: 'σημεία',
+  'Click one to go there. If it is meant so, just export.': 'Πάτα ένα για να πας εκεί. Αν το θέλεις έτσι, απλώς κάνε την εξαγωγή.',
+  conversations: 'συνομιλίες',
+  'No AI app is connected now.': 'Καμία εφαρμογή AI δεν είναι συνδεδεμένη τώρα.',
   'New project': 'Νέο project',
   Projects: 'Projects',
-  'No projects yet. Create your first one, or ask Claude to create it.': 'Δεν υπάρχουν projects ακόμα. Φτιάξε το πρώτο σου ή ζήτα από το Claude να το φτιάξει.',
+  'No projects yet. Let an AI app make your first video, or start an empty project.': 'Δεν υπάρχουν projects ακόμα. Άσε το AI να φτιάξει το πρώτο σου βίντεο ή ξεκίνα ένα κενό project.',
   Open: 'Άνοιγμα',
   Duplicate: 'Αντίγραφο',
   Delete: 'Διαγραφή',
   Settings: 'Ρυθμίσεις',
-  'Connect Claude': 'Σύνδεση με Claude',
-  'Claude connected': 'Συνδέθηκε το Claude',
+  'Connect AI': 'Σύνδεση με AI',
   Connected: 'Συνδεδεμένο',
-  sessions: 'συνεδρίες',
   'last action': 'τελευταία ενέργεια',
   'waiting for your request': 'περιμένει τι θα του ζητήσεις',
-  'Not connected yet: follow the steps below.': 'Δεν έχει συνδεθεί ακόμα: ακολούθησε τα βήματα από κάτω.',
   'No key yet (voice, music, sounds).': 'Δεν υπάρχει κλειδί ακόμα (φωνή, μουσική, ήχοι).',
   'Checking…': 'Έλεγχος…',
   'Key works': 'Το κλειδί δουλεύει',
@@ -24,12 +63,10 @@ const el: Record<string, string> = {
   'characters left': 'χαρακτήρες απομένουν',
   renews: 'ανανεώνεται',
   'The key was not accepted.': 'Το ElevenLabs δεν δέχτηκε το κλειδί.',
-  'Ask Claude': 'Ζήτα από το Claude',
-  'Copied. Paste it into Claude.': 'Αντιγράφηκε. Κόλλησέ το στο Claude.',
-  'Click a request to copy it, then paste it into Claude.': 'Πάτα ένα αίτημα για να αντιγραφεί και κόλλησέ το στο Claude.',
+  'Copied. Paste it into your AI app.': 'Αντιγράφηκε. Κόλλησέ το στο Claude ή στο ChatGPT.',
+  'Click a request to copy it, then paste it into your AI app.': 'Πάτα ένα αίτημα για να αντιγραφεί και κόλλησέ το στο Claude ή στο ChatGPT.',
   'Could not copy. Select the text and copy it yourself.': 'Δεν αντιγράφηκε. Διάλεξε το κείμενο και αντίγραψέ το εσύ.',
   'For this project': 'Για αυτό το project',
-  'A new video': 'Νέο βίντεο',
   'Your own': 'Τα δικά σου',
   'Keep it': 'Κράτησέ το',
   'Remove': 'Αφαίρεση',
@@ -327,7 +364,7 @@ const el: Record<string, string> = {
   'Projects folder': 'Φάκελος projects',
   'Move to trash?': 'Μεταφορά στον κάδο;',
   'The project folder is moved to the workspace trash, not erased.': 'Ο φάκελος του project μεταφέρεται στον κάδο του workspace, δεν σβήνεται.',
-  'Updated by Claude': 'Ενημερώθηκε από το Claude',
+  'Updated by the AI': 'Ενημερώθηκε από το AI',
   'Drag clips here': 'Σύρε clips εδώ',
   Copy: 'Αντιγραφή',
   Copied: 'Αντιγράφηκε',
@@ -394,7 +431,7 @@ const el: Record<string, string> = {
   Show: 'Άνοιγμα',
   'Change…': 'Αλλαγή…',
   'Choose where Montaz keeps projects': 'Διάλεξε πού κρατά το Montaz τα projects',
-  'Projects folder changed. Restart Montaz so live updates from Claude follow it.': 'Ο φάκελος άλλαξε. Κάνε επανεκκίνηση στο Montaz για να βλέπεις ζωντανά τις αλλαγές του Claude εκεί.',
+  'Projects folder changed. Restart Montaz so live updates from the AI follow it.': 'Ο φάκελος άλλαξε. Κάνε επανεκκίνηση στο Montaz για να βλέπεις ζωντανά τις αλλαγές του AI εκεί.',
   'Each project is a folder there (project.json, media, versions). To move a project to another computer use File → Save a copy as…': 'Κάθε project είναι ένας φάκελος εκεί (project.json, media, versions). Για να το πας σε άλλον υπολογιστή: Αρχείο → Αποθήκευση αντιγράφου ως…',
   'Also save subtitles (.srt) next to the video': 'Αποθήκευσε και υπότιτλους (.srt) δίπλα στο βίντεο',
   // Updates
@@ -511,6 +548,13 @@ const ICONS: Record<string, string> = {
   folder: 'M3 6h6l2 2h10v11H3z',
   copy: 'M8 8h11v12H8zM5 16V4h11',
   start: 'M6 5v14M19 5l-9 7 9 7z',
+  paw: 'M12 12.2c-2.9 0-5.3 2.7-5.3 4.9 0 1.7 1.5 2.5 2.9 2.1 1.5-.4 3.3-.4 4.8 0 1.4.4 2.9-.4 2.9-2.1 0-2.2-2.4-4.9-5.3-4.9zM5.2 9.2v1.6M9.4 5v2M14.6 5v2M18.8 9.2v1.6',
+  fish: 'M3 12c3-4.8 9-6 13.5-2.5L21 6.5v11l-4.5-3C12 18 6 16.8 3 12zM7.8 11.2v.01',
+  heart: 'M12 20C7 16.6 4 13.5 4 9.8A4.2 4.2 0 0 1 12 7.9a4.2 4.2 0 0 1 8 1.9C20 13.5 17 16.6 12 20z',
+  map: 'M3 6.5L9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20zM9 4v13.5M15 6.5V20',
+  cake: 'M4 20h16v-7H4zM4 16.5c1.8 1.4 3.5 1.4 5.3 0s3.6-1.4 5.4 0 3.5 1.4 5.3 0M12 13V9.5M12 6.8c.9-.9.9-1.8 0-3.3-.9 1.5-.9 2.4 0 3.3z',
+  bolt: 'M13 3L5 14h6l-1 7 9-11h-6.5z',
+  tag: 'M4 4h8l8.5 8.5-8 8L4 12zM8.3 8.3v.01',
   anim: 'M12 3l1.8 4.9L19 9.5l-5.2 1.6L12 16l-1.8-4.9L5 9.5l5.2-1.6zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z',
 };
 
@@ -529,6 +573,20 @@ export function Field({ label, children, wide }: { label: string; children: Reac
       {children}
     </label>
   );
+}
+
+/** Puts a text on the clipboard, also in a browser that refuses the clipboard API (through a hidden field). */
+export async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = Object.assign(document.createElement('textarea'), { value: text });
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    if (!ok) throw new Error('Could not copy.');
+  }
 }
 
 /** A number box that lets you type freely and commits on blur / Enter. */
@@ -606,6 +664,12 @@ export function Fold({ title, state, open, children }: { title: string; state?: 
     </details>
   );
 }
+
+/** A date (and its time) as the language of the interface writes it; in English, as this computer does. */
+export const day = (time: number | string, withTime = false) => {
+  const as = getState().lang === 'el' ? 'el-GR' : undefined;
+  return withTime ? new Date(time).toLocaleString(as) : new Date(time).toLocaleDateString(as);
+};
 
 export const fmt = (t: number) => {
   const m = Math.floor(t / 60);

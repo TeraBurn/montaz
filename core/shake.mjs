@@ -6,7 +6,10 @@ const W = 320, H = 180, N = W * H;
 const FPS = 30;
 const WINDOW = 6; // seconds looked at in one place; a long recording is looked at in three
 
-/** The shift between two small grey pictures, in their pixels: coarse search, fine search, then between pixels. */
+/**
+ * The shift between two small grey pictures, in their pixels: coarse search, fine search, then between pixels. The third
+ * number is how much better the pictures fit when shifted: next to nothing on a plain sky, where any shift fits.
+ */
 function shift(a, b) {
   const cost = (dx, dy, step) => {
     let sum = 0, n = 0;
@@ -34,15 +37,16 @@ function shift(a, b) {
   look(cx - 2, cx + 2, cy - 2, cy + 2, 1, 3);
   const [c, dx, dy] = best;
   const between = (p, q) => (p + q - 2 * c > 0 ? (p - q) / (2 * (p + q - 2 * c)) : 0);
-  return [dx + between(cost(dx - 1, dy, 3), cost(dx + 1, dy, 3)), dy + between(cost(dx, dy - 1, 3), cost(dx, dy + 1, 3))];
+  return [dx + between(cost(dx - 1, dy, 3), cost(dx + 1, dy, 3)), dy + between(cost(dx, dy - 1, 3), cost(dx, dy + 1, 3)), dx || dy ? cost(0, 0, 3) - c : 0];
 }
 
-/** The shake of seconds `start`–`end` of a file. */
-export async function shakeOf(file, start, end, { signal = null } = {}) {
+/** The shake of seconds `start`–`end` of a file. `sure`: null when there is too little in the picture to tell (a plain sky). */
+export async function shakeOf(file, start, end, { signal = null, sure = false } = {}) {
   const long = end - start;
   const at = long > WINDOW * 3 ? [start, (start + end - WINDOW) / 2, end - WINDOW] : [start];
   const each = at.length > 1 ? WINDOW : long;
   let sum = 0, n = 0;
+  const gains = [];
   for (const s of at) {
     const r = await run(['-v', 'error', '-ss', s.toFixed(3), '-t', each.toFixed(3), '-i', file, '-map', '0:v:0', '-vf', `fps=${FPS},scale=${W}:${H}:flags=area,gblur=0.7,format=gray`, '-f', 'rawvideo', 'pipe:1'], { binary: true, signal });
     let last = null;
@@ -53,9 +57,11 @@ export async function shakeOf(file, start, end, { signal = null } = {}) {
         n++;
       }
       last = move;
+      if (move[2]) gains.push(move[2]);
       if (i % 30 === 0) await new Promise((ok) => setImmediate(ok)); // the app's server goes on answering meanwhile
     }
   }
+  if (sure && gains.length > 3 && gains.sort((a, b) => a - b)[gains.length >> 1] < 0.5) return null;
   return n ? Math.round(Math.sqrt(sum / (2 * n)) * (1920 / W) * 10) / 10 : 0;
 }
 

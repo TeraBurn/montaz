@@ -1,4 +1,4 @@
-import type { Asset, Clip, Computer, Config, LightCopy, NoiseReport, Project, ProjectInfo, WhisperStatus } from './types';
+import type { AiApp, Asset, Assistants, Clip, Computer, Config, Footage, Kind, LightCopy, NoiseReport, Project, ProjectInfo, WhisperStatus } from './types';
 
 const qs = new URLSearchParams(location.search);
 export const token = qs.get('token') || '';
@@ -64,6 +64,14 @@ export const api = {
   moments: (id: string, clipIds: string[], kind: 'bangs' | 'beats', again = false) => req<{ project: Project; assets: string[]; skipped: { id: string; why: string }[] }>('POST', P(id) + '/moments', { clipIds, kind, again }),
   stopMaking: () => req('POST', '/api/making/stop'),
   voices: () => req<{ voices: { id: string; name: string; category: string; language: string; description: string; previewUrl: string }[] }>('GET', '/api/voices'),
+  kinds: () => req<{ kinds: Kind[] }>('GET', '/api/kinds'),
+  newKind: (name: string, notes: string) => req<{ id: string }>('POST', '/api/kinds', { name, notes }),
+  saveKindNotes: (id: string, notes: string) => req('PUT', `/api/kinds/${encodeURIComponent(id)}`, { notes }),
+  removeKind: (id: string) => req('DELETE', `/api/kinds/${encodeURIComponent(id)}`),
+  lookAtFootage: (path: string) => req<Footage>('POST', '/api/footage', { path }),
+  leaveFootage: () => req('DELETE', '/api/footage'),
+  assistants: () => req<Assistants>('GET', '/api/assistants'),
+  openAssistant: (app: AiApp, more: { request?: Record<string, any>; lang: string }) => req<{ kept: string[] }>('POST', '/api/assistants/open', { app, ...more }),
   computer: (again = false) => req<Computer>('GET', '/api/computer' + (again ? '?again=1' : '')),
   estimate: (id: string, settings: Record<string, any>) => req<{ seconds: number; bytes: number; sure: boolean; length: number; footage: number; room: { ok: boolean; tight: boolean; need: number; free: number; disk: string } }>('POST', P(id) + '/estimate', settings),
   exportVideo: (id: string, body: Record<string, any>) => req<{ jobId: string; output: string }>('POST', P(id) + '/export', body),
@@ -77,7 +85,7 @@ export const api = {
 };
 
 export const mediaUrl = (projectId: string, assetId: string) => `/media/${encodeURIComponent(projectId)}/${assetId}?token=${token}`;
-export const thumbUrl = (projectId: string, assetId: string) => `/thumb/${encodeURIComponent(projectId)}/${assetId}?token=${token}`;
+export const thumbUrl = (projectId: string, assetId: string, at = 0) => `/thumb/${encodeURIComponent(projectId)}/${assetId}?token=${token}${at ? `&at=${at}` : ''}`;
 export const waveUrl = (projectId: string, assetId: string) => `/wave/${encodeURIComponent(projectId)}/${assetId}?token=${token}`;
 
 export function listen(onEvent: (name: string, data: any) => void) {
