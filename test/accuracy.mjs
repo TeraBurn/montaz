@@ -81,5 +81,17 @@ const steps = (n, from, step = 1) => Array.from({ length: n }, (_, k) => from + 
   const both = await exported(p, {});
   check(`in ${pieces.length} pieces, straight and drawn in turn`, both.st, both.got, want);
 }
+{
+  // A moment that takes long to draw (a heavy recording, a slow disk; here a graphic that thinks for 4.6 s): the
+  // exporter waits for it, and does not take the picture before it instead.
+  let p = store.createProject('slow', '16:9', 30);
+  const [a] = await importMedia(p.id, [src]);
+  p = store.loadProject(p.id);
+  model.addClip(p, { assetId: a.id, start: 0, in: 1, duration: 0.3 });
+  model.addClip(p, { type: 'graphic', html: '<i>.</i><script>for (const t = Date.now(); Date.now() - t < 4600; );</script>', start: 0.1, duration: 0.2 });
+  store.saveProject(p);
+  const slow = await exported(p, { workers: 1 });
+  check('of a film with a moment that takes long to draw', slow.st, slow.got, steps(9, 30));
+}
 fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(failed ? 1 : 0);

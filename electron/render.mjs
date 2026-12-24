@@ -59,10 +59,13 @@ async function openStage({ W, H, scale, baseUrl, token, projectId }) {
   if (scale !== 1) wc.setZoomFactor(scale);
   await wc.executeJavaScript(`new Promise((res, rej) => { const t0 = Date.now(); const t = () => (window.__montaz && window.__montaz.ready) ? res(true) : (Date.now() - t0 > 30000 ? rej(new Error('The render page did not start.')) : setTimeout(t, 30)); t(); })`);
 
-  /** The picture with this counter: { image, ok }. After 4 s without it, the last one there was (ok: false). */
-  const picture = (r, g) =>
+  /**
+   * The picture with this counter: { image, ok }. If it has not come 4 s after the page has drawn (`drawn`), the last one
+   * there was (ok: false). Drawing itself may take longer than that: a heavy recording, a slow disk, a busy computer.
+   */
+  const picture = (r, g, drawn) =>
     new Promise((resolve) => {
-      const until = Date.now() + 4000;
+      let until = Infinity;
       const finish = (image, ok) => {
         clearInterval(nudge);
         wanted = null;
@@ -71,16 +74,21 @@ async function openStage({ W, H, scale, baseUrl, token, projectId }) {
       wanted = { r, g, last: null, done: (image) => finish(image, true) };
       // The strip changes with every frame, so a picture comes by itself; ask for one when it does not.
       const nudge = setInterval(() => (Date.now() > until ? finish(wanted.last, false) : wc.invalidate()), 60);
+      drawn.then(
+        () => (until = Date.now() + 4000),
+        () => finish(null, false), // whoever asked is told by `drawn`
+      );
     });
 
   let seq = 0;
   let unverified = 0;
   const grab = async (t, next = null) => {
     seq++;
-    // Waiting starts first: the picture can be there before the page's answer is. The counter has 64 values, so one
+    // Waiting starts at once: the picture can be there before the page's answer is. The counter has 64 values, so one
     // left over from the frame before is never taken for this one.
-    const shot = picture((seq % 8) * 32 + 16, ((seq >> 3) % 8) * 32 + 16);
-    await wc.executeJavaScript(`window.__montaz.seek(${t}, ${seq}, ${next})`);
+    const drawn = wc.executeJavaScript(`window.__montaz.seek(${t}, ${seq}, ${next})`);
+    const shot = picture((seq % 8) * 32 + 16, ((seq >> 3) % 8) * 32 + 16, drawn);
+    await drawn;
     let { image, ok } = await shot;
     if (!image) image = await wc.capturePage();
     if (!ok) unverified++;
