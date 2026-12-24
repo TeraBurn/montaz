@@ -9,6 +9,7 @@ import { clipEnd, findClip } from '../shared/model.js';
 import { fileTime, sourceAt } from '../shared/speed.js';
 
 const BT709 = { matrix: 'bt709', primaries: 'bt709', transfer: 'bt709', fullRange: false };
+const SRGB = { matrix: 'rgb', primaries: 'bt709', transfer: 'iec61966-2-1', fullRange: true };
 const OPEN = 7; // recordings read at the same time, more when the film shows more of them at once; one not used any more is closed
 const OPEN_STILLS = 12; // for single moments, where the next ones are opened early
 
@@ -21,6 +22,7 @@ export function createFeed(project, { scale = 1, fps = 0, start = 0 } = {}) {
   const plans = new Map();
   const readers = new Map(); // clip id → { reader, used }
   let clock = 0;
+  let rgb = false; // the page cannot turn HD video into RGB well (src/feed.ts): FFmpeg does it
 
   async function makePlan(clipId) {
     const clip = findClip(project, clipId)?.clip;
@@ -31,19 +33,22 @@ export function createFeed(project, { scale = 1, fps = 0, start = 0 } = {}) {
     if (!infos.has(file)) infos.set(file, videoInfo(file));
     const info = await infos.get(file);
     if (!info) return { kind: 'none' };
-    const { alpha, rgb } = picturesOf(info);
-    const space = rgb ? BT709 : colourSpace(info);
+    const { alpha, rgb: written } = picturesOf(info);
+    const space = written ? BT709 : colourSpace(info);
     // Colours the browser cannot be told about, and see-through WebM: its own player shows those.
     if (/^(h264|vp8|vp9|av1)$/.test(info.codec) && (!space || info.alpha)) return { kind: 'video' };
-    const plan = feedPlan(project, clip, { ...info, fullRange: !!space?.fullRange && !rgb }, scale);
+    const plan = feedPlan(project, clip, { ...info, fullRange: !!space?.fullRange && !written }, scale);
     if (!plan) return { kind: 'none' };
-    const tenBit = isHdr(info) && !alpha && !rgb;
-    const pixFmt = alpha ? 'yuva420p' : tenBit ? 'yuv420p10le' : 'yuv420p';
-    const filter = [info.interlaced ? 'yadif' : '', plan.filter, rgb ? 'scale=out_color_matrix=bt709:out_range=tv' : ''].filter(Boolean).join(',');
+    const tenBit = isHdr(info) && !alpha && !written;
+    const { matrix, primaries } = space || BT709;
+    const mixed = rgb && !alpha && !tenBit && matrix === 'bt709' && primaries === 'bt709';
+    const pixFmt = alpha ? 'yuva420p' : tenBit ? 'yuv420p10le' : mixed ? 'bgr0' : 'yuv420p';
+    const colours = mixed ? 'scale=in_color_matrix=bt709:in_range=tv:out_range=pc:flags=bicubic+accurate_rnd+full_chroma_int' : '';
+    const filter = [info.interlaced ? 'yadif' : '', plan.filter, written ? 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p' : '', colours].filter(Boolean).join(',');
     // The moments an export will ask for are known when the speed does not change: the rest need not be scaled.
     const speed = clip.speed > 0 ? Number(clip.speed) : 1;
     const every = fps && !clip.ramp?.length ? { from: sourceAt(clip, start - clip.start), step: speed / fps } : null;
-    return { kind: 'feed', width: plan.width, height: plan.height, box: plan.box, format: { yuv420p: 'I420', yuva420p: 'I420A', yuv420p10le: 'I420P10' }[pixFmt], space: { ...(space || BT709), fullRange: false }, file, filter, pixFmt, fps: info.fps, every };
+    return { kind: 'feed', width: plan.width, height: plan.height, box: plan.box, format: { yuv420p: 'I420', yuva420p: 'I420A', yuv420p10le: 'I420P10', bgr0: 'BGRX' }[pixFmt], space: mixed ? SRGB : { ...(space || BT709), fullRange: false }, file, filter, pixFmt, fps: info.fps, every };
   }
 
   const planOf = (clipId) => {
@@ -70,9 +75,16 @@ export function createFeed(project, { scale = 1, fps = 0, start = 0 } = {}) {
 
   return {
     /** How the page draws this clip; when it is given, reading starts at second `at` of the file. */
-    async plan(clipId, at) {
-      const plan = await planOf(clipId);
-      if (plan.kind === 'feed' && at != null) readerOf(clipId, plan).prepare(at);
+    async plan(clipId, at, wantsRgb = false) {
+      if (wantsRgb && !rgb) {
+        // The page has just told: what was opened before it could (`ahead`) is of the other kind.
+        rgb = true;
+        plans.clear();
+        this.close();
+      }
+      const mine = planOf(clipId);
+      const plan = await mine;
+      if (plan.kind === 'feed' && at != null && plans.get(clipId) === mine) readerOf(clipId, plan).prepare(at);
       const { file, filter, pixFmt, every, ...told } = plan;
       return told;
     },
@@ -96,12 +108,12 @@ export function createFeed(project, { scale = 1, fps = 0, start = 0 } = {}) {
   };
 }
 
-/** Answers the page's requests: /feed/<clip>?plan&at=… (JSON) and /feed/<clip>?at=… (a picture; 204 when it has it). */
+/** Answers the page's requests: /feed/<clip>?plan&at=…[&rgb=1] (JSON) and /feed/<clip>?at=… (a picture; 204 when it has it). */
 export async function serveFeed(feed, req, res, url) {
   const clipId = decodeURIComponent(url.pathname.split('/')[2] || '');
   const at = url.searchParams.has('at') ? Number(url.searchParams.get('at')) : null;
   if (url.searchParams.has('plan')) {
-    const body = JSON.stringify(await feed.plan(clipId, Number.isFinite(at) ? at : null));
+    const body = JSON.stringify(await feed.plan(clipId, Number.isFinite(at) ? at : null, url.searchParams.has('rgb')));
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
     return void res.end(body);
   }

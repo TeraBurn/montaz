@@ -92,19 +92,24 @@ console.log('2. the same picture both ways');
   clips.forEach(([, assetId, c], k) => model.addClip(q, { assetId, start: (k * n) / 30, in: 0.2, duration: n / 30, ...c }));
   store.saveProject(q);
   ok(plainFrames(q, { fps: 30, total: clips.length * n }).every(Boolean), `${clips.length} kinds of clips, all of them just footage`);
-  const [drawn, straight] = await Promise.all([false, undefined].map(async (direct) => {
-    const output = path.join(tmp, `${direct}.mp4`);
-    const st = await jobs.startJob({ type: 'video', projectId: q.id, output, audio: false, crf: 4, direct }).done;
+  const exported = async (name, direct, card = true) => {
+    const output = path.join(tmp, `${name}.mp4`);
+    const before = process.env.MONTAZ_NO_GPU;
+    if (!card) process.env.MONTAZ_NO_GPU = '1';
+    const job = jobs.startJob({ type: 'video', projectId: q.id, output, audio: false, crf: 4, direct }); // it starts at once, with the environment as it is now
+    if (before === undefined) delete process.env.MONTAZ_NO_GPU;
+    const st = await job.done;
     if (st.state !== 'done') throw new Error(JSON.stringify(st));
     return output;
-  }));
+  };
+  const [drawn, bare, straight] = await Promise.all([exported('drawn', false), exported('bare', false, false), exported('straight')]);
   const said = await run(['-hide_banner', '-i', straight]);
   ok(/yuv420p\(tv, bt709/.test(said.stderr), 'the file says how its colours are written (BT.709)');
   const planes = async (file) => (await run(['-v', 'error', '-i', file, '-pix_fmt', 'yuv420p', '-f', 'rawvideo', 'pipe:1'], { binary: true, maxBuffer: 1 << 28 })).stdout;
-  const [x, y] = await Promise.all([drawn, straight].map(planes));
+  const [x, z, y] = await Promise.all([drawn, bare, straight].map(planes));
   const size = 1920 * 1080;
-  ok(x.length === y.length && x.length === clips.length * n * size * 1.5, 'as many pictures');
-  clips.forEach(([name], k) => {
+  ok(x.length === y.length && z.length === y.length && x.length === clips.length * n * size * 1.5, 'as many pictures');
+  const compare = (x, name, k) => {
     const from = (k * n + 1) * size * 1.5;
     let worst = 0;
     const mean = [[0, 1], [1, 1.25], [1.25, 1.5]].map(([a, b]) => {
@@ -120,7 +125,10 @@ console.log('2. the same picture both ways');
     });
     // On average the same shade, and no edge that has moved or got softer (one pixel gives a spread of 2 and more).
     ok(Math.max(...mean) < 0.7 && worst < 2.5, `${name}: average difference ${Math.max(...mean).toFixed(2)} of 255, spread ${Math.sqrt(worst).toFixed(1)}`);
-  });
+  };
+  clips.forEach(([name], k) => compare(x, name, k));
+  console.log('   and drawn without a graphics card');
+  clips.forEach(([name], k) => compare(z, name, k));
 }
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log('\nFootage goes straight to the encoder where it can, and looks the same.');

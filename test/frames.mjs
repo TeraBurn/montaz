@@ -167,5 +167,26 @@ console.log('5. many recordings at once');
   ok((await Promise.race([Promise.all(waiting), late])).every((x) => /not read any more/.test(x)), 'closed while pictures are awaited: whoever waits is told');
 }
 
+console.log('6. for a page without a graphics card');
+{
+  const { createFeed } = await import('../core/feed.mjs');
+  const store = await import('../core/project.mjs');
+  const blue = path.join(tmp, 'blue.mp4');
+  await make('-f', 'lavfi', '-i', 'color=blue:s=1280x720:r=30:d=1', '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-c:v', 'libx264', '-crf', '4', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', blue);
+  const p = store.createProject('sky', '16:9', 30);
+  p.assets.b = { id: 'b', type: 'video', name: 'blue.mp4', path: blue, src: blue, duration: 1, width: 1280, height: 720, hasAudio: false };
+  p.tracks[0].clips = [{ id: 'sky', type: 'video', assetId: 'b', start: 0, in: 0, duration: 1, speed: 1, scale: 1, x: 0.5, y: 0.5 }];
+  const feed = createFeed(p, { fps: 30 });
+  feed.ahead(0); // opened before the page has told what it can
+  const usual = await feed.plan('sky', 0);
+  ok(usual.format === 'I420' && (await feed.frame('sky', 0)).data.length === usual.width * usual.height * 1.5, 'one with a card gets the recording\'s own pictures');
+  const told = await feed.plan('sky', 0, true);
+  const { data } = await feed.frame('sky', 0);
+  const [b, g, r] = data.subarray(4 * (told.width * 300 + 500));
+  ok(told.format === 'BGRX' && told.space.matrix === 'rgb' && data.length === told.width * told.height * 4, 'one without gets them with their colours made, also when they were opened before');
+  ok(b >= 248 && g <= 4 && r <= 4, `pure blue is pure blue (${r}, ${g}, ${b}): such a page would make it 243`);
+  feed.close();
+}
+
 fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 });
 console.log('\nThe pictures for the export are the right ones.');

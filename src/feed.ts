@@ -11,7 +11,7 @@ export interface FeedPlan {
   height: number;
   /** Where the picture lies in the clip's box, as fractions of it. */
   box: { x: number; y: number; w: number; h: number };
-  format: 'I420' | 'I420A' | 'I420P10';
+  format: 'I420' | 'I420A' | 'I420P10' | 'BGRX';
   space: VideoColorSpaceInit;
 }
 
@@ -30,10 +30,24 @@ const deep = (() => {
   }
 })();
 
+/**
+ * Without a graphics card the browser turns HD video into RGB with a factor for blue that stops at 2 (it should be 2.11):
+ * a blue sky would come out paler wherever something is drawn on it. Pure blue shows which of the two this one does.
+ */
+let rough: boolean | null = null;
+function isRough() {
+  if (rough !== null) return rough;
+  const frame = new VideoFrame(new Uint8Array([32, 32, 32, 32, 240, 118]), { format: 'I420', codedWidth: 2, codedHeight: 2, timestamp: 0, colorSpace: { matrix: 'bt709', primaries: 'bt709', transfer: 'bt709', fullRange: false } });
+  const ctx = document.createElement('canvas').getContext('2d')!;
+  ctx.drawImage(frame, 0, 0);
+  frame.close();
+  return (rough = ctx.getImageData(0, 0, 1, 1).data[2] < 250);
+}
+
 function planOf(clipId: string, at: number) {
   let p = plans.get(clipId);
   if (!p) {
-    p = fetch(address(clipId, `plan=1&at=${at}`)).then(async (r) => {
+    p = fetch(address(clipId, `plan=1&at=${at}${isRough() ? '&rgb=1' : ''}`)).then(async (r) => {
       const plan = await r.json();
       if (!r.ok) throw new Error(plan.error || `The video of ${clipId} could not be read.`);
       if (plan.format === 'I420P10' && !deep) plan.kind = 'video';

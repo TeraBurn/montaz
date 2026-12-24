@@ -74,7 +74,7 @@ Each prints what it checked and ends with an error when something is wrong. They
 | `core/whisper.mjs` | `node test/whisper.mjs` |
 | `core/elevenlabs.mjs` | `node test/elevenlabs.mjs` |
 
-`MONTAZ_TEST_APP=<Montaz.exe> node test/mcp.mjs` runs the MCP test against a packaged build.
+`MONTAZ_TEST_APP=<Montaz.exe> node test/mcp.mjs` runs the MCP test against a packaged build. `MONTAZ_NO_GPU=1` before a test draws as on a computer without a graphics card, which the machines that run the tests on GitHub are.
 
 ## Things that are easy to get wrong
 
@@ -82,6 +82,7 @@ Each prints what it checked and ends with an error when something is wrong. They
 - The exporter captures an offscreen Chromium window. A captured picture counts only when the counter strip under the stage shows the frame that was asked for, and the strip changes *after* everything is drawn (`RenderApp.tsx`). Pictures of videos come from FFmpeg by their time (`core/feed.mjs`); where a `<video>` must be used after all, its picture is copied to a canvas and checked by its media timestamp (`drawExact` in `Stage.tsx`). Keep these checks: `test/accuracy.mjs` fails without them.
 - Where one video fills the frame and nothing lies on it, its pictures go straight from the recording to the encoder. `shared/plain.js` must follow every rule of `Stage.tsx` about what covers what: a new effect that `Stage.tsx` draws needs a line there.
 - Exports, repairs and everything that measures read the recording itself (`sourceFile`), never a light copy.
+- Without a graphics card the browser makes the blue of HD video paler than it is. The page finds out by drawing pure blue (`src/feed.ts`) and then gets its pictures as RGB from FFmpeg.
 - Say the colours to FFmpeg every time. It takes untagged files as BT.601, turns full range into limited without a word, and `lut1d` / `lut3d` cut decimals.
 
 **Safety**

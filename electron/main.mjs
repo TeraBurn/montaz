@@ -15,6 +15,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const renderArg = process.argv.find((a) => a.startsWith('--montaz-render='));
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+// As on a computer without a graphics card, for trying things out there: MONTAZ_NO_GPU=1 node test/direct.mjs
+if (process.env.MONTAZ_NO_GPU) app.commandLine.appendSwitch('disable-gpu');
 
 const SAVE_KINDS = {
   montaz: { title: 'Save a copy of the project', name: 'Montaz project', ext: ['montaz'] },

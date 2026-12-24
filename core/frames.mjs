@@ -7,7 +7,7 @@ import path from 'node:path';
 import { ffmpegPath, run } from './media.mjs';
 
 const EPS = 0.0015; // a picture counts as reached this much before its time (times are rounded in many files)
-const QUEUE = 6; // pictures read ahead
+const QUEUE = 6; // pictures read ahead (half as many when they are RGB, which takes three times the memory)
 const JUMP = 2.5; // seconds: further ahead than this, seeking is quicker than reading on
 const KEEP = 3; // pictures kept after they were passed, for requests that cross each other
 
@@ -94,7 +94,8 @@ export class FrameReader {
   constructor(file, { filter = '', width, height, pixFmt = 'yuv420p', fps = 0, every = null, dir = undefined } = {}) {
     Object.assign(this, { file, filter, width, height, fps, every, dir }); // dir: where the filter's own files are
     this.pixFmt = pixFmt;
-    this.bytes = width * height * { yuv420p: 1.5, yuva420p: 2.5, yuv420p10le: 3 }[pixFmt];
+    this.bytes = width * height * { yuv420p: 1.5, yuva420p: 2.5, yuv420p10le: 3, bgr0: 4 }[pixFmt];
+    this.room = pixFmt === 'bgr0' ? QUEUE / 2 : QUEUE;
     this.child = null;
     this.busy = Promise.resolve();
     this.waiting = 0; // pictures asked for and not given yet
@@ -229,7 +230,7 @@ export class FrameReader {
           this.fill = 0;
         }
       }
-      if (this.queue.length >= QUEUE) child.stdout.pause();
+      if (this.queue.length >= this.room) child.stdout.pause();
       wake();
     });
     child.on('error', (e) => {
@@ -254,7 +255,7 @@ export class FrameReader {
     }
     const data = this.queue.shift();
     const t = this.times.shift();
-    if (this.queue.length < QUEUE / 2) this.child?.stdout.resume();
+    if (this.queue.length < this.room / 2) this.child?.stdout.resume();
     return { t: t ?? (this.cur ? this.cur.t + (this.fps ? 1 / this.fps : 0.04) : this.start), data };
   }
 }

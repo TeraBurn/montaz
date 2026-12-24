@@ -28,6 +28,7 @@
 **Faster exports, right colours**
 - Exports of footage are four to seven times faster: the pictures are read in order from the recording instead of looking for each one in a player. On the 8-core computer it was measured on, 1080p footage went from 5.5 to 39 pictures a second, with a text on it all the time from 5 to 21, and 4K from 2 to between 5 and 7. Videos made of graphics gain little.
 - The exported file says which colours it has (BT.709). Before, it did not, and some players showed them slightly wrong. Recordings with full range (action cameras, phones), HDR and old interlaced ones look as they do in the preview.
+- Fixed: on a computer without a graphics card (a virtual machine, a remote one) blue came out a little paler in the exported film.
 - Fixed: a film of more than about 200 clips with sound failed at the very end of its export on Windows. The sound is now mixed while the pictures are made, in stretches, so films can have any number of clips, and a sound that cannot be read is told at once.
 - An antivirus that holds a temporary file for a moment no longer makes a finished export fail.
 
