@@ -1,10 +1,12 @@
-// Moments in a recording. Bangs: a gunshot, a door, a clap: a sudden loud sound, or (with a camera on the gun, also when
-// the file has no sound) the kick that throws the whole picture off from one frame to the next. Beats: of a piece of
-// music, so that cuts can land on them. All in seconds of the file, kept with it (asset.bangs, asset.beats).
+// Moments in a recording. Bangs: a gunshot, a door, a clap: a sudden loud sound, or (also when the file has no sound) what
+// a shot does to the picture: with a camera on the gun it is thrown off as a whole from one frame to the next, with a
+// camera on the head the gun jumps in a picture that stands still. Beats: of a piece of music, so that cuts can land on
+// them. All in seconds of the file, kept with it (asset.bangs, asset.beats).
 import fs from 'node:fs';
 import path from 'node:path';
 import { run } from './media.mjs';
 import { asOneJob } from './copies.mjs';
+import { inPool } from './pool.mjs';
 import { lightOf } from './light.mjs';
 import { assetPath, loadProject, saveProject, sourceFile } from './project.mjs';
 import { findClip } from '../shared/model.js';
@@ -99,12 +101,61 @@ export function bangsIn({ level, peak }) {
 
 const W = 160, H = 90;
 const KICK_FPS = 30;
+const PLACE = 10; // pixels: the picture is also looked at in 16 x 9 places of this size
+const ACROSS = W / PLACE;
 
-/** How much the picture changes from each frame to the next (0–255), 30 times a second. */
+/** The sums of the columns and of the rows of a picture. */
+function sumsOf(f) {
+  const x = new Float64Array(W), y = new Float64Array(H);
+  for (let i = 0, r = 0; r < H; r++) for (let c = 0; c < W; c++, i++) (x[c] += f[i]), (y[r] += f[i]);
+  return { x, y };
+}
+
+/** How many steps the sums `b` lie further than `a`, at most `far`: how far a picture moved as a whole. */
+function slid(a, b, far) {
+  let best = 0, least = Infinity;
+  for (let k = 0; k <= 2 * far; k++) {
+    const s = k % 2 ? (k + 1) / 2 : -k / 2; // 0, 1, -1, 2, …
+    const from = Math.max(0, -s), to = Math.min(a.length, a.length - s);
+    let off = 0, e = 0;
+    for (let i = from; i < to; i++) off += b[i + s] - a[i];
+    off /= to - from; // it may have got brighter as well
+    for (let i = from; i < to; i++) e += Math.abs(b[i + s] - a[i] - off);
+    e /= to - from;
+    if (e < least - 1e-6) (least = e), (best = s);
+  }
+  return best;
+}
+
+/** How much each place changed (0–255) beyond the picture moving as a whole by dx, dy, and one pixel more or less. */
+function placesOf(a, b, dx, dy) {
+  const sum = new Float32Array(ACROSS * (H / PLACE)), n = new Uint8Array(sum.length);
+  for (let y = 0; y < H; y++) {
+    const y0 = y - dy;
+    if (y0 < 1 || y0 >= H - 1) continue;
+    for (let x = 0; x < W; x++) {
+      const x0 = x - dx;
+      if (x0 < 1 || x0 >= W - 1) continue;
+      const v = b[y * W + x];
+      let e = 255;
+      for (let r = (y0 - 1) * W + x0, k = 0; k < 3; k++, r += W) e = Math.min(e, Math.abs(v - a[r - 1]), Math.abs(v - a[r]), Math.abs(v - a[r + 1]));
+      const c = Math.floor(y / PLACE) * ACROSS + Math.floor(x / PLACE);
+      sum[c] += e;
+      n[c]++;
+    }
+  }
+  for (let c = 0; c < sum.length; c++) sum[c] = n[c] > 20 ? sum[c] / n[c] : 0;
+  return sum;
+}
+
+/**
+ * What happens from each frame to the next, 30 times a second: [{ all, light, sway, places }]. `all`: how much the
+ * picture changes (0–255); `light`: how bright the new one is; `sway`: how many pixels it moved as a whole.
+ */
 async function changesOf(file, { from = 0, long = null, signal = null } = {}) {
   const size = W * H;
   const out = [];
-  let last = null, now = Buffer.alloc(size), have = 0;
+  let last = null, now = Buffer.alloc(size), have = 0, before = null;
   const r = await run(['-v', 'error', '-ss', from.toFixed(3), ...(long ? ['-t', long.toFixed(3)] : []), '-i', file, '-map', '0:v:0', '-an', '-vf', `fps=${KICK_FPS},scale=${W}:${H}:flags=area,format=gray`, '-f', 'rawvideo', 'pipe:1'], {
     signal,
     onStdout: (d) => {
@@ -114,11 +165,14 @@ async function changesOf(file, { from = 0, long = null, signal = null } = {}) {
         have += k;
         at += k;
         if (have < size) continue;
+        const sums = sumsOf(now);
         if (last) {
-          let sum = 0;
-          for (let i = 0; i < size; i += 3) sum += Math.abs(now[i] - last[i]);
-          out.push(sum / (size / 3));
+          let all = 0, light = 0;
+          for (let i = 0; i < size; i += 3) (all += Math.abs(now[i] - last[i])), (light += now[i]);
+          const dx = slid(before.x, sums.x, 10), dy = slid(before.y, sums.y, 8);
+          out.push({ all: all / (size / 3), light: light / (size / 3), sway: Math.abs(dx) + Math.abs(dy), places: placesOf(last, now, dx, dy) });
         }
+        before = sums;
         [last, now] = [now, last || Buffer.alloc(size)];
         have = 0;
       }
@@ -128,25 +182,69 @@ async function changesOf(file, { from = 0, long = null, signal = null } = {}) {
   return out;
 }
 
+/** Black just before or after, or a file that ends getting dark: a cut or a fade, not a shot. */
+const dark = (changes, i) => changes.slice(Math.max(0, i - 8), i + 9).some((x) => x.light < 5) || (i + 9 > changes.length && changes.at(-1).light < changes[i - 1].light / 2);
+
 /**
  * Kicks in those changes: [{ t, kick }]. A picture that was calm, or moving evenly, is thrown off within one frame; a
  * quick pan gets faster over several. `kick`: how many times more it changes than just before. The numbers come from
- * 31 shots seen through a scope camera, placed by hand: 27 found, with 5 other jolts in 68 clips.
+ * 31 shots seen through a scope camera, placed by hand: 27 found, with 3 other jolts in 68 clips.
  */
-export function kicksIn(d, from = 0) {
+export function kicksIn(changes, from = 0) {
   const found = [];
+  const d = changes.map((x) => x.all);
   for (let i = 4; i < d.length; i++) {
     const top = Math.max(d[i], d[i + 1] ?? 0, d[i + 2] ?? 0);
     if (top < 3.9 || d[i] < 0.4 * top || d[i - 1] > 0.5 * d[i]) continue;
     const b = d.slice(Math.max(0, i - 12), i).sort((x, y) => x - y);
     const kick = top / (b[Math.floor(b.length * 0.8)] + 0.6);
-    if (kick < 3.5) continue;
+    if (kick < 3.5 || dark(changes, i)) continue;
     const t = from + (i + 1) / KICK_FPS;
     const last = found[found.length - 1];
     if (last && t - last.t < 0.25) last.kick = Math.max(last.kick, kick);
     else found.push({ t: r3(t), kick });
   }
   return found;
+}
+
+/**
+ * A gun that jumps in a picture that stands still (a camera on the head or the chest of whoever shoots): [{ t }]. Several
+ * places change at once, far more than in the half second before, which was the calm of taking aim. In the same 68 clips
+ * it finds 11 shots that do not throw the whole picture off, and nothing else; without the calm it would find 30 more
+ * things (branches going by, a hand).
+ */
+export function jumpsIn(changes, from = 0) {
+  const found = [];
+  let end = -Infinity;
+  for (let i = 6; i < changes.length; i++) {
+    const past = changes.slice(Math.max(0, i - 15), i);
+    const usual = (k) => past.reduce((n, x) => n + x[k], 0) / past.length;
+    if (usual('sway') > 0.6 || usual('all') > 7) continue;
+    const now = changes[i].places, next = changes[i + 1]?.places || now;
+    let count = 0, power = 0, top = 0, later = 0;
+    for (let c = 0; c < now.length; c++) {
+      const v = Math.max(now[c], next[c]);
+      if (v < 3) continue;
+      let before = 0;
+      for (const x of past) if (x.places[c] > before) before = x.places[c];
+      if (v < 2.2 * (before + 0.8)) continue;
+      count++;
+      power += v - before;
+      later += next[c] - now[c];
+      top = Math.max(top, v - before);
+    }
+    if (count < 4 || power < 50 || top < 15 || dark(changes, i)) continue;
+    const t = from + (i + (later > power / 3 ? 2 : 1)) / KICK_FPS;
+    if (t - end > 0.5) found.push({ t: r3(t) });
+    end = t;
+  }
+  return found;
+}
+
+/** The shots seen in a picture: [{ t, kick }]; a kick of 0: the gun alone jumped. */
+function seenIn(changes, from) {
+  const kicks = kicksIn(changes, from);
+  return [...kicks, ...jumpsIn(changes, from).filter((q) => !kicks.some((k) => Math.abs(k.t - q.t) < 0.5)).map((q) => ({ ...q, kick: 0 }))];
 }
 
 // ---------- both together ----------
@@ -161,13 +259,13 @@ const PLACES = 12; // in a longer file with sound, only around the loud moments 
 export async function bangsOf(file, { hasSound = true, hasPicture = false, duration = 0, picture = file, signal = null } = {}) {
   const heard = hasSound ? bangsIn(await levelsOf(file, { signal })) : [];
   let seen = [];
-  if (hasPicture && (!hasSound || duration <= SHORT)) seen = kicksIn(await changesOf(picture, { long: LONGEST, signal }));
+  if (hasPicture && (!hasSound || duration <= SHORT)) seen = seenIn(await changesOf(picture, { long: LONGEST, signal }), 0);
   else if (hasPicture) {
     const places = heard.filter((q) => !q.sure).sort((a, b) => b.loud - a.loud).slice(0, PLACES);
     const next = async () => {
       for (let q; (q = places.shift()); ) {
         const from = Math.max(0, q.t - 0.4);
-        seen.push(...kicksIn(await changesOf(picture, { from, long: 0.8, signal }), from).filter((k) => Math.abs(k.t - q.t) < 0.2));
+        seen.push(...seenIn(await changesOf(picture, { from, long: 0.8, signal }), from).filter((k) => Math.abs(k.t - q.t) < 0.2));
       }
     };
     await Promise.all([next(), next()]);
@@ -347,6 +445,8 @@ export async function beatsOf(file, { signal = null } = {}) {
 
 // ---------- in a project ----------
 
+const WAY = 2; // the way pictures are looked at: videos that were looked at in an older one are looked at again
+
 /**
  * Finds the bangs or the beats of the files that these clips play (or of files, by their own id) and keeps them with
  * the file. What was found before is not looked for again, unless `again`. Returns { project, assets, skipped }.
@@ -365,11 +465,12 @@ export async function findMoments(projectId, ids, kind, { source = 'user', again
     else if (kind === 'beats' && !sound) skipped.push({ id, why: 'it has no sound' });
     else assets.set(a.id, a);
   }
-  const todo = [...assets.values()].filter((a) => again || !a[kind]);
+  const todo = [...assets.values()].filter((a) => again || !a[kind] || (kind === 'bangs' && a.type === 'video' && a.bangsWay !== WAY));
   const look = async (job) => {
     job.show(kind);
     let done = 0;
-    for (const a of todo) {
+    let saved = false;
+    await inPool(todo, 3, async (a) => {
       job.signal.throwIfAborted();
       const file = sourceFile(projectId, a);
       if (!fs.existsSync(file)) throw new Error(`The file of "${a.name}" is missing.`);
@@ -383,10 +484,13 @@ export async function findMoments(projectId, ids, kind, { source = 'user', again
       const now = loadProject(projectId); // it may have been edited meanwhile
       if (now.assets[a.id]) {
         now.assets[a.id][kind] = found;
-        saveProject(now, { source, label: kind === 'beats' ? 'found the beat' : 'found loud moments' });
+        if (kind === 'bangs' && a.type === 'video') now.assets[a.id].bangsWay = WAY;
+        // One version for all of them, not one for each file.
+        saveProject(now, { source, label: saved ? '' : kind === 'beats' ? 'found the beat' : 'found loud moments' });
+        saved = true;
       }
       job.progress(++done / todo.length);
-    }
+    });
   };
   if (todo.length) await asOneJob('moments', signal, look);
   const project = loadProject(projectId);

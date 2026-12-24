@@ -59,6 +59,10 @@ await ff('-f', 'lavfi', '-i', 'mandelbrot=s=1500x900:maxiter=200:start_scale=0.3
 const kick = (t0) => `gte(t,${t0})*170*exp(-(t-${t0})*5)`;
 const scope = path.join(tmp, 'scope.mp4');
 await ff('-loop', '1', '-framerate', '30', '-t', '6', '-i', scene, '-vf', `crop=640:360:x='200+8*t+260*(0.5-0.5*cos(PI*clip((t-1)/0.6,0,1)))':y='300+6*sin(t*2)-${kick(2.5)}-${kick(4)}',format=yuv420p`, '-c:v', 'libx264', '-crf', '18', '-preset', 'veryfast', '-an', scope);
+// A camera on the head: the picture stands nearly still, the gun in it jumps at 2 s, glides aside from 3.6 to 4.6 s, and
+// the film gets black at the end.
+const head = path.join(tmp, 'head.mp4');
+await ff('-loop', '1', '-framerate', '30', '-t', '6', '-i', scene, '-f', 'lavfi', '-i', 'color=0x151515:s=70x200:r=30:d=6', '-filter_complex', `[0:v]crop=640:360:x='300+1.5*sin(t*3)':y=300[s];[s][1:v]overlay=x='280+90*(0.5-0.5*cos(PI*clip(t-3.6,0,1)))':y='190-gte(t,2)*70*exp(-(t-2)*4)':shortest=1,fade=t=out:st=5.7:d=0.1,format=yuv420p`, '-c:v', 'libx264', '-crf', '18', '-preset', 'veryfast', '-an', head);
 
 // ---------- a rhythm ----------
 const B = 22050;
@@ -77,14 +81,16 @@ for (let i = 0; i < music.length; i++) music[i] += 0.02 * rnd() + 0.05 * Math.si
 const song = wav('song.wav', music, B);
 
 const { id } = store.createProject('Moments', '16:9');
-const [aField, aScope, aSong] = await importMedia(id, [field, scope, song]);
+const [aField, aScope, aSong, aHead] = await importMedia(id, [field, scope, song, head]);
 let p = store.loadProject(id);
 const cField = model.addClip(p, { assetId: aField.id, start: 10, in: 3 }, 'A1');
 const cScope = model.addClip(p, { assetId: aScope.id, start: 0 }, 'V1');
 const cSong = model.addClip(p, { assetId: aSong.id, start: 0, in: 2, duration: 20 }, 'A2');
 store.saveProject(p, { label: 'test' });
 
-const [bangs, beats] = [await findMoments(id, [cField.id, cScope.id], 'bangs'), await findMoments(id, [cSong.id, cScope.id], 'beats')];
+const versions = store.listVersions(id).length;
+const [bangs, beats] = [await findMoments(id, [cField.id, cScope.id, aHead.id], 'bangs'), await findMoments(id, [cSong.id, cScope.id], 'beats')];
+ok(store.listVersions(id).length === versions + 2, 'several files looked at together: one version to go back to');
 p = beats.project;
 const heard = p.assets[aField.id].bangs;
 console.log('      heard', JSON.stringify(heard), '\n      seen', JSON.stringify(p.assets[aScope.id].bangs));
@@ -92,7 +98,9 @@ ok(heard.filter((q) => q.sure).length === 3 && shots.every((t) => heard.some((q)
 ok(heard.length === 3, 'not the voice, nor the switch');
 const seen = p.assets[aScope.id].bangs;
 ok(seen.length === 2 && [2.5, 4].every((t, i) => Math.abs(seen[i].t - t) < 0.05) && seen.every((q) => q.by === 'picture' && q.sure), 'a film without sound: both kicks, not the quick pan');
-ok(bangs.assets.length === 2 && beats.skipped[0]?.id === cScope.id && /no sound/.test(beats.skipped[0].why), 'a film without sound has no beats');
+const jumped = p.assets[aHead.id].bangs;
+ok(jumped.length === 1 && Math.abs(jumped[0].t - 2) < 0.05, `a gun that jumps in a picture that stands still, not when it is moved aside, nor the end getting black: ${JSON.stringify(jumped)}`);
+ok(bangs.assets.length === 3 && beats.skipped[0]?.id === cScope.id && /no sound/.test(beats.skipped[0].why), 'a film without sound has no beats');
 
 const b = p.assets[aSong.id].beats;
 const off = want.map((t) => Math.min(...b.times.map((q) => Math.abs(q - t))));

@@ -66,6 +66,34 @@ ok(near(m.transformAt(i2, 0).x, mid.x) && near(m.transformAt(i2, 2).x, 0.8), 'a 
 m.cutRanges(p, [{ start: 103, end: 104 }]);
 ok(near(m.transformAt(find(i2.id), 1).x, 0.8), 'a cut at its start moves its points along');
 
+// Later clips follow, on one track or on all; and clips in another order.
+{
+  const q = m.newProject('order', '16:9');
+  q.assets.v = { id: 'v', type: 'video', name: 'v.mp4', duration: 60, width: 1920, height: 1080, hasAudio: false };
+  const [a, b, c] = [0, 4, 8].map((start, k) => m.addClip(q, { assetId: 'v', start, in: k * 10, duration: 4 }, 'V1'));
+  const title = m.addClip(q, { type: 'text', text: 'x', start: 5, duration: 2 }, 'V2');
+  const music = m.addClip(q, { assetId: 'v', type: 'audio', start: 0, duration: 12 }, 'A2');
+  const starts = () => [a, b, c, title, music].map((x) => x.start).join();
+  m.changeClip(q, a.id, { duration: 3 }, { ripple: true });
+  ok(starts() === '0,3,7,5,0', 'a shorter clip: the later ones of its track close up');
+  m.changeClip(q, a.id, { duration: 4 }, { ripple: 'all' });
+  ok(starts() === '0,4,8,6,0', '"all": the later title as well, not the music that began before');
+  m.changeClip(q, a.id, { duration: 2 });
+  ok(starts() === '0,4,8,6,0', 'without it nothing else moves');
+  m.updateClip(q, a.id, { duration: 4 });
+  m.orderClip(q, c.id, a.id);
+  ok(starts() === '4,8,0,6,0' && q.tracks.find((t) => t.id === 'V1').clips.map((x) => x.id).join() === [c.id, a.id, b.id].join(), 'the last clip put first: the others make room');
+  m.orderClip(q, a.id, 'end');
+  ok(starts() === '8,4,0,6,0', 'and one put last: its place closes');
+  m.orderClip(q, c.id, b.id);
+  ok(starts() === '8,4,0,6,0', 'where it is already: nothing changes');
+  let why = '';
+  try { m.orderClip(q, music.id, a.id); } catch (e) { why = e.message; }
+  ok(/one is sound, the other picture/.test(why), 'a sound does not go between pictures');
+  m.removeClips(q, [c.id], { ripple: 'all' });
+  ok(starts() === '4,0,0,2,0', 'a clip taken away, "all": every track closes up');
+}
+
 // Zooms.
 const z = { type: 'video', start: 0, in: 0, duration: 20, speed: 1 };
 const go = (moments) => ({ ...z, motion: { keys: zoomKeys(z, moments) } });

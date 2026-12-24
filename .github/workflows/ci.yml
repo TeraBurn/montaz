@@ -57,6 +57,8 @@ jobs:
         run: node test/frames.mjs
       - name: Footage straight to the encoder
         run: node test/direct.mjs
+      - name: The sound of an export, of long films too
+        run: node test/mix.mjs
       - name: Importing without converting, light copies for the preview
         run: node test/light.mjs
       - name: Looking at the computer

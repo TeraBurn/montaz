@@ -17,7 +17,7 @@ import * as m from '../shared/model.js';
 import * as subs from '../shared/subtitles.js';
 import * as bundle from '../core/bundle.mjs';
 import * as looks from '../core/looks.mjs';
-import { listMaterial, localTime, resolvePath } from '../core/paths.mjs';
+import { listMaterial, localTime, placeAndRest, resolvePath } from '../core/paths.mjs';
 import { BUILTIN_LOOKS, lookSummary } from '../shared/looks.js';
 import { buildNarratedVideo } from '../shared/recipes.js';
 import { buildStory } from '../shared/story.js';
@@ -35,7 +35,7 @@ import { findMoments } from '../core/moments.mjs';
 import { listenedTo, momentsOf } from '../shared/moments.js';
 import { smoothClips } from '../core/smooth.mjs';
 import { repairClips } from '../core/repair.mjs';
-import { matchColour } from '../core/colourmatch.mjs';
+import { matchColour, offLook } from '../core/colourmatch.mjs';
 import { CLEAN_IDS, CLEAN_PRESETS } from '../shared/clean.js';
 import * as deliver from '../core/deliver.mjs';
 import { layoutVoice, spoken } from '../core/translate.mjs';
@@ -81,13 +81,43 @@ const CORE = new Set(['start_video', 'survey_footage', 'list_projects', 'create_
 const ALL_TOOLS = process.env.MONTAZ_ALL_TOOLS === '1';
 const extra = new Map();
 
+/** The numbers that the files of a project have in survey_footage: asset id → "A17". */
+function numbersIn(p) {
+  const assets = Object.values(p.assets);
+  const numbers = footage.numbersOf(assets.map((a) => store.sourceFile(p.id, a)));
+  return new Map(assets.map((a, i) => [a.id, numbers[i]]).filter(([, n]) => n));
+}
+
+/** Files named by their number get the id they have in the project; one that is not in it yet stays as it is. */
+function withIds(args) {
+  let ids = null;
+  const idOf = (x) => {
+    if (!footage.isNumber(x)) return x;
+    try {
+      ids ||= new Map([...numbersIn(store.loadProject(store.resolveProjectId(args.project)))].map(([id, n]) => [n, id]));
+    } catch {
+      return x; // the tool says what is wrong
+    }
+    return ids.get(String(x).trim().replace('#', '').toUpperCase()) ?? x;
+  };
+  const walk = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => {
+    if ((k === 'asset' || k === 'assetId') && typeof v === 'string') return [k, idOf(v)];
+    if (k === 'ids' && Array.isArray(v)) return [k, v.map(idOf)];
+    if ((k === 'clips' || k === 'updates') && Array.isArray(v)) return [k, v.map((x) => (x && typeof x === 'object' ? walk(x) : x))];
+    return [k, v];
+  }));
+  return walk(args || {});
+}
+
 function tool(name, description, shape, handler, annotations = {}) {
   const run = async (args, ex) => {
     presence.touch(name);
     try {
-      return await handler(args, ex);
+      return await handler(withIds(args), ex);
     } catch (e) {
-      return { isError: true, content: [{ type: 'text', text: e?.message || String(e) }] };
+      const why = e?.message || String(e);
+      const number = /(?:Unknown|No clip|no asset)[^"]*"(#?[A-Z]{1,2}\d{1,4})"/i.exec(why)?.[1];
+      return { isError: true, content: [{ type: 'text', text: number && footage.isFile(number) ? `${why} ${number} is a file of survey_footage that is not in this project yet: import_media takes the number.` : why }] };
     }
   };
   if (ALL_TOOLS || CORE.has(name)) server.registerTool(name, { description, inputSchema: shape, annotations }, run);
@@ -125,6 +155,18 @@ function atWord(p, word, after = 0) {
 }
 
 const clipLine = (c) => `${c.id} (${c.type}) ${c.start}→${r2(m.clipEnd(c))}s`;
+/** Clips in a line each, with what they show: the file's number (or name) and second, or the text. */
+function clipLines(p, clips) {
+  const numbers = numbersIn(p);
+  const what = (c) => (c.type === 'text' ? JSON.stringify(c.text.length > 40 ? c.text.slice(0, 40) + '…' : c.text) : c.assetId ? `${numbers.get(c.assetId) || p.assets[c.assetId]?.name}${m.isMedia(c) ? ` from ${r2(c.in || 0)}` : ''}` : '');
+  return clips.map((c) => `- ${clipLine(c)} ${what(c)}`.trimEnd()).join('\n');
+}
+const rippleArg = z.union([z.boolean(), z.literal('all')]);
+/** Clips of other tracks from a second on, which did not move with the picture: told, so that titles and sounds are not forgotten. */
+function leftBehind(p, track, from) {
+  const later = p.tracks.filter((t) => t !== track).map((t) => [t.id, t.clips.filter((c) => c.start >= from - 0.001).length]).filter(([, n]) => n);
+  return later.length ? ` Not moved: later clips on ${later.map(([t, n]) => `${t} (${n})`).join(', ')}; ripple "all" takes them along.` : '';
+}
 
 // ---------- beginning a video ----------
 
@@ -149,15 +191,19 @@ tool('start_video', 'Begin a video: call this first when somebody wants one made
   const waiting = given?.length ? null : kinds.readRequest();
   const request = waiting && (!kind || kinds.whichKind(kind)?.id === kinds.whichKind(waiting.kind)?.id) ? waiting : null;
   const which = kinds.whichKind(kind || request?.kind);
-  const places = given?.length ? given : request?.footage || [];
+  const parts = (given || []).map(placeAndRest); // the folder and the wish behind it, when they came as one
+  const places = given?.length ? parts.map((x) => x.at) : request?.footage || [];
+  const behind = parts.filter((x) => x.rest).map((x) => `"${x.rest}"`).join(', ');
   const minutes = request && Math.max(1, Math.round((Date.now() - request.time) / 60000));
   const said = request ? `They prepared this in the Montaz window ${minutes} min ago${minutes > 90 ? ' (if they mean another video, leave it aside)' : ''}. Do not ask again what it settles.\n${request.wishes || '(no wishes written)'}` : '';
   const folders = [...new Set(places.map((x) => {
     const at = resolvePath(x);
     return fs.existsSync(at) && !fs.statSync(at).isDirectory() ? path.dirname(at) : at;
   }))];
-  const looked = await Promise.all(folders.map(async (f) => {
+  const mute = []; // for each folder: no sound at all?
+  const looked = await Promise.all(folders.map(async (f, i) => {
     const s = await surveyOf(f).catch((e) => e);
+    mute[i] = !!s?.worth && footage.silent(s);
     if (s instanceof Error) return `${f}: ${s.message}`;
     lastFolder = f;
     if (!s) return `${f}: ${STILL}`;
@@ -165,10 +211,14 @@ tool('start_video', 'Begin a video: call this first when somebody wants one made
     const pages = footage.pagesOf(s.worth).length;
     return `${footage.overview(s)}${pages ? `\nNext: survey_footage {"folder": ${JSON.stringify(s.folder)}} shows them in ${pages} picture sheet${pages > 1 ? 's (page 1, 2, …)' : ''}.` : ''}`;
   }));
+  const brief = kinds.briefOf(which, { silent: mute.length > 0 && mute.every(Boolean) });
+  const rarer = [...extra.keys()].filter((n) => n !== 'guide' && new RegExp(`\\b${n}\\b`).test(brief));
   return text([
-    kinds.briefOf(which),
+    brief,
+    rarer.length > 1 && `The rarer tools named above, read in one call: more {"tool": "${rarer.join(', ')}"}`,
     !which && `${kind ? `"${kind}" is none of the kinds Montaz knows.` : 'Which kind of video?'} If one of these fits what they want, call start_video again with it; else go on without.\n${kinds.kindList()}`,
     said,
+    behind && `Behind the folder they wrote ${behind}: that is their wish.`,
     `This computer\n${machine.describe(await machine.look())}`,
     looked.length ? `Their footage\n${looked.join('\n\n')}` : 'Their footage: not named yet. Ask for the folder (or use the files of an open project: get_project).',
   ].filter(Boolean).join('\n\n'));
@@ -178,17 +228,20 @@ tool('survey_footage', 'See a whole folder of footage at once, before choosing: 
   folder: z.string().optional().describe('Absolute path; default: the last one looked at.'),
   page: z.number().int().min(1).default(1),
   only: z.string().optional().describe('Only files whose date begins with this, or whose number or path has it: "2025-10", "A12", "beach"; "all": copies and pieces too.'),
-  closer: z.array(z.string()).min(1).max(3).optional().describe('Numbers of files to see large, 15 pictures each.'),
+  closer: z.array(z.string()).min(1).max(10).optional().describe('Numbers of files to see closer: up to 3 large (15 pictures each), 4 to 10 side by side (12 smaller ones each: the way to choose the seconds from many files).'),
   from: z.number().optional().describe('With closer: from this second of the file…'),
   to: z.number().optional().describe('…to this one.'),
 }, async ({ folder, page, only, closer, from, to }) => {
   if (closer) {
-    const content = [];
-    for (const number of closer) {
-      const c = await footage.closer(number, { from: from ?? 0, to: to ?? null });
-      content.push({ type: 'text', text: `${footage.lineOf({ number: String(number).replace('#', '').toUpperCase(), facts: c.facts, inside: c.file })}${c.times.length > 1 ? `\nPictures at ${c.times.join(', ')} s:` : ''}` }, { type: 'image', data: c.jpeg.toString('base64'), mimeType: 'image/jpeg' });
+    const stretch = { from: from ?? 0, to: to ?? null };
+    const line = (c) => footage.lineOf({ number: c.number, facts: c.facts, inside: path.basename(c.file) });
+    const image = (jpeg) => ({ type: 'image', data: jpeg.toString('base64'), mimeType: 'image/jpeg' });
+    if (closer.length > 3) {
+      const { files, sheets } = await footage.strips(closer, stretch);
+      return { content: [{ type: 'text', text: files.map((c) => (c.error ? `${c.number}: ${c.error}` : line(c))).join('\n') }, ...sheets.map(image)] };
     }
-    return { content };
+    const all = await Promise.all(closer.map((number) => footage.closer(number, stretch)));
+    return { content: all.flatMap((c) => [{ type: 'text', text: `${line(c)}${c.times.length > 1 ? `\nPictures at ${c.times.join(', ')} s:` : ''}` }, image(c.jpeg)]) };
   }
   const place = folder || lastFolder;
   if (!place) throw new Error('Which folder?');
@@ -237,15 +290,20 @@ tool('list_projects', 'List all Montaz projects, most recently changed first.', 
 
 tool('create_project', 'Create a new, empty project.', {
   name: z.string(),
-  format: z.enum(['9:16', '16:9', '1:1', '4:5']).default('9:16').describe('9:16 for Reels/TikTok/Shorts, 16:9 for YouTube.'),
+  format: z.enum(['9:16', '16:9', '1:1', '4:5']).default('9:16').describe('What it is for, else the shape of the footage: 9:16 for Reels/TikTok/Shorts, 16:9 for YouTube and TV.'),
   fps: z.number().default(30),
 }, async ({ name, format, fps }) => {
   const p = store.createProject(name, format, fps);
   return text(`Created project "${p.name}" (id: ${p.id}), ${p.width}x${p.height} at ${p.fps} fps.\nFolder: ${store.projectDir(p.id)}`);
 });
 
-tool('get_project', 'Describe a project: its tracks, every clip with id and times, its assets and caption settings. Call this before editing.', { project: projectArg }, async ({ project }) => {
-  return text(m.describeProject(store.loadProject(store.resolveProjectId(project))));
+tool('get_project', 'Describe a project: its tracks, every clip with id and times, its assets and caption settings. Call this before editing.', {
+  project: projectArg,
+  from: z.number().optional().describe('Only from this second on: for a long film…'),
+  to: z.number().optional().describe('…to this one.'),
+}, async ({ project, from, to }) => {
+  const p = store.loadProject(store.resolveProjectId(project));
+  return text(m.describeProject(p, { from: from ?? null, to: to ?? null, numbers: numbersIn(p) }));
 }, { readOnlyHint: true });
 
 tool('update_project', 'Change project settings: name, format (canvas size), fps, background colour or loudness. Clips keep their relative positions when the format changes.', {
@@ -315,7 +373,7 @@ tool('import_media', 'Add video, audio, image, Lottie (.json, .lottie) or LUT (.
 
 tool('look_at_media', 'See what is in one video or image of the project: evenly spaced pictures, each with its second of the file, to choose "in" and the length. (A whole folder: survey_footage.)', {
   project: projectArg,
-  asset: z.string().describe('Asset id.'),
+  asset: z.string().describe('Asset id, or its number in survey_footage.'),
   frames: z.number().min(1).max(16).default(8),
   from: z.number().optional().describe('Look only from this second of the file…'),
   to: z.number().optional().describe('…to this one.'),
@@ -402,7 +460,7 @@ const clipProps = {
   strokeWidth: z.number().optional(),
   dashed: z.boolean().optional(),
   loop: z.boolean().optional().describe('Lottie: replay when longer.'),
-  transition: z.union([z.string(), z.object({ kind: z.string(), duration: z.number().optional() })]).nullable().optional().describe('Into this clip from the one ending where it starts (same track): crossfade, dip (black), dip-white, slide-*/wipe-* (left|right|up|down), zoom. Or {kind, duration} (0.5 s); null removes.'),
+  transition: z.union([z.string(), z.object({ kind: z.string(), duration: z.number().optional() })]).nullable().optional().describe('Into this clip from the one ending where it starts (same track), which runs on underneath for that long, past its cut: crossfade, dip (black), dip-white, slide-*/wipe-* (left|right|up|down), zoom. Or {kind, duration} (0.5 s); null removes.'),
   html: z.string().optional().describe('type graphic: HTML/CSS drawn over the canvas.'),
   name: z.string().optional(),
 };
@@ -414,7 +472,7 @@ function checkStyle(st, where) {
   return r.data;
 }
 
-const updateShape = z.object({ id: z.string(), track: z.string().optional(), assetId: z.string().optional(), ...clipProps, start: z.number().optional(), motion: motionShape.nullable().optional(), group: z.string().optional() }).strict();
+const updateShape = z.object({ id: z.string(), track: z.string().optional(), assetId: z.string().optional(), before: z.string().optional(), ...clipProps, start: z.number().optional(), motion: motionShape.nullable().optional(), group: z.string().optional() }).strict();
 
 tool('add_clips', 'Put clips on the timeline: media from assets (video, audio, image, Lottie), text, or HTML motion graphics. Several at once, in order.', {
   project: projectArg,
@@ -431,33 +489,44 @@ tool('add_clips', 'Put clips on the timeline: media from assets (video, audio, i
   const files = new Map(clips.filter((c) => c.asset && !known[c.asset] && (footage.isNumber(c.asset) || path.isAbsolute(c.asset))).map((c) => [c.asset, footage.isNumber(c.asset) ? footage.fileOf(c.asset) : resolvePath(c.asset)]));
   const imported = files.size ? await media.importMedia(id, [...files.values()]) : [];
   const idOf = new Map([...files.keys()].map((k, i) => [k, imported[i].id]));
-  const { result } = mutate(id, 'add clips', (p) => clips.map((c) => {
+  const { p, result } = mutate(id, 'add clips', (p) => clips.map((c) => {
     const { asset, track, word, after, ...rest } = c;
     if (!asset && !rest.type) throw new Error('Each clip needs an "asset" or a "type" (text, graphic or ring).');
     if (word) rest.start = atWord(p, word, after);
     rest.style = checkStyle(rest.style, 'Clip');
     return m.addClip(p, { ...rest, assetId: idOf.get(asset) ?? asset }, track);
   }));
-  return text(`Added ${result.length} clip(s):\n` + result.map((c) => '- ' + clipLine(c)).join('\n'));
+  return text(`Added ${result.length} clip(s):\n${clipLines(p, result)}`);
 });
 
 tool('update_clips', 'Change properties of existing clips (timing, position, volume, text, style, motion, track…). Only the given fields change.', {
   project: projectArg,
-  updates: z.array(z.object({ id: z.string() }).passthrough()).describe('Each: the clip id and the add_clips fields to change (track moves it, motion null removes it, word restarts it on a spoken word, assetId swaps in another imported file of the same kind and keeps the rest).'),
-}, async ({ project, updates }) => {
+  updates: z.array(z.object({ id: z.string() }).passthrough()).describe('Each: the clip id and the add_clips fields to change (track moves it, motion null removes it, word restarts it on a spoken word, assetId swaps in another imported file of the same kind and keeps the rest, before: "v12" puts it right before that clip, or "end" last on its track; its old place closes and the others make room).'),
+  ripple: rippleArg.default(false).describe('Later clips on the track follow when a clip ends earlier or later than before; "all": those of every track (titles, sounds). Without it a shorter clip leaves a gap.'),
+}, async ({ project, updates, ripple }) => {
   const checked = updates.map((u, i) => {
     const r = updateShape.safeParse(u);
     if (!r.success) throw new Error(`Update ${i + 1}: ${r.error.issues.map((x) => `${x.path.join('.')}: ${x.message}`).join('; ')}`);
     return r.data;
   });
-  const { result } = mutate(project, 'update clips', (p) => checked.map(({ id, word, after, ...patch }) => (patch.style = checkStyle(patch.style, id), m.updateClip(p, id, word ? { ...patch, start: atWord(p, word, after) } : patch))));
-  return text(`Updated ${result.length} clip(s):\n` + result.map((c) => '- ' + clipLine(c)).join('\n'));
+  let from = Infinity; // where later clips of the same track began to move
+  let moved = null;
+  const { p, result } = mutate(project, 'update clips', (p) => checked.map(({ id, word, after, before, ...patch }) => {
+    patch.style = checkStyle(patch.style, id);
+    const f = m.findClip(p, id);
+    const end = f && m.clipEnd(f.clip);
+    const c = m.changeClip(p, id, word ? { ...patch, start: atWord(p, word, after) } : patch, { ripple });
+    if (before) m.orderClip(p, id, before);
+    if (before || (ripple === true && Math.abs(m.clipEnd(c) - end) > 0.001)) (from = Math.min(from, end, c.start)), (moved = m.findClip(p, id).track);
+    return c;
+  }));
+  return text(`Updated ${result.length} clip(s):\n${clipLines(p, result)}${moved ? `\nThe other clips of ${moved.id} moved as well (check_video shows gaps).${leftBehind(p, moved, from).replace('; ripple "all" takes them along', '')}` : ''}`);
 });
 
-tool('remove_clips', 'Delete clips. With ripple, later clips on the same track move left to close the gap.', {
+tool('remove_clips', 'Delete clips. With ripple, later clips on the same track move left to close the gap ("all": on every track).', {
   project: projectArg,
   ids: z.array(z.string()),
-  ripple: z.boolean().default(false),
+  ripple: rippleArg.default(false),
 }, async ({ project, ids, ripple }) => {
   const { result } = mutate(project, 'remove clips', (p) => m.removeClips(p, ids, { ripple }));
   return text(`Removed ${result.length} of ${ids.length} clip(s).`);
@@ -505,14 +574,22 @@ tool('match_color', 'Make clips from different cameras or light look alike: meas
   const list = ids || store.loadProject(id).tracks.flatMap((t) => t.clips).filter((c) => c.type === 'video').map((c) => c.id);
   const r = await matchColour(id, list, { reference, strength, signal: ex?.signal });
   const say = (s) => `black ${r2(s.black)} mid ${r2(s.mid)} white ${r2(s.white)} warm ${r2(s.warm)} pink ${r2(s.pink)} sat ${r2(s.saturation)}`;
+  const head = `Matched ${r.results.length} clip(s) to ${reference ? `clip ${reference}` : 'a common look'}: ${say(r.look)}`;
+  const failed = r.failed.map((x) => `- ${x.id}: left as it was (${x.error})`);
+  if (r.results.length <= 12) return text([head, ...r.results.map((x) => `- ${x.id}: ${say(x.before)} → ${say(x.after)} | ${x.grade ? JSON.stringify(x.grade) : 'no change needed'}`), ...failed].join('\n'));
+  // Of many clips only those that still look different, the worst first.
+  const at = new Map(r.project.tracks.flatMap((t) => t.clips).map((c) => [c.id, c.start]));
+  const odd = r.results.map((x) => ({ ...x, off: offLook(x.after, r.look) })).filter((x) => x.off.far > 0.04).sort((a, b) => b.off.far - a.off.far).slice(0, 12);
   return text([
-    `Matched ${r.results.length} clip(s) to ${reference ? `clip ${reference}` : 'a common look'}: ${say(r.look)}`,
-    ...r.results.map((x) => `- ${x.id}: ${say(x.before)} → ${say(x.after)} | ${x.grade ? JSON.stringify(x.grade) : 'no change needed'}`),
-    ...r.failed.map((x) => `- ${x.id}: left as it was (${x.error})`),
+    head,
+    odd.length ? 'Still different from it, the most different first (their light or place is another one: look at them, then grade_clips):' : 'All of them are near it now.',
+    ...odd.map((x) => `- ${x.id} at ${r2(at.get(x.id))}s: ${x.off.words} | ${x.grade ? JSON.stringify(x.grade) : 'not changed'}`),
+    ...failed,
+    'See them side by side: render_frames {"times": "shots"}.',
   ].join('\n'));
 });
 
-tool('speed_ramp', 'Change the speed along a video or audio clip: e.g. normal, slow at a shot, normal again, smoothly. Give moments (the easy way) or exact points. Times are seconds of the source FILE (as in look_at_media), so a ramp stays on its moment when the clip is trimmed or split. The clip keeps the same part of the file and gets longer or shorter; later clips on its track move with it, other tracks do not. Sound follows at the same pitch (update_clips muted: true silences it). Slow motion is smooth when the file has frames to spare: 60 fps down to 0.5, 120 fps down to 0.25 in a 30 fps project.', {
+tool('speed_ramp', 'Change the speed along a video or audio clip: e.g. normal, slow at a shot, normal again, smoothly. Give moments (the easy way) or exact points. Times are seconds of the source FILE (as in look_at_media), so a ramp stays on its moment when the clip is trimmed or split. The clip keeps the same part of the file and gets longer or shorter; later clips on its track move with it (ripple "all": titles and sounds of every track too). Sound follows at the same pitch (update_clips muted: true silences it). Slow motion is smooth when the file has frames to spare: 60 fps down to 0.5, 120 fps down to 0.25 in a 30 fps project.', {
   project: projectArg,
   id: z.string().describe('Clip id.'),
   moments: z.array(z.object({
@@ -523,7 +600,7 @@ tool('speed_ramp', 'Change the speed along a video or audio clip: e.g. normal, s
   })).optional().describe('Added to the ramp the clip has.'),
   points: z.array(z.object({ at: z.number(), speed: z.number().min(RAMP_MIN).max(RAMP_MAX) })).optional().describe('The whole ramp instead: speed at source seconds, eased between them.'),
   clear: z.boolean().default(false).describe('Forget the earlier ramp first (alone: back to one speed).'),
-  ripple: z.boolean().default(true).describe('Move later clips on the track.'),
+  ripple: rippleArg.default(true),
 }, async ({ project, id, moments, points, clear, ripple }) => {
   if (!moments?.length && !points && !clear) throw new Error('Give moments, points or clear: true.');
   const { p, result } = mutate(project, 'speed ramp', (p) => {
@@ -537,15 +614,16 @@ tool('speed_ramp', 'Change the speed along a video or audio clip: e.g. normal, s
       if (x.at < (c.in || 0) || x.at > end) throw new Error(`Second ${x.at} of the file is not in this clip, which shows ${r2(c.in || 0)}–${r2(end)}.`);
       ramp = rampMoment(ramp, x);
     }
-    return { ...m.rampClip(p, id, ramp, { ripple }), fps };
+    const end = m.clipEnd(c);
+    return { ...m.rampClip(p, id, ramp, { ripple }), fps, end };
   });
-  const { clip, delta, fps } = result;
+  const { clip, delta, fps, end } = result;
   const slowest = Math.min(...(clip.ramp || [{ speed: 1 }]).map((q) => q.speed)) * (clip.speed || 1);
   const few = clip.type === 'video' && fps && fps * slowest < p.fps * 0.95;
-  return text(`${clipLine(clip)}: ${clip.ramp ? clip.ramp.map((q) => `${q.at}s→${q.speed}x (timeline ${r2(clip.start + localAt(clip, q.at))}s)`).join(', ') : 'one speed'}. ${delta ? `${delta > 0 ? 'Longer' : 'Shorter'} by ${r2(Math.abs(delta))}s${ripple ? '; later clips on the track moved' : ''}.` : 'Same length.'}${few ? ` The file has ${r2(fps)} fps, so at ${r2(slowest)}x each picture is shown more than once (a little jerky); smooth_motion can make the missing ones.` : ''}`);
+  return text(`${clipLine(clip)}: ${clip.ramp ? clip.ramp.map((q) => `${q.at}s→${q.speed}x (timeline ${r2(clip.start + localAt(clip, q.at))}s)`).join(', ') : 'one speed'}. ${delta ? `${delta > 0 ? 'Longer' : 'Shorter'} by ${r2(Math.abs(delta))}s${ripple === 'all' ? '; later clips of every track moved' : ripple ? '; later clips on the track moved' : ''}.${ripple === true ? leftBehind(p, m.findClip(p, id).track, end) : ''}` : 'Same length.'}${few ? ` The file has ${r2(fps)} fps, so at ${r2(slowest)}x each picture is shown more than once (a little jerky); smooth_motion can make the missing ones.` : ''}`);
 });
 
-tool('smooth_motion', 'Make slow motion smooth when the file has too few frames for it (30 fps slowed down; speed_ramp says so): the missing in-between pictures are worked out from the movement, in a copy of the part the clip shows, and the clip switches to it. Nothing else about the clip changes. Set the speed first: after a change of the slow part run it again. Slow work: for 1080p about half a minute for every second of the file that is slowed, up to two on a busy computer; do a few clips at a time. Fast, crossing or blurred things (a bird\'s wings, branches in front) can look smeared: check with render_frames, and go back with mode original.', {
+tool('smooth_motion', 'Make slow motion smooth when the file has too few frames for it (30 fps slowed down; speed_ramp says so): the missing in-between pictures are worked out from the movement, in a copy of the part the clip shows, and the clip switches to it. Nothing else about the clip changes. Set the speed first: after a change of the slow part run it again. Slow work: for 1080p about half a minute for every second of the file that is slowed, up to two on a busy computer; do a few clips at a time. Fast, crossing or blurred things (a bird\'s wings, branches in front, a gun\'s barrel at the recoil) can look smeared or double: check with render_frames, and go back with mode original.', {
   project: projectArg,
   ids: z.array(z.string()).describe('Video clip ids.'),
   mode: z.enum(['smooth', 'original']).default('smooth'),
@@ -614,9 +692,9 @@ tool('move_picture', 'Move a picture through several places: zoom in on somethin
   return text(`${clipLine(clip)}: ${clip.motion ? clip.motion.keys.map((k) => `timeline ${r2(clip.start + keyLocal(clip, k.at))}s (${k.at}): x ${k.x}, y ${k.y}, scale ${k.scale}`).join('; ') : 'no motion'}.`);
 });
 
-tool('find_moments', 'Find moments by their time. bangs: gunshots and other sudden loud sounds; in video also the kick that throws the picture off, so shots seen through a scope or gun camera are found in silent files too. beats: the beats of a piece of music, with the tempo and the first beat of each bar (a guess), so that cuts and shots can land on them. Gives seconds of the file (for speed_ramp, move_picture, "in") and of the timeline. "sure" ones are safe to use; look at the others with look_at_media (from/to) first. Kept with the file: asking again is instant. A long 4K file without sound can take minutes.', {
+tool('find_moments', 'Find moments by their time. bangs: gunshots and other sudden loud sounds; in video also what a shot does to the picture (a scope camera is thrown off, a gun jumps in the view of a head camera), so silent files work too, but there about one in seven is missed: look at every aim yourself. beats: the beats of a piece of music, with the tempo and the first beat of each bar (a guess), so that cuts and shots can land on them. Gives seconds of the file (for speed_ramp, move_picture, "in") and of the timeline. "sure" ones are safe to use; look at the others with look_at_media (from/to) first. Kept with the file: asking again is instant. A long 4K file without sound can take minutes.', {
   project: projectArg,
-  ids: z.array(z.string()).describe('Clips, or files (asset ids) that are not on the timeline.'),
+  ids: z.array(z.string()).describe('Clips, or files of the project (asset ids, or their numbers in survey_footage).'),
   kind: z.enum(['bangs', 'beats']),
   again: z.boolean().default(false).describe('Look again, though it was done before.'),
 }, async ({ project, ids, kind, again }, ex) => {
@@ -624,6 +702,7 @@ tool('find_moments', 'Find moments by their time. bangs: gunshots and other sudd
   const p = r.project;
   const clips = ids.map((id) => m.findClip(p, id)?.clip).filter((c) => c && !r.skipped.some((x) => x.id === c.id));
   const lines = [];
+  const numbers = numbersIn(p);
   const most = 120; // of each kind in one answer
   const list = (a, f) => a.slice(0, most).map(f).join(', ') + (a.length > most ? ` … and ${a.length - most} more` : '');
   const shot = (q) => `${q.t}${q.sure ? ' sure' : ' maybe'} (${q.by})`;
@@ -635,8 +714,9 @@ tool('find_moments', 'Find moments by their time. bangs: gunshots and other sudd
   }
   for (const id of r.assets.filter((x) => ids.includes(x))) {
     const a = p.assets[id];
-    if (kind === 'bangs') lines.push(`- ${a.name}, seconds of the file: ${a.bangs.length ? list(a.bangs, shot) : 'none'}`);
-    else lines.push(`- ${a.name}, seconds of the file: ${a.beats.clear ? `${a.beats.bpm} beats a minute (* starts a bar): ${list(a.beats.times, (t, i) => r2(t) + (i % 4 === a.beats.strong ? '*' : ''))}` : 'no clear beat'}`);
+    const name = [numbers.get(id), a.name].filter(Boolean).join(' ');
+    if (kind === 'bangs') lines.push(`- ${name}, seconds of the file: ${a.bangs.length ? list(a.bangs, shot) : 'none'}`);
+    else lines.push(`- ${name}, seconds of the file: ${a.beats.clear ? `${a.beats.bpm} beats a minute (* starts a bar): ${list(a.beats.times, (t, i) => r2(t) + (i % 4 === a.beats.strong ? '*' : ''))}` : 'no clear beat'}`);
   }
   return text([...lines, ...r.skipped.map((x) => `- ${x.id}: ${x.why}`)].join('\n') || 'Nothing to look at.');
 });
@@ -1372,17 +1452,17 @@ tool('generate_sound', 'Create a sound effect or a music bed with ElevenLabs and
 
 tool('render_frames', 'See the edited video exactly as the export will look (captions, text and graphics included): the whole film at a glance, or stills at chosen times. Use it to check your work.', {
   project: projectArg,
-  times: z.union([z.array(z.number()).min(1).max(8), z.enum(['shots', 'sentences'])]).describe('Timeline seconds. "shots": the middle of every shot, up to 48 in one picture. "sentences": the end of every voice clip, in sheets.'),
+  times: z.union([z.array(z.number()).min(1).max(48), z.enum(['shots', 'cuts', 'sentences'])]).describe('Timeline seconds (more than 8: always in sheets). "shots": the middle of every shot, up to 48 in one picture. "cuts": how every shot begins and ends. "sentences": the end of every voice clip.'),
   sheet: z.boolean().default(false).describe('The chosen times side by side in one smaller picture (about a third of the tokens).'),
-  from: z.number().default(0).describe('With shots: from this second on, for a longer film.'),
+  from: z.number().default(0).describe('With shots and cuts: from this second on, for a longer film.'),
 }, async ({ project, times, sheet, from }) => {
   const id = store.resolveProjectId(project);
   const p = store.loadProject(id);
-  if (times === 'shots') return allShots(id, p, from);
+  if (times === 'shots' || times === 'cuts') return allShots(id, p, from, times === 'cuts');
   // 4 frames before the end of every sentence (one voice clip each), in sheets of 12.
-  const all = times === 'sentences' ? sentenceEnds(p) : times;
+  const all = times === 'sentences' ? sentenceEnds(p) : times.map(r2);
   if (!all.length) throw new Error('No voice clips on track A1 to take sentences from: give times.');
-  if (times === 'sentences') sheet = true;
+  if (times === 'sentences' || all.length > 8) sheet = true;
   const frames = await jobs.renderFrames(id, all, { maxSize: sheet ? 560 : 768 });
   if (sheet && frames.length > 1) {
     const content = [];
@@ -1406,8 +1486,8 @@ tool('render_frames', 'See the edited video exactly as the export will look (cap
 /** A small picture of the project's shape, `width` wide. */
 const tileOf = (p, width) => ({ width, height: Math.round((width * p.height) / p.width / 2) * 2 });
 
-/** Every shot of the film in one picture, numbered, and a line for each: when, which clip, which file. */
-async function allShots(id, p, from) {
+/** Every shot of the film, numbered, and a line for each: when, which clip, which file. `ends`: its first and last picture. */
+async function allShots(id, p, from, ends = false) {
   const length = m.projectDuration(p);
   if (!length) throw new Error('The timeline is empty.');
   let shots = shotsOf(p).filter((s) => s.to > from);
@@ -1415,12 +1495,21 @@ async function allShots(id, p, from) {
   if (shots.length < 3) shots = Array.from({ length: 24 }, (_, i) => ({ from: from + ((length - from) * i) / 24, to: from + ((length - from) * (i + 1)) / 24 }));
   const part = shots.slice(0, 48);
   const tile = tileOf(p, p.height > p.width ? 144 : 240);
-  const frames = await jobs.renderFrames(id, part.map((s) => r2((s.from + s.to) / 2)), { maxSize: Math.max(tile.width, tile.height) });
+  const one = 1 / (p.fps || 30);
+  const middle = (s) => r2((s.from + s.to) / 2);
+  const tiles = part.flatMap((s, i) => {
+    if (!ends) return [{ at: middle(s), name: `${i + 1}`, time: s.from }];
+    // The first one after a transition, where the shot before it is gone.
+    const first = s.from + (s.clip?.start >= s.from - one ? s.clip.transition?.duration || 0 : 0) + one / 2;
+    return [{ at: first < s.to - one ? first : middle(s), name: `${i + 1}`, time: s.from }, { at: Math.max(s.from, s.to - one * 1.5), name: '', time: `to ${clock(s.to)}` }];
+  });
+  const frames = await jobs.renderFrames(id, tiles.map((x) => x.at), { maxSize: Math.max(tile.width, tile.height) });
   const pictures = await Promise.all(frames.map((f) => fromJpegs(f, tile.width, tile.height)));
-  const g = await layOut(pictures.map(([rgb], i) => ({ rgb, name: `${i + 1}`, time: part[i].from })), { ...tile, across: p.height > p.width ? 10 : 6, above: true });
+  const sheets = [];
+  for (let i = 0; i < tiles.length; i += 48) sheets.push(await layOut(tiles.slice(i, i + 48).map((x, k) => ({ ...x, rgb: pictures[i + k][0] })), { ...tile, across: p.height > p.width ? 10 : 6, above: true }));
   return { content: [
-    { type: 'text', text: `${shots.length > 48 ? `The first 48 of ${shots.length} shots; the rest: from ${r2(part.at(-1).to)}.` : `${part.length} ${part[0].clip ? 'shots' : 'moments'}`} of "${p.name}" (${m.fmtTime(length)}). Over each: its number and when it begins.${part[0].clip ? `\n${part.map((s, i) => `${i + 1} ${clock(s.from)} (${r2(s.to - s.from)} s) ${s.clip.id} ${p.assets[s.clip.assetId]?.name ?? ''}`).join('\n')}` : ''}` },
-    { type: 'image', data: g.jpeg.toString('base64'), mimeType: 'image/jpeg' },
+    { type: 'text', text: `${shots.length > 48 ? `The first 48 of ${shots.length} shots; the rest: from ${r2(part.at(-1).to)}.` : `${part.length} ${part[0].clip ? 'shots' : 'moments'}`} of "${p.name}" (${m.fmtTime(length)}). ${ends ? 'Two pictures of each, how it begins (after its transition) and how it ends; over them its number, its beginning and its end.' : 'Over each: its number and when it begins.'}${part[0].clip ? `\n${part.map((s, i) => `${i + 1} ${clock(s.from)} (${r2(s.to - s.from)} s) ${s.clip.id} ${p.assets[s.clip.assetId]?.name ?? ''}`).join('\n')}` : ''}` },
+    ...sheets.map((g) => ({ type: 'image', data: g.jpeg.toString('base64'), mimeType: 'image/jpeg' })),
   ] };
 }
 
@@ -1565,11 +1654,16 @@ if (extra.size) {
   const rest = [...extra.keys()].filter((n) => !named.has(n));
   const list = [...TOPICS.map(([k, l]) => `${k}: ${l}`), ...(rest.length ? [`Other: ${rest.join(', ')}`] : [])].join('\n');
   server.registerTool('more', {
-    description: `More Montaz tools, run through this one: "tool" alone shows its parameters, then "tool" and "args" ({} for none).\n${list}`,
-    inputSchema: { tool: z.enum([...extra.keys()]), args: z.record(z.string(), z.any()).optional() },
-  }, async ({ tool: name, args }, ex) => {
+    description: `More Montaz tools, run through this one: "tool" alone shows its parameters (several at once: names with commas), then "tool" and "args" ({} for none).\n${list}`,
+    inputSchema: { tool: z.string().describe('A name of the list above.'), args: z.record(z.string(), z.any()).optional() },
+  }, async ({ tool: names, args }, ex) => {
+    const wanted = [...new Set(names.split(/[\s,;]+/).filter(Boolean))];
+    const unknown = wanted.filter((n) => !extra.has(n));
+    if (!wanted.length || unknown.length) return { isError: true, content: [{ type: 'text', text: unknown.every((n) => CORE.has(n)) && unknown.length ? `${unknown.join(', ')}: a tool of its own, not run through "more".` : `No tool ${unknown.join(', ') || 'named'} here. There are:\n${list}` }] };
+    if (!args) return text(wanted.map((n) => paramsText(n, extra.get(n))).join('\n\n'));
+    if (wanted.length > 1) return { isError: true, content: [{ type: 'text', text: 'One tool at a time with "args".' }] };
+    const [name] = wanted;
     const t = extra.get(name);
-    if (!args) return text(paramsText(name, t));
     const parsed = z.object(t.shape).safeParse(args);
     if (!parsed.success) return { isError: true, content: [{ type: 'text', text: `Wrong args: ${parsed.error.issues.map((i) => `${i.path.join('.') || 'args'}: ${i.message}`).join('; ')}\n\n${paramsText(name, t)}` }] };
     return t.run(parsed.data, ex);

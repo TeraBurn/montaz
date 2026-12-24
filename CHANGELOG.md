@@ -13,9 +13,12 @@
 - The top bar shows by name who is connected.
 
 **A whole folder looked at in one step**
-- `survey_footage` shows the AI every video and picture of a folder in picture sheets, about 20 files each, with the date, length, size and camera of each file and what matters: dark, shaky, silent, a copy of another file, a piece of an earlier film, already edited, only online. `closer` shows a few files large, to choose the seconds. Nothing is imported or changed. A folder of 100 recordings takes about a minute; the first sheet comes after some seconds.
+- `survey_footage` shows the AI every video and picture of a folder in picture sheets, about 20 files each, with the date, length, size and camera of each file and what matters: dark, shaky, silent, a copy of another file, a piece of an earlier film, already edited, only online. `closer` shows up to ten files side by side, or three of them large, to choose the seconds. Nothing is imported or changed. A folder of 100 recordings takes about a minute; the first sheet comes after some seconds.
 - `check_video` looks over the timeline: moments with nothing on the screen, the same shot twice, shots of a blink, sentences cut in the middle, music that ends too early, pictures enlarged too much, slow motion that will be jerky, texts too short to read. The export window says the same things before you export; click one to go there.
-- `render_frames` with `times: "shots"` shows the whole film in one picture.
+- `render_frames` with `times: "shots"` shows the whole film in one picture, `"cuts"` how every shot begins and ends.
+- The number a file has in the survey is its name in every tool, and in what the tools answer. A folder without any sound is told at once, before a silent film is made.
+- Shots are found also where the gun is seen from a camera on the head: it jumps in a picture that stands still. In 68 silent recordings that is 38 of 44 shots instead of 27. Several files are looked at side by side, and make one version to go back to, not one for each.
+- `update_clips` puts a clip before another one, and with `ripple` the later clips follow when one gets shorter or longer; `"all"` takes titles and sounds of the other tracks along (also in `speed_ramp` and `remove_clips`).
 
 **The computer**
 - *Computer*, beside *Settings*: what this computer has, how busy it is, and how long a finished minute takes to export on it, learned from your own exports.
@@ -25,6 +28,7 @@
 **Faster exports, right colours**
 - Exports of footage are four to seven times faster: the pictures are read in order from the recording instead of looking for each one in a player. On the 8-core computer it was measured on, 1080p footage went from 5.5 to 39 pictures a second, with a text on it all the time from 5 to 21, and 4K from 2 to between 5 and 7. Videos made of graphics gain little.
 - The exported file says which colours it has (BT.709). Before, it did not, and some players showed them slightly wrong. Recordings with full range (action cameras, phones), HDR and old interlaced ones look as they do in the preview.
+- Fixed: a film of more than about 200 clips with sound failed at the very end of its export on Windows. The sound is now mixed while the pictures are made, in stretches, so films can have any number of clips, and a sound that cannot be read is told at once.
 - An antivirus that holds a temporary file for a moment no longer makes a finished export fail.
 
 **Importing without waiting**

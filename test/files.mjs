@@ -162,13 +162,20 @@ srv.close();
 
 console.log('\n6. names in another Unicode form, looks and scenes');
 {
-  const { resolvePath, listMaterial } = await import('../core/paths.mjs');
+  const { resolvePath, listMaterial, placeAndRest } = await import('../core/paths.mjs');
   const nfd = path.join(tmp, 'Ψάρια'.normalize('NFD'), 'Γόπα'.normalize('NFD'));
   fs.mkdirSync(nfd, { recursive: true });
   fs.writeFileSync(path.join(nfd, 'Γόπα – Short.srt'.normalize('NFD')), '1\n00:00:00,000 --> 00:00:01,000\nΓεια\n');
   const typed = path.join(tmp, 'Ψάρια', 'Γόπα', 'Γόπα – Short.srt');
   ok(fs.existsSync(resolvePath(typed)), 'a path typed composed (NFC) opens a file stored decomposed (NFD)');
   ok(resolvePath(path.join(tmp, 'nothing', 'here.srt')) === path.join(tmp, 'nothing', 'here.srt'), 'a missing path comes back unchanged');
+  const place = path.join(tmp, 'Ψάρια', 'Γόπα');
+  const apart = (s) => { const x = placeAndRest(s); return [path.relative(tmp, x.at).normalize('NFC'), x.rest]; };
+  const there = path.join('Ψάρια', 'Γόπα');
+  const told = [apart(place), apart(`${place} έως 3 λεπτά`), apart(`"${place}" ήρεμο`), apart(`${typed}, μόνο αυτό`)];
+  ok(JSON.stringify(told) === JSON.stringify([[there, ''], [there, 'έως 3 λεπτά'], [there, 'ήρεμο'], [path.join(there, 'Γόπα – Short.srt'), 'μόνο αυτό']]), 'a folder and the wish written behind it are told apart');
+  fs.mkdirSync(path.join(tmp, 'Old'));
+  ok(placeAndRest(path.join(tmp, 'Old 2025', 'clips')).at === path.join(tmp, 'Old 2025', 'clips') && placeAndRest('calm music').at === 'calm music', 'a folder that is missing is not taken for another one');
   const lm = listMaterial(path.join(tmp, 'Ψάρια'), { match: 'γόπα' });
   ok(lm.files.length === 1 && lm.files[0].name === path.join('Γόπα', 'Γόπα – Short.srt'), 'listMaterial finds it, shown composed, matching case-insensitively');
   const { autoScenes, buildNarratedVideo } = await import('../shared/recipes.js');

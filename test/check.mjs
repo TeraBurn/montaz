@@ -112,7 +112,8 @@ const kindsOf = (p) => checkTimeline(p).map((f) => f.kind);
   assert.match(tellFilm(await lookAtFilm(good), { length: 6 }), /in order/);
   const quiet = await lookAtFilm(mute);
   assert.match(tellFilm(quiet), /it has no sound/);
-  assert.match(tellFilm(quiet, { quiet: true }), /in order/);
+  assert.match(tellFilm(quiet, { quiet: true }), /nothing black in it\. It has NO SOUND/);
+  assert.doesNotMatch(tellFilm(quiet, { quiet: true }), /in order/);
   ok('a finished file: length, black, silence, no sound at all');
 }
 

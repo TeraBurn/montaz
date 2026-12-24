@@ -38,6 +38,8 @@ export function tellFilm(x, { length = null, quiet = false } = {}) {
     const silent = x.sound.silent.filter(([a, b]) => b - a >= 4);
     if (silent.length) wrong.push(`silent at ${silent.slice(0, 6).map(([a, b]) => `${fmtTime(a)}–${fmtTime(b)}`).join(', ')}`);
   }
-  const facts = `${fmtTime(x.duration)}, ${x.width}x${x.height}, ${x.fps} fps${x.sound && x.sound.loudness > -60 ? `, sound ${x.sound.loudness} LUFS` : ''}`;
-  return wrong.length ? `The finished file (${facts}):\n${wrong.map((w) => `- ${w}`).join('\n')}` : `The finished file is in order: ${facts}, nothing black or silent in it.`;
+  const heard = x.sound && x.sound.loudness > -60;
+  const facts = `${fmtTime(x.duration)}, ${x.width}x${x.height}, ${x.fps} fps${heard ? `, sound ${x.sound.loudness} LUFS` : ''}`;
+  if (wrong.length) return `The finished file (${facts}):\n${wrong.map((w) => `- ${w}`).join('\n')}`;
+  return heard ? `The finished file is in order: ${facts}, nothing black or silent in it.` : `The finished file: ${facts}, nothing black in it. It has NO SOUND, because nothing on the timeline has any: tell them, unless it is meant.`;
 }

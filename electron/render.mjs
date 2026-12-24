@@ -6,56 +6,13 @@ import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { loadProject, sourceFile } from '../core/project.mjs';
+import { loadProject } from '../core/project.mjs';
 import { openEncoder, planExport } from '../core/direct.mjs';
 import { createFeed } from '../core/feed.mjs';
 import { ffmpegPath } from '../core/media.mjs';
-import { clipEnd, duckExpression, speechRanges } from '../shared/model.js';
-import { clipSound } from '../core/stretch.mjs';
+import { mixSound } from '../core/mix.mjs';
 import { cancelJob, readStatus, startJob } from '../core/render-client.mjs';
 import { costOf, estimate, gigabytes, noteExport, partsFor, roomFor } from '../core/machine.mjs';
-
-async function audioPlan(p, projectId, start, end, tmp) {
-  const inputs = [];
-  const filters = [];
-  let n = 0;
-  for (const track of p.tracks) {
-    if (track.muted) continue;
-    for (const c of track.clips) {
-      if (c.type !== 'audio' && c.type !== 'video') continue;
-      const asset = p.assets[c.assetId];
-      if (!asset || c.muted || !(c.volume > 0)) continue;
-      if (c.type === 'video' && !asset.hasAudio) continue;
-      const a = Math.max(c.start, start);
-      const b = Math.min(clipEnd(c), end);
-      if (b - a < 0.01) continue;
-      const file = sourceFile(projectId, asset);
-      if (!fs.existsSync(file)) continue;
-      const sound = await clipSound(file, c, a - c.start, b - c.start, () => tmp, `sound${n}`);
-      inputs.push(...sound.input);
-      const idx = n + 1; // input 0 is the picture
-      const f = ['aformat=sample_rates=48000:channel_layouts=stereo'];
-      f.push(...sound.filters);
-      if (c.volume !== 1) f.push(`volume=${c.volume}`);
-      // Music that gets quieter while someone speaks: a gain that follows the transcripts, worked out per audio frame.
-      const duck = c.duck != null ? duckExpression(c, speechRanges(p, c.duckRamp > 0 ? c.duckRamp : 0.5), a, b - a) : null;
-      if (duck) f.push(`volume='${duck}':eval=frame`);
-      if (c.fadeIn > 0 && a === c.start) f.push(`afade=t=in:st=0:d=${c.fadeIn}`);
-      if (c.fadeOut > 0 && b === clipEnd(c)) f.push(`afade=t=out:st=${Math.max(0, b - a - c.fadeOut)}:d=${c.fadeOut}`);
-      const delay = Math.round((a - start) * 1000);
-      if (delay > 0) f.push(`adelay=${delay}:all=1`);
-      filters.push(`[${idx}:a:0]${f.join(',')}[a${n}]`); // :0, an iPhone adds a second track FFmpeg cannot read
-      n++;
-    }
-  }
-  if (!n) return { inputs: ['-f', 'lavfi', '-t', String(end - start), '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000'], filter: null, map: '1:a' };
-  const labels = Array.from({ length: n }, (_, i) => `[a${i}]`).join('');
-  // An optional loudness target (e.g. -14 LUFS for YouTube) evens out the whole mix.
-  const loud = Number(p.loudness) < 0 ? `,loudnorm=I=${Math.max(-40, Number(p.loudness))}:TP=-1.5:LRA=11,aresample=48000` : '';
-  filters.push(n === 1 ? `${labels}${loud ? loud.slice(1) + ',' : ''}apad[aout]` : `${labels}amix=inputs=${n}:normalize=0:dropout_transition=0${loud},alimiter=limit=0.97,apad[aout]`);
-  return { inputs, filter: filters.join(';'), map: '[aout]' };
-}
-
 
 // The page is the stage plus a thin strip below it. The strip's colour encodes a frame counter, so a captured
 // picture can be proven to belong to the frame that was asked for (the compositor may still hold an older one).
@@ -247,6 +204,7 @@ export async function runJob(job, baseUrl, token, shown) {
     try {
       if (job.type === 'frames') {
         for (let i = 0; i < job.times.length; i++) {
+          for (const t of job.times.slice(i + 1, i + 4)) shown.feed.ahead(t);
           const { image, size } = await stage.grab(job.times[i]);
           const max = job.maxSize || 720;
           const k = Math.min(1, max / Math.max(size.width, size.height));
@@ -258,7 +216,8 @@ export async function runJob(job, baseUrl, token, shown) {
         // Where every visible piece is at each time (boxes in frame pixels), for the layout check.
         const samples = [];
         let seq = 1000;
-        for (const t of job.times) {
+        for (const [i, t] of job.times.entries()) {
+          for (const next of job.times.slice(i + 1, i + 4)) shown.feed.ahead(next);
           await stage.wc.executeJavaScript(`window.__montaz.seek(${t}, ${++seq})`);
           samples.push({ t, items: await stage.wc.executeJavaScript('window.__montaz.layout()') });
         }
@@ -306,7 +265,7 @@ export async function runJob(job, baseUrl, token, shown) {
   // Where one video fills the frame and nothing lies on it, its pictures go straight from the recording to the
   // encoder; the page draws the rest, at the same time. Big machines draw in several parts, each by its own Montaz
   // process (one process hands over its frames one at a time, so more windows in one process would not be faster).
-  // The pieces are joined without encoding again, and the sound is mixed over the whole.
+  // The sound is mixed meanwhile (core/mix.mjs), and the pieces are joined with it without encoding them again.
   const plan = await planExport(p, job, tmp).catch((e) => (tidy(tmp), Promise.reject(e)));
   const { fps, start, end, total, scale, outW, outH, pieces, direct, work } = plan;
   const room = roomFor(estimate(work, null).bytes, job.output);
@@ -324,6 +283,8 @@ export async function runJob(job, baseUrl, token, shown) {
   // Footage is made faster than what is drawn: progress and the time left go by what the frames cost, not their number.
   const cost = costOf(work);
   const made = { footage: 0, drawn: 0 };
+  const mixing = new AbortController();
+  let sound = null;
   let others = [];
   let stage = null;
   let unverified = 0;
@@ -339,6 +300,10 @@ export async function runJob(job, baseUrl, token, shown) {
     others = shares.slice(1).map((share) => startJob({ type: 'chunk', projectId: job.projectId, snapshot, output: share[0].file, pieces: share, start, fps, outW, outH, scale, crf: job.crf, preset: job.preset, parentPid: process.pid }));
     const failed = (e) => {
       stop.error = stop.error || e;
+      mixing.abort(stop.error);
+    };
+    const mix = async () => {
+      if (job.audio !== false) sound = await mixSound(p, { start, end, dir: tmp, signal: mixing.signal });
     };
     const draw = async () => {
       stage = await open(scale, { fps, start });
@@ -348,10 +313,10 @@ export async function runJob(job, baseUrl, token, shown) {
       for (const piece of footage) await direct.make(piece, { crf: job.crf, preset: job.preset, stop, onFrame: () => made.footage++ });
     };
     const [, ...results] = await Promise.all([
-      Promise.all([shares.length && draw().catch(failed), copy().catch(failed)]),
+      Promise.all([shares.length && draw().catch(failed), copy().catch(failed), mix().catch(failed)]),
       ...others.map((o) =>
         o.done.then((st) => {
-          if (st.state !== 'done') stop.error = stop.error || new Error(st.error || `A part of the export stopped (${st.state}).`);
+          if (st.state !== 'done') failed(new Error(st.error || `A part of the export stopped (${st.state}).`));
           return st;
         }),
       ),
@@ -364,26 +329,18 @@ export async function runJob(job, baseUrl, token, shown) {
     status({ state: 'rendering', progress: 1, frame: total, total, eta: 0, workers: n, step: 'sound' });
     const list = path.join(tmp, 'parts.txt');
     fs.writeFileSync(list, parts.map((x) => `file '${x.file.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'));
-    const audio = job.audio === false ? null : await audioPlan(p, job.projectId, start, end, tmp);
     fs.mkdirSync(path.dirname(job.output), { recursive: true });
     const args = ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list];
-    if (audio) args.push(...audio.inputs);
-    if (audio?.filter) {
-      // A long mix (many ducked stretches) goes in a file: Windows cuts command lines at 32 000 characters.
-      if (audio.filter.length > 6000) {
-        const script = path.join(tmp, 'mix.txt');
-        fs.writeFileSync(script, audio.filter);
-        args.push('-filter_complex_script', script);
-      } else args.push('-filter_complex', audio.filter);
+    if (job.audio !== false) {
+      args.push(...(sound ? ['-i', sound] : ['-f', 'lavfi', '-t', String(end - start), '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000']));
+      args.push('-map', '0:v', '-map', '1:a', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000');
     }
-    args.push('-map', '0:v');
-    if (audio) args.push('-map', audio.map, '-c:a', 'aac', '-b:a', '192k', '-ar', '48000');
     args.push('-c:v', 'copy', '-t', String(total / fps), '-metadata', 'comment=Made with Montaz', '-movflags', '+faststart', job.output);
     const ff = spawn(ffmpegPath(), args, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
     let fferr = '';
     ff.stderr.on('data', (d) => (fferr = (fferr + d).slice(-2000)));
     const [code] = await once(ff, 'close');
-    if (code !== 0) throw new Error(`FFmpeg failed while joining the parts and mixing the sound (code ${code}): ${fferr.slice(-600)}`);
+    if (code !== 0) throw new Error(`FFmpeg failed while joining the parts with the sound (code ${code}): ${fferr.slice(-600)}`);
     const size = fs.statSync(job.output).size;
     if (job.direct !== false && !(job.crf < 12)) noteExport({ work, seconds: (Date.now() - t0) / 1000, bytes: size });
     status({ state: 'done', progress: 1, frame: total, total, duration: total / fps, width: outW, height: outH, bytes: size, seconds: Math.round((Date.now() - t0) / 100) / 10, workers: n, unverifiedFrames: unverified || undefined, missing: missingFiles(p) });

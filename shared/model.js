@@ -448,6 +448,49 @@ export function updateClip(p, id, patch) {
   return clip;
 }
 
+/** Moves what starts at `from` or later by `delta` seconds: on one track or (`all`) on every one. Music that began before stays. */
+function shiftLater(p, track, from, delta, all, but = null) {
+  if (!delta) return;
+  for (const t of all ? p.tracks : [track]) {
+    for (const c of t.clips) if (c !== but && c.start >= from - 0.001) c.start = r3(Math.max(0, c.start + delta));
+    sortTrack(t);
+  }
+}
+
+/**
+ * updateClip, and with `ripple` the later clips of its track follow when it ends earlier or later than before
+ * ('all': the later clips of every track, so titles and sounds stay with their pictures).
+ */
+export function changeClip(p, id, patch, { ripple = false } = {}) {
+  const f = findClip(p, id);
+  if (!f || !ripple || (patch.track && patch.track !== f.track.id)) return updateClip(p, id, patch);
+  const end = clipEnd(f.clip);
+  const clip = updateClip(p, id, patch);
+  shiftLater(p, f.track, end, r3(clipEnd(clip) - end), ripple === 'all', clip);
+  return clip;
+}
+
+/** Puts a clip right before another one, or at the 'end' of its track: its old place closes and the later clips make room. */
+export function orderClip(p, id, before) {
+  const f = findClip(p, id);
+  if (!f) throw new Error(`No clip with id "${id}".`);
+  const next = before === 'end' ? null : findClip(p, before);
+  if (before !== 'end' && !next) throw new Error(`No clip with id "${before}".`);
+  const { clip } = f;
+  if (next?.clip === clip) return clip;
+  const track = next?.track || f.track;
+  if (track.kind !== f.track.kind) throw new Error(`${id} is on ${f.track.id}, ${before} on ${track.id}: one is sound, the other picture.`);
+  f.track.clips.splice(f.track.clips.indexOf(clip), 1);
+  shiftLater(p, f.track, clipEnd(clip), -clip.duration, false);
+  const at = next ? next.clip.start : trackEnd(track);
+  shiftLater(p, track, at, clip.duration, false);
+  clip.start = r3(at);
+  track.clips.push(clip);
+  sortTrack(track);
+  return clip;
+}
+
+/** With `ripple` the later clips of the track close the gap ('all': those of every track). */
 export function removeClips(p, ids, { ripple = false } = {}) {
   const removed = [];
   for (const id of ids) {
@@ -456,6 +499,7 @@ export function removeClips(p, ids, { ripple = false } = {}) {
     f.track.clips.splice(f.index, 1);
     removed.push(f.clip);
     if (ripple) for (const c of f.track.clips) if (c.start >= f.clip.start) c.start = r3(Math.max(0, c.start - f.clip.duration));
+    if (ripple === 'all') for (const t of p.tracks) if (t !== f.track) shiftLater(p, t, clipEnd(f.clip), -f.clip.duration, false);
   }
   return removed;
 }
@@ -600,17 +644,14 @@ export function wordTime(words, query, from = 0) {
 
 /**
  * Changes the speed along a clip (shared/speed.js; null: one speed again). It keeps the same part of the file; with
- * ripple, later clips on its track move by as much as it got longer or shorter.
+ * ripple, later clips on its track ('all': on every track) move by as much as it got longer or shorter.
  */
 export function rampClip(p, id, ramp, { ripple = true } = {}) {
   const f = findClip(p, id);
   if (!f) throw new Error(`No clip with id "${id}".`);
   const oldEnd = clipEnd(f.clip);
-  updateClip(p, id, { ramp });
-  const delta = r3(clipEnd(f.clip) - oldEnd);
-  if (ripple && delta) for (const o of f.track.clips) if (o !== f.clip && o.start >= oldEnd - 0.001) o.start = r3(Math.max(0, o.start + delta));
-  sortTrack(f.track);
-  return { clip: f.clip, delta };
+  changeClip(p, id, { ramp }, { ripple });
+  return { clip: f.clip, delta: r3(clipEnd(f.clip) - oldEnd) };
 }
 
 /**
@@ -1057,46 +1098,74 @@ export function fmtTime(t) {
   return `${m}:${s.toFixed(2).padStart(5, '0')}`;
 }
 
-export function describeProject(p) {
+const MANY = 80; // clips: a longer film is told briefly
+
+/**
+ * The project in words, for an AI app: its tracks, every clip with its id and times, its files. Of a long film the
+ * colours, ramps and moves are only named; `from` / `to` (seconds) tell everything of one stretch. `numbers` (asset id →
+ * number): what the files are called where the footage was looked at; those are named by it, and told in one line.
+ */
+export function describeProject(p, { from = null, to = null, numbers = null } = {}) {
+  const part = from != null || to != null;
+  const inside = (c) => (to == null || c.start < to) && (from == null || clipEnd(c) > from);
+  const brief = !part && p.tracks.reduce((n, t) => n + t.clips.length, 0) > MANY;
+  const known = (id) => numbers?.get(id);
   const L = [];
   L.push(`Project "${p.name}" (id: ${p.id}) — ${p.width}x${p.height} (${formatOf(p)}), ${p.fps} fps, duration ${projectDuration(p)}s, background ${p.background}, rev ${p.rev}`);
+  if (brief) L.push('A long film, told briefly: get_project {"from": 60, "to": 120} gives every detail of a stretch.');
   L.push('');
-  L.push('TRACKS (top layer first). Times in seconds.');
+  L.push(`TRACKS (top layer first). Times in seconds.${part ? ` Only what is there from ${from ?? 0} to ${to ?? 'the end'}.` : ''}`);
   for (const t of p.tracks) {
-    L.push(`[${t.id}] ${t.kind} "${t.name}"${t.muted ? ' (muted)' : ''}${t.hidden ? ' (hidden)' : ''} — ${t.clips.length} clip(s)`);
+    const shown = t.clips.filter(inside).length;
+    L.push(`[${t.id}] ${t.kind} "${t.name}"${t.muted ? ' (muted)' : ''}${t.hidden ? ' (hidden)' : ''} — ${shown < t.clips.length ? `${shown} of ` : ''}${t.clips.length} clip(s)`);
     let prevEnd = 0;
     for (const c of t.clips) {
-      const bits = [`${c.id}`, c.type, `${c.start}→${r3(clipEnd(c))}`];
-      if (c.start < prevEnd - 0.001) bits.push('OVERLAPS-PREVIOUS');
+      const over = c.start < prevEnd - 0.001;
       prevEnd = clipEnd(c);
-      if (c.assetId) bits.push(`asset=${c.assetId}`);
+      if (!inside(c)) continue;
+      const bits = [`${c.id}`, c.type, `${c.start}→${r3(clipEnd(c))}`];
+      if (over) bits.push('OVERLAPS-PREVIOUS');
+      if (c.assetId) bits.push(`asset=${known(c.assetId) || c.assetId}`);
       if (isMedia(c)) bits.push(`in=${c.in || 0}`);
       if (isMedia(c) && c.speed !== 1) bits.push(`speed=${c.speed}`);
-      if (c.ramp) bits.push(`ramp(source s:speed)=${c.ramp.map((q) => `${q.at}:${q.speed}`).join(' ')}`);
+      if (c.ramp) bits.push(brief ? 'ramp' : `ramp(source s:speed)=${c.ramp.map((q) => `${q.at}:${q.speed}`).join(' ')}`);
       if (isMedia(c) && (c.volume !== 1 || c.muted)) bits.push(c.muted ? 'muted' : `vol=${c.volume}`);
       if (c.duck != null) bits.push(`duck=${c.duck} under speech`);
       if (c.type === 'text') bits.push(`text=${JSON.stringify(c.text)}`);
       if (c.type !== 'audio' && (c.x !== 0.5 || c.y !== 0.5 || c.scale !== 1)) bits.push(`pos=(${c.x},${c.y}) scale=${c.scale}`);
-      if (c.motion) bits.push(c.motion.keys ? `motion(${c.type === 'video' ? 'source s' : 's into clip'}:x,y,scale)=${c.motion.keys.map((k) => `${k.at}:${k.x},${k.y},${k.scale}`).join(' ')}` : 'motion');
-      if (c.grade) bits.push(`grade=${JSON.stringify(c.grade).replace(/"/g, '')}`);
+      if (c.motion) bits.push(c.motion.keys && !brief ? `motion(${c.type === 'video' ? 'source s' : 's into clip'}:x,y,scale)=${c.motion.keys.map((k) => `${k.at}:${k.x},${k.y},${k.scale}`).join(' ')}` : 'motion');
+      if (c.grade) bits.push(brief ? 'graded' : `grade=${JSON.stringify(c.grade).replace(/"/g, '')}`);
       if (c.type === 'lottie' && (c.loop || (c.speed && c.speed !== 1))) bits.push([c.loop ? 'loop' : '', c.speed && c.speed !== 1 ? `speed=${c.speed}` : ''].filter(Boolean).join(' '));
       if (c.fadeIn) bits.push(`fadeIn=${c.fadeIn}`);
       if (c.fadeOut) bits.push(`fadeOut=${c.fadeOut}`);
       if (c.transition) bits.push(`transition=${c.transition.kind} ${c.transition.duration}s${trackTransitions(t).into.has(c.id) ? '' : ' (no clip ends where it starts: not shown)'}`);
       if (c.type === 'text' && c.preset) bits.push(`style=${c.preset}`);
       if (c.group) bits.push(`group=${c.group}`);
-      if (c.name && c.type !== 'text') bits.push(`"${c.name}"`);
+      if (c.name && c.type !== 'text' && !((brief || known(c.assetId)) && c.name === p.assets[c.assetId]?.name)) bits.push(`"${c.name}"`);
       L.push('  - ' + bits.join(' | '));
     }
   }
   L.push('');
-  const assets = Object.values(p.assets);
-  L.push(`ASSETS (${assets.length})`);
-  for (const a of assets) {
+  const used = new Set(p.tracks.flatMap((t) => t.clips).filter(inside).map((c) => c.assetId));
+  const assets = Object.values(p.assets).filter((a) => !part || used.has(a.id));
+  L.push(`ASSETS (${assets.length})${brief ? '; * = not on the timeline' : ''}`);
+  // Files of the footage by their numbers, with their seconds; what is special about one is told in a line of its own.
+  const short = assets.filter((a) => known(a.id) && (a.type === 'video' || a.type === 'image') && !a.transcript && !a.missing);
+  const row = (list) => list.map((a) => `${known(a.id)}${a.duration ? ` ${r3(a.duration)}` : ''}`).join(', ');
+  const [on, off] = [short.filter((a) => used.has(a.id)), short.filter((a) => !used.has(a.id))];
+  const heard = short.filter((a) => a.hasAudio);
+  if (on.length) L.push(`  - Footage on the timeline (number, seconds): ${row(on)}`);
+  if (off.length) L.push(`  - Footage not on the timeline: ${row(off)}`);
+  if (short.length) L.push(`  - With sound: ${!heard.length ? 'none of these' : heard.length === short.length ? 'all of these' : heard.map((a) => known(a.id)).join(', ')}`);
+  for (const a of assets.filter((x) => !short.includes(x))) {
     const bits = [a.id, a.type, `"${a.name}"`];
+    const from = known(a.repair?.of) || known(a.smooth?.of) || known(p.assets[a.smooth?.of]?.repair?.of) || known(a.cleanOf);
+    if (from) bits.push(`made from ${from}`);
+    if (brief && !used.has(a.id)) bits[0] += '*';
+    if (numbers?.get(a.id)) bits[0] += ` = ${numbers.get(a.id)}`;
     if (a.duration) bits.push(`${r3(a.duration)}s`);
-    if (a.width) bits.push(`${a.width}x${a.height}`);
-    if (a.type === 'video') bits.push(a.hasAudio ? 'has audio' : 'no audio');
+    if (a.width && !brief) bits.push(`${a.width}x${a.height}`);
+    if (a.type === 'video' && !(brief && a.hasAudio)) bits.push(a.hasAudio ? 'has audio' : 'no audio');
     if (a.transcript) bits.push(`transcript (${a.transcript.words.length} words, ${a.transcript.language || '?'})`);
     if (a.missing) bits.push('FILE MISSING');
     L.push('  - ' + bits.join(' | '));

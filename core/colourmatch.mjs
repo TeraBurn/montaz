@@ -122,6 +122,15 @@ const CAST_LEFT = 0.05; // a cast this far from the common one is taken as the s
 const COST = { black: 0.5, white: 0.5, exposure: 0.05, gamma: 0.05, temperature: 0.02, tint: 0.05, saturation: 0.02 };
 const WEIGHT = { black: 2, mid: 4, white: 2, warm: 8, pink: 8, saturation: 2 };
 
+const SAY = { mid: ['darker', 'brighter', 0.06], warm: ['colder', 'warmer', 0.04], pink: ['greener', 'pinker', 0.03], saturation: ['paler', 'stronger colours', 0.1], white: ['whites duller', 'whites brighter', 0.1], black: ['blacks deeper', 'blacks greyer', 0.08] };
+
+/** How far a measured look is from another: { far (0: the same; from about 0.04 on it shows), words }. */
+export function offLook(is, look) {
+  const far = Object.entries(WEIGHT).reduce((s, [k, w]) => s + w * (is[k] - look[k]) ** 2, 0);
+  const words = Object.entries(SAY).filter(([k, v]) => Math.abs(is[k] - look[k]) > v[2]).map(([k, [less, more]]) => `${is[k] < look[k] ? less : more} (${k} ${is[k].toFixed(2)})`);
+  return { far, words: words.join(', ') || 'a little of everything' };
+}
+
 /** The correction that takes pixels nearest to the wanted look, trying it with the real sums and the clip's own LUT. */
 export function solveGrade(pixels, want, lut = null, lutFields = {}, range = RANGE) {
   const g = Object.fromEntries(Object.keys(range).map((k) => [k, GRADE[k].off]));

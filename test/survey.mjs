@@ -10,7 +10,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'montaz-survey-'));
 process.env.MONTAZ_HOME = path.join(tmp, 'home');
 process.env.MONTAZ_WORKSPACE = path.join(tmp, 'ws');
 const { run } = await import('../core/media.mjs');
-const { TILE, closer, fileOf, lineOf, onDisk, overview, pagesOf, ready, sheetOf, stopSurveys, survey } = await import('../core/survey.mjs');
+const { TILE, closer, fileOf, isFile, lineOf, numbersOf, onDisk, overview, pagesOf, ready, sheetOf, stopSurveys, strips, survey } = await import('../core/survey.mjs');
 const { fromJpegs, picturesOf } = await import('../core/sheet.mjs');
 
 const folder = path.join(tmp, 'Διακοπές');
@@ -147,15 +147,35 @@ assert.equal(await ready(s2, s2.worth, 60000), 0);
 console.log(`ok  the numbers stay when files are added (the second look took ${Date.now() - t0} ms)`);
 assert.equal(fileOf(before['GX010002.MP4'].toLowerCase()), at('GX010002.MP4'));
 assert.throws(() => fileOf('B7'), /no file B7/);
+assert.ok(isFile(before['GX010002.MP4']) && !isFile('B7') && !isFile('A99'));
 const near = await closer(before['GX010002.MP4'], { from: 3, to: 5 });
 assert.equal(near.times.length, 15);
 assert.ok(near.times[0] >= 3 && near.times.at(-1) <= 5 && near.width === 3 * 480 + 8);
 const one = await closer(before['photo.jpg']);
 assert.ok(one.jpeg.length > 1000);
+// Many at once: a strip for each recording, photographs apart, and a wrong number spoils nothing.
+const some = await strips([...s2.worth.filter((x) => x.facts.type === 'video').slice(0, 6).map((x) => x.number), before['photo.jpg'].toLowerCase(), 'A999']);
+assert.equal(some.files.length, 8);
+assert.match(some.files.at(-1).error, /no file A999/);
+assert.ok(some.files.slice(0, 6).every((x) => x.times.length >= 10 && x.times.every((t, i) => !i || t > x.times[i - 1])), JSON.stringify(some.files.map((x) => x.times)));
+assert.ok(some.sheets.length >= 3 && some.sheets.every((x) => x.length > 1000), 'five recordings in one picture');
+if (process.env.MONTAZ_TEST_OUT) some.sheets.forEach((x, i) => fs.writeFileSync(path.join(process.env.MONTAZ_TEST_OUT, `strips-${i}.jpg`), x));
+console.log('ok  closer: one file large, or up to ten side by side');
 const other = path.join(tmp, 'second');
 fs.mkdirSync(other);
 assert.equal((await survey(other)).letter, 'B', 'an empty folder is no reason to stop');
 assert.match(overview(await survey(other)), /No videos/);
+
+// Names written the Mac way: accents are letters of their own there. Asked for in the usual way, and opened as they are.
+const mac = path.join(tmp, 'Γύλος'.normalize('NFD'));
+fs.mkdirSync(mac);
+fs.copyFileSync(path.join(tmp, 'often.mp4'), path.join(mac, 'Πρωί.mp4'.normalize('NFD')));
+const s3 = await survey(path.join(tmp, 'Γύλος'.normalize('NFC')));
+assert.equal(s3.list[0].inside, 'Πρωί.mp4'.normalize('NFC'));
+assert.equal(s3.list[0].number, 'B1', 'the empty folder kept no letter');
+assert.ok(fs.statSync(fileOf('B1')).size > 1000);
+assert.deepEqual(numbersOf([fileOf('B1'), at('GX010002.MP4'), path.join(tmp, 'often.mp4')]), ['B1', before['GX010002.MP4'], null]);
+console.log('ok  names written on a Mac');
 
 // Files that OneDrive and the like keep only online.
 assert.equal(onDisk('/Users/me/OneDrive - Home/a.mp4', { size: 5e6, blocks: 0 }), false);

@@ -30,6 +30,9 @@ export function clock(t) {
   return s < 3600 ? `${Math.floor(s / 60)}:${two(s % 60)}` : `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
 }
 
+/** Seconds of a file as numbers that can be used as they are ("in"): two decimals where the pictures are closer than a fifth of a second. */
+export const seconds = (t, apart) => String(apart < 0.2 ? Math.round(t * 100) / 100 : Math.round(t * 10) / 10);
+
 /** Writes on a picture (RGB bytes, `width` across), white in a dark box whose corner is at x, y. */
 export function write(rgb, width, x, y, words, { size = 2, paper = [0, 0, 0], ink = [255, 255, 255] } = {}) {
   const height = rgb.length / 3 / width;
@@ -118,38 +121,62 @@ function splitJpegs(all) {
 export async function picturesOf(file, f, times, { width, height, out = null, signal = null, threads = 2, apart = times.length > 1 ? times[1] - times[0] : 1 } = {}) {
   const fit = `scale=${width}:${height}:force_original_aspect_ratio=decrease:flags=area,format=rgb24,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1`;
   const each = width * height * 3;
-  /** Runs FFmpeg for `n` pictures: [{ rgb, jpeg, time }] (time: how far from the asked second, when it says so). */
+  let turn = 0;
+  /** Runs FFmpeg for `n` pictures: [{ rgb, jpeg, off }] (off: how far from the asked second, when it says so). */
   const take = async (inputs, filter, n) => {
-    const to = out && `${out}.${process.pid}.tmp`;
+    const to = out && `${out}.${process.pid}-${turn++}.tmp`;
     const jpg = to ? ['-map', '[b]', '-fps_mode', 'passthrough', '-c:v', 'mjpeg', '-q:v', '4', '-f', 'mjpeg', to] : [];
     const r = await run(['-hide_banner', '-nostats', '-y', ...inputs, '-filter_complex', `${filter};[p]setpts=N/TB${to ? ',split[a][q];[q]format=yuvj420p[b];[a]' : ','}format=rgb24[raw]`, '-map', '[raw]', '-fps_mode', 'passthrough', '-f', 'rawvideo', 'pipe:1', ...jpg], { binary: true, signal, gentle: true });
     const jpegs = to && fs.existsSync(to) ? splitJpegs(fs.readFileSync(to)) : [];
     if (to) fs.rmSync(to, { force: true });
     return Array.from({ length: Math.min(n, Math.floor(r.stdout.length / each)) }, (_, i) => ({ rgb: r.stdout.subarray(i * each, (i + 1) * each), jpeg: jpegs[i], off: +(new RegExp(`\\[showinfo@p${i} @[^\\]]*\\] n: *0 pts: *-?\\d+ pts_time:(-?[\\d.]+)`).exec(r.stderr)?.[1] ?? NaN) }));
   };
-  const at = (list, options) => take(
-    list.flatMap((t) => [...options, '-ss', t.toFixed(3), '-i', file]),
-    list.map((_, i) => `[${i}:v:0]trim=end_frame=1,showinfo@p${i}=checksum=0,setpts=0,${fit}[c${i}]`).join(';') + `;${list.map((_, i) => `[c${i}]`).join('')}${list.length > 1 ? `concat=n=${list.length}` : 'null'}[p]`,
+  /** The picture at each second of `list`, or null: four in one FFmpeg, which works on one after the other, and several of those. */
+  const at = async (list, options) => (await Promise.all(Array.from({ length: Math.ceil(list.length / 4) }, async (_, k) => {
+    const four = list.slice(k * 4, k * 4 + 4);
+    const found = await take(
+      four.flatMap((t) => [...options, '-ss', t.toFixed(3), '-i', file]),
+      four.map((_, i) => `[${i}:v:0]trim=end_frame=1,showinfo@p${i}=checksum=0,setpts=0,${fit}[c${i}]`).join(';') + `;${four.map((_, i) => `[c${i}]`).join('')}${four.length > 1 ? `concat=n=${four.length}` : 'null'}[p]`,
+      four.length,
+    );
+    return found.length === four.length ? found : four.map(() => null);
+  }))).flat();
+  /** The same in one go: the file is read once, and the pictures are taken as they pass. */
+  const passing = (list, start, options = [], end = []) => take(
+    [...options, ...(start > 0 ? ['-ss', start.toFixed(3)] : []), ...end, '-i', file],
+    `[0:v:0]${start > 0 ? '' : 'setpts=PTS-STARTPTS,'}select='${list.map((t) => (t - start).toFixed(3)).map((t) => `gte(t,${t})*(isnan(prev_t)+lt(prev_t,${t}))`).join('+')}',${fit}[p]`,
     list.length,
   );
   let got = times.map(() => null);
   if (f.type === 'image') got = await take(['-noautorotate', '-i', file], `[0:v:0]trim=end_frame=1${f.turn ? `,${TURN[f.turn]}` : ''},${fit}[p]`, 1);
   else {
     // The last whole picture before half a step later: it is at most half a step from the wanted second, on either side.
+    // Many pictures of a few seconds are not looked for in this way: reading those seconds once is quicker.
     const seek = times.map((t) => Math.max(0, Math.min(t + Math.min(apart / 2, 5), f.duration - 0.2)));
-    const whole = await at(seek, ['-threads', '1', '-noaccurate_seek', '-skip_frame', 'nokey']);
+    const once = times.length >= 8 && apart * times.length * (f.fps || 30) * (f.width || 1920) * (f.height || 1080) < 5e8;
+    const whole = once ? [] : await at(seek, ['-threads', '1', '-noaccurate_seek', '-skip_frame', 'nokey']);
     let last = -1;
-    if (whole.length === times.length) whole.forEach((x, i) => {
-      const time = Math.max(0, Math.round((seek[i] + x.off) * 100) / 100);
-      if (Math.abs(time - times[i]) <= Math.min(apart * 0.55, 6) && time > last) (got[i] = { ...x, time }), (last = time);
+    whole.forEach((x, i) => {
+      const time = Math.max(0, Math.round((seek[i] + (x?.off ?? NaN)) * 100) / 100);
+      if (x && Math.abs(time - times[i]) <= Math.min(apart * 0.55, 6) && time > last) (got[i] = { ...x, time }), (last = time);
     });
     const missing = times.map((_, i) => i).filter((i) => !got[i]);
-    const exact = missing.length ? await at(missing.map((i) => times[i]), ['-threads', String(threads)]) : [];
-    if (exact.length === missing.length) missing.forEach((i, k) => (got[i] = { ...exact[k], time: times[i] }));
+    let exact = [];
+    if (missing.length) {
+      // To reach one, everything from the whole picture before it is read. Where that adds up to more than the stretch
+      // itself (many pictures of a few seconds), the stretch is read once.
+      const wanted = missing.map((i) => times[i]);
+      const keys = whole.map((x, i) => seek[i] + (x?.off ?? NaN)).filter(Number.isFinite);
+      const before = (t) => Math.max(keys.length ? 0 : t - 0.5, ...keys.filter((k) => k <= t));
+      const start = Math.max(0, before(wanted[0]));
+      const each = wanted.reduce((s, t) => s + t - before(t), 0);
+      if (once || (wanted.length > 2 && wanted.at(-1) - start < each * 1.5)) exact = await passing(wanted, start, ['-threads', String(threads)], ['-t', (wanted.at(-1) - start + 0.5).toFixed(3)]);
+      if (exact.length !== wanted.length) exact = await at(wanted, ['-threads', String(threads)]);
+    }
+    if (exact.every(Boolean)) missing.forEach((i, k) => (got[i] = { ...exact[k], time: times[i] }));
     // Some recordings (camcorder files with few whole pictures) cannot be opened in the middle: read them from the start.
     else if (times.at(-1) < 400) {
-      const pick = times.map((t) => `gte(t,${t})*(isnan(prev_t)+lt(prev_t,${t}))`).join('+');
-      const all = await take(['-i', file], `[0:v:0]setpts=PTS-STARTPTS,select='${pick}',${fit}[p]`, times.length);
+      const all = await passing(times, 0);
       if (all.length >= got.filter(Boolean).length) got = all.map((x, i) => ({ ...x, time: times[i] }));
     }
   }
@@ -173,8 +200,8 @@ export async function contactSheet(file, { type, duration, width, height, fps },
   const upright = height > width;
   const even = (x) => Math.max(2, Math.round(x / 2) * 2);
   const tile = upright ? { width: even(wide * 0.8), height: even((wide * 0.8 * height) / width) } : { width: wide, height: even((wide * height) / width) };
-  const { times, pictures } = await picturesOf(file, { type, duration }, moments(from, from + span, n), { ...tile, threads: Math.max(2, os.availableParallelism() >> 1), apart: span / n });
+  const { times, pictures } = await picturesOf(file, { type, duration, width, height, fps }, moments(from, from + span, n), { ...tile, threads: Math.max(2, os.availableParallelism() >> 1), apart: span / n });
   if (!pictures.length) throw new Error('Could not read pictures from this file.');
-  const { jpeg, rows } = await layOut(pictures.map((rgb, i) => ({ rgb, time: times[i] })), { ...tile, across });
+  const { jpeg, rows } = await layOut(pictures.map((rgb, i) => ({ rgb, time: seconds(times[i], span / n) })), { ...tile, across });
   return { jpeg, times, columns: across, rows };
 }

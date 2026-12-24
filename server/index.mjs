@@ -120,7 +120,7 @@ function mcpConfig() {
 /** The same as one command for a terminal, for Claude Code in every folder. */
 function claudeCommand({ command, args, env = {} }) {
   const vars = Object.entries(env).map(([k, v]) => `--env ${k}=${v} `).join(''); // another option must follow it, not the name
-  return `claude mcp add ${vars}--scope user montaz -- ${[command, ...args].map((x) => (/[\s&()]/.test(x) ? `"${x}"` : x)).join(' ')}`;
+  return `claude mcp add ${vars}--scope user montaz -- ${[command, ...args].map((x) => (/^[\w@%+=:./\\-]+$/.test(x) ? x : `"${x}"`)).join(' ')}`;
 }
 
 /** A folder with footage in numbers, for the window where a video is ordered. */

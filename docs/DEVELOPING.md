@@ -30,9 +30,9 @@ For people and AI apps that change Montaz itself. (Editing videos with it: the `
 
 - Projects: `project.mjs` (storage, versions, id checks), `bundle.mjs` (`.montaz` files: a ZIP with project, media, versions), `config.mjs`, `paths.mjs`, `presence.mjs` (which AI apps are connected).
 - Media: `media.mjs` (FFmpeg, probe, import, thumbnails, silences), `light.mjs` (small copies for the preview), `sheet.mjs` (many pictures in one, with numbers on them), `survey.mjs` (a whole folder of footage), `lottie.mjs`.
-- Exports: `render-client.mjs` (starts headless jobs), `frames.mjs` (pictures of a video by time), `feed.mjs` (hands them to the page that draws), `direct.mjs` (footage straight to the encoder; plans an export), `machine.mjs` (what the computer has, how long an export takes, whether there is room), `filmcheck.mjs` (a finished file looked at once more).
+- Exports: `render-client.mjs` (starts headless jobs), `frames.mjs` (pictures of a video by time), `feed.mjs` (hands them to the page that draws), `direct.mjs` (footage straight to the encoder; plans an export), `mix.mjs` (the sound, mixed meanwhile; in stretches, because Windows cuts long command lines), `machine.mjs` (what the computer has, how long an export takes, whether there is room), `filmcheck.mjs` (a finished file looked at once more).
 - Copies of a part of a recording: `repair.mjs` (shake, grain, haze and softness in one pass, always from the original), `smooth.mjs` (in-between pictures, after the repair), `shake.mjs` and `grain.mjs` (how much there is; a steady copy that shakes more than its original is thrown away), `copies.mjs` (one job at a time, progress, stop), `stretch.mjs` (the sound of a clip at its speed).
-- Finding and measuring: `moments.mjs` (shots by sound or by the kick of the picture, beats), `colourmatch.mjs`, `audioclean.mjs`, `voicecheck.mjs`.
+- Finding and measuring: `moments.mjs` (shots by sound, by the kick of the picture or by the gun that jumps in it, beats), `colourmatch.mjs`, `audioclean.mjs`, `voicecheck.mjs`.
 - Speech: `elevenlabs.mjs`, `whisper.mjs` (downloads whisper.cpp and a model once, checked by SHA-256; picks local or ElevenLabs).
 - AI apps: `kinds.mjs` (a person's own notes, on their computer only), `assistants.mjs` (makes `~/Montaz` ready for Claude and ChatGPT, builds the links that open them).
 - Stories: `stories.mjs`, `translate.mjs`, `deliver.mjs`, `looks.mjs`, `fontdata.mjs`. Several jobs side by side: `pool.mjs`.
@@ -64,6 +64,7 @@ Each prints what it checked and ends with an error when something is wrong. They
 | `mcp/server.mjs` | `node test/mcp.mjs`, `node test/newvideo.mjs` (a new video the way the ready commands make one) |
 | `shared/subtitles.js`, `core/bundle.mjs`, `core/project.mjs`, `server/index.mjs` | `node test/files.mjs` (also hostile `.montaz` files and the server's token and path checks) |
 | `shared/speed.js`, `core/stretch.mjs` | `node test/speed.mjs` |
+| `core/mix.mjs` | `node test/mix.mjs`, `node test/speed.mjs` |
 | `shared/motion.js`, splitting and cutting in `shared/model.js` | `node test/motion.mjs` |
 | `shared/moments.js`, `core/moments.mjs` | `node test/moments.mjs` |
 | `shared/colour.js`, `core/colourmatch.mjs`, `src/colour.ts`, `drawExact` in `src/Stage.tsx` | `node test/colour.mjs` |

@@ -14,7 +14,7 @@ import { AUDIO_EXT, IMAGE_EXT, VIDEO_EXT, localTime, resolvePath } from './paths
 import { inPool } from './pool.mjs';
 import { shakeOf } from './shake.mjs';
 import { sideBySide } from './machine.mjs';
-import { TURN, clock, fromJpegs, layOut, moments, picturesOf } from './sheet.mjs';
+import { TURN, clock, fromJpegs, layOut, moments, picturesOf, seconds } from './sheet.mjs';
 
 export const TILE = { width: 240, height: 135, across: 6, down: 11 }; // a page: 1460 × 1525, read without being made smaller
 const MOST = 3000; // files of one folder
@@ -58,9 +58,30 @@ export function fileOf(number) {
   const mine = readList().find((x) => x.letter === letter?.toUpperCase());
   const inside = mine && Object.keys(mine.numbers).find((f) => mine.numbers[f] === +n);
   if (!inside) throw new Error(`There is no file ${number}: survey_footage gives the numbers.`);
-  const file = path.join(mine.folder, inside);
+  const file = resolvePath(path.join(mine.folder, inside));
   if (!fs.existsSync(file)) throw new Error(`${number} is no longer where it was: ${file}`);
   return file;
+}
+
+/** The numbers of these files; null for one that has not been looked at. */
+export function numbersOf(files) {
+  const list = readList();
+  return files.map((file) => {
+    for (const { folder, letter, numbers } of list) {
+      const n = numbers[path.relative(folder, file).split(path.sep).join('/')];
+      if (n) return `${letter}${n}`;
+    }
+    return null;
+  });
+}
+
+/** Whether a number belongs to a file that has been looked at. */
+export function isFile(number) {
+  try {
+    return Boolean(fileOf(number));
+  } catch {
+    return false;
+  }
 }
 
 // ---------- which files there are ----------
@@ -394,7 +415,8 @@ export async function survey(place, { signal = null } = {}) {
     }
     const key = keyOf(file, 'survey');
     const away = !onDisk(file, st);
-    list.push({ file, inside: path.relative(folder, file).split(path.sep).join('/').normalize('NFC'), size: st.size, key, away, st, facts: away ? null : known(key) });
+    const place = path.relative(folder, file).split(path.sep).join('/'); // as the disk spells it: accents may be letters of their own (Mac)
+    list.push({ file, place, inside: place.normalize('NFC'), size: st.size, key, away, st, facts: away ? null : known(key) });
   }
   // Nothing has changed since the last look: the same survey, so that the pages hold what they held.
   if (before && !before.ctl.signal.aborted && before.list.length === list.length) {
@@ -409,9 +431,9 @@ export async function survey(place, { signal = null } = {}) {
   for (const x of list) if (x.away) x.facts = { type: typeOfFile(x.file), duration: 0, date: WHEN.exec(path.basename(x.file)) ? WHEN.exec(path.basename(x.file)).slice(1, 4).join('-') + 'T12:00:00' : localTime(x.st.mtime), guessed: true };
   const order = { video: 0, image: 1, audio: 2, broken: 3 };
   list.sort((a, b) => order[a.facts.type] - order[b.facts.type] || a.facts.date.localeCompare(b.facts.date) || a.inside.localeCompare(b.inside));
-  const { letter, numbers } = numbersFor(folder, list.map((x) => x.inside));
+  const { letter, numbers } = numbersFor(folder, list.map((x) => x.place));
   for (const x of list) {
-    x.n = numbers[x.inside];
+    x.n = numbers[x.place];
     x.number = `${letter}${x.n}`;
   }
   findPieces(findCopies(list));
@@ -508,19 +530,48 @@ export async function sheetOf(page) {
   return layOut(Array.from(tiles, (t) => t || {}), { ...TILE });
 }
 
-/** One file, closer: up to 15 large pictures of a stretch, with their seconds. */
-export async function closer(number, { from = 0, to = null, pictures = 15 } = {}) {
+const tidy = (number) => String(number).trim().replace('#', '').toUpperCase();
+const LARGE = { image: { width: 1200, height: 900, across: 1, pictures: 1 }, upright: { width: 240, height: 426, across: 6, pictures: 15 }, wide: { width: 480, height: 270, across: 3, pictures: 15 } };
+const STRIP = { image: { width: 480, height: 360, across: 3, pictures: 1 }, upright: { width: 144, height: 256, across: 10, pictures: 10 }, wide: { width: 240, height: 135, across: 6, pictures: 12 } };
+
+/** Pictures of a stretch of one file, in one of the sizes above. */
+async function stretch(number, sizes, { from = 0, to = null, threads }) {
   const file = fileOf(number);
   const f = known(keyOf(file, 'survey')) || { ...(await askFile(file, fs.statSync(file))) };
   if (f.type !== 'video' && f.type !== 'image') throw new Error(`${number} (${path.basename(file)}) has no picture.`);
   const end = Math.min(to ?? f.duration, f.duration);
   if (f.type === 'video' && from >= end) throw new Error(`${number} is ${clock(f.duration)} long.`);
-  const upright = f.height > f.width;
-  const wanted = f.type === 'image' ? [0] : moments(from, end, Math.min(pictures, Math.max(1, Math.round((end - from) * (f.fps || 30)))));
-  const size = f.type === 'image' ? { width: 1200, height: 900, across: 1 } : upright ? { width: 240, height: 426, across: 6 } : { width: 480, height: 270, across: 3 };
-  const { times, pictures: got } = await picturesOf(file, f, wanted, { ...size, threads: Math.max(2, os.availableParallelism() >> 1), apart: (end - from) / wanted.length });
-  if (!got.length) throw new Error(`Could not read pictures from ${number} (${path.basename(file)}).`);
-  return { file, facts: f, times, ...(await layOut(got.map((rgb, i) => ({ rgb, name: i ? '' : String(number).replace('#', '').toUpperCase(), time: f.type === 'video' ? times[i] : null })), size)) };
+  const kind = f.type === 'image' ? 'image' : f.height > f.width ? 'upright' : 'wide';
+  const size = sizes[kind];
+  const wanted = f.type === 'image' ? [0] : moments(from, end, Math.min(size.pictures, Math.max(1, Math.round((end - from) * (f.fps || 30)))));
+  const { times, pictures } = await picturesOf(file, f, wanted, { ...size, threads, apart: (end - from) / wanted.length });
+  if (!pictures.length) throw new Error(`Could not read pictures from ${number} (${path.basename(file)}).`);
+  return { number: tidy(number), file, facts: f, kind, times, tiles: pictures.map((rgb, i) => ({ rgb, name: i ? '' : tidy(number), time: f.type === 'video' ? seconds(times[i], (end - from) / wanted.length) : null })) };
+}
+
+/** One file, closer: up to 15 large pictures of a stretch, with their seconds. */
+export async function closer(number, { from = 0, to = null } = {}) {
+  const x = await stretch(number, LARGE, { from, to, threads: Math.max(2, os.availableParallelism() >> 1) });
+  return { ...x, ...(await layOut(x.tiles, LARGE[x.kind])) };
+}
+
+/**
+ * Several files at once, a strip of a dozen small pictures for each, five files in one large picture (photographs: nine).
+ * Returns { files: [{ number, file, facts, times } or { number, error }], sheets: [jpeg] }.
+ */
+export async function strips(numbers, { from = 0, to = null } = {}) {
+  const files = await inPool([...new Set(numbers.map(tidy))], 3, (number) => stretch(number, STRIP, { from, to, threads: 2 }).catch((e) => ({ number, error: e.message })));
+  const sheets = [];
+  for (const [kind, size] of Object.entries(STRIP)) {
+    const some = files.filter((x) => x.kind === kind);
+    const each = kind === 'image' ? 9 : 5;
+    for (let i = 0; i < some.length; i += each) {
+      // Every recording begins a row of its own.
+      const tiles = some.slice(i, i + each).flatMap((x) => (kind === 'image' ? x.tiles : Array.from({ length: Math.ceil(x.tiles.length / size.across) * size.across }, (_, k) => x.tiles[k] || {})));
+      sheets.push((await layOut(tiles, size)).jpeg);
+    }
+  }
+  return { files, sheets };
 }
 
 const spellSize = (f) => {
@@ -536,6 +587,12 @@ function common(s) {
   const videos = s?.worth.filter((x) => x.facts.type === 'video' && !x.away) || [];
   const most = (is) => videos.length > 4 && videos.filter(is).length > videos.length * 0.7;
   return { mute: most((x) => !x.facts.sound), saved: most((x) => x.facts.saved) };
+}
+
+/** Videos without any sound, and no sound beside them. */
+export function silent(s) {
+  const videos = s.worth.filter((x) => x.facts.type === 'video' && !x.away);
+  return videos.length > 0 && !videos.some((x) => x.facts.sound) && !s.worth.some((x) => x.facts.type === 'audio');
 }
 
 /** One file in one line; `s`: the survey it belongs to. */
@@ -584,15 +641,17 @@ export function overview(s) {
   const saved = here.filter((x) => x.facts.saved && !x.facts.edited);
   const all = common(s);
   const loud = here.filter((x) => x.facts.sound);
+  const upright = here.filter((x) => x.facts.height > x.facts.width).length;
+  const shape = !upright ? 'All landscape: a 16:9 project.' : upright === here.length ? 'All upright: a 9:16 project.' : `${here.length - upright} landscape, ${upright} upright.`;
   return [
     `Footage in ${s.folder} (its files are ${s.letter}1, ${s.letter}2, …): ${[videos.length && `${videos.length} videos${here.length ? `, ${length(here.reduce((n, x) => n + x.facts.duration, 0))} in all` : ''}`, photos.length && `${photos.length} pictures`, sounds.length && `${sounds.length} sounds (${listed(sounds.map((x) => x.number), 12)})`].filter(Boolean).join('; ')}.${s.cut ? ` Only the first ${MOST} files were counted: name a smaller folder for the rest.` : ''}`,
     days.length && `When: ${listed(days.map(([d, a]) => `${a.every((x) => x.facts.guessed) ? '~' : ''}${d} (${span(a)})`), 24)}.${dated.some((x) => x.facts.guessed) ? ' Dates with ~ are only the date of the file.' : ''}`,
-    here.length && `Sizes: ${count(here, (x) => spellSize(x.facts)).slice(0, 8).join(', ')}.${cameras.length ? ` Cameras: ${cameras.slice(0, 8).join(', ')}${nameless ? `, not said (${nameless})` : ''}.` : ''}`,
+    here.length && `Sizes: ${count(here, (x) => spellSize(x.facts)).slice(0, 8).join(', ')}.${cameras.length ? ` Cameras: ${cameras.slice(0, 8).join(', ')}${nameless ? `, not said (${nameless})` : ''}.` : ''} ${shape}`,
     copies.length && `Not counted, copies of the same recording: ${listed(copies.map((x) => `${x.number} = ${x.copyOf}`))}.`,
     pieces.length && `Not counted, pieces cut out of these files for an earlier film: ${span(pieces)}. Use the originals.`,
     edited.length && `Already edited or finished films, leave them out unless asked: ${listed(edited.map((x) => `${x.number} (${x.facts.edited})`))}.`,
-    all.mute && `Without sound: ${loud.length ? `all videos but ${listed(loud.map((x) => x.number), 20)}` : 'all videos'}.`,
-    saved.length && !all.saved && `Saved by a program, not by a camera (finished films, downloads or converted copies?): ${listed(saved.map((x) => x.number))}.`,
+    silent(s) ? 'NO SOUND in any of these files: the film will be silent, unless they give music or the original recordings (programs that cut or convert often drop the sound). Tell them and ask.' : all.mute && `Without sound: all videos${loud.length ? ` but ${listed(loud.map((x) => x.number), 20)}` : ''}.`,
+    saved.length && `Saved by a program, not by a camera (pieces of earlier films, downloads or converted copies): ${saved.length === here.length ? 'all of them' : listed(saved.map((x) => x.number))}. Pieces without titles, logos or app marks can be used; look first whether their colours are finished already.`,
     away.length && `NOT ON THIS COMPUTER (OneDrive or a similar service keeps them only online): ${listed(away.map((x) => x.number))}. They cannot be used until the person downloads them (right click on the folder → "Always keep on this device"). Tell them.`,
     broken.length && `Cannot be read: ${listed(broken.map((x) => `${x.number} ${x.inside}`), 12)}.`,
     Object.keys(s.unread).length && `Pictures of kinds Montaz does not read yet: ${Object.entries(s.unread).map(([k, n]) => `${n} ${k.toUpperCase()}`).join(', ')} (as JPEG they can be used).`,

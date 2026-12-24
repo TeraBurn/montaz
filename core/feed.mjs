@@ -5,11 +5,12 @@ import fs from 'node:fs';
 import { FrameReader, colourSpace, isHdr, picturesOf, videoInfo } from './frames.mjs';
 import { sourceFile } from './project.mjs';
 import { feedPlan } from '../shared/feed.js';
-import { findClip } from '../shared/model.js';
-import { sourceAt } from '../shared/speed.js';
+import { clipEnd, findClip } from '../shared/model.js';
+import { fileTime, sourceAt } from '../shared/speed.js';
 
 const BT709 = { matrix: 'bt709', primaries: 'bt709', transfer: 'bt709', fullRange: false };
 const OPEN = 7; // recordings read at the same time; the one not used for longest is closed
+const OPEN_STILLS = 12; // for single moments, where the next ones are opened early
 
 /**
  * For one export or a set of still frames: `project` as it was when the job started, drawn `scale` times larger, at
@@ -53,7 +54,7 @@ export function createFeed(project, { scale = 1, fps = 0, start = 0 } = {}) {
   function readerOf(clipId, plan) {
     let r = readers.get(clipId);
     if (!r) {
-      if (readers.size >= OPEN) {
+      if (readers.size >= (fps ? OPEN : OPEN_STILLS)) {
         const [oldest, o] = [...readers].reduce((a, b) => (b[1].used < a[1].used ? b : a));
         o.reader.close();
         readers.delete(oldest);
@@ -78,6 +79,13 @@ export function createFeed(project, { scale = 1, fps = 0, start = 0 } = {}) {
       const plan = await planOf(clipId);
       if (plan.kind !== 'feed') throw new Error(`The clip ${clipId} has no pictures to read.`);
       return readerOf(clipId, plan).at(at);
+    },
+    /** Starts reading what the film shows at second `t`, before the page comes to it. */
+    ahead(t) {
+      for (const track of project.tracks) {
+        if (track.kind !== 'visual' || track.hidden) continue;
+        for (const c of track.clips) if (c.type === 'video' && c.start <= t && t < clipEnd(c)) this.plan(c.id, fileTime(c, project.assets[c.assetId], t)).catch(() => {}); // told when it is asked for
+      }
     },
     close() {
       for (const { reader } of readers.values()) reader.close();

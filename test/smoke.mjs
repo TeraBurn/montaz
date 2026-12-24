@@ -211,6 +211,15 @@ model.addClip(tp, { assetId: la.id, start: 4 }, 'V1');
 model.addClip(tp, { assetId: ra.id, start: 6, duration: 1, transition: { kind: 'wipe-right', duration: 1 } }, 'V1');
 store.saveProject(tp);
 ok(/transition=crossfade 0\.5s/.test(model.describeProject(tp)), 'Claude reads the transition in the project description');
+{
+  // A film of hundreds of clips: told briefly, and any stretch of it in full.
+  const long = structuredClone(tp);
+  long.tracks.forEach((t) => (t.clips = []));
+  for (let i = 0; i < 300; i++) model.addClip(long, { assetId: ba.id, start: i * 0.5, duration: 0.5, grade: { exposure: 0.1, contrast: 0.2, saturation: 1.1 }, motion: { keys: [{ at: 0, x: 0.5, y: 0.5, scale: 1 }, { at: 0.4, x: 0.4, y: 0.6, scale: 1.5 }] } }, 'V1');
+  const told = model.describeProject(long), part = model.describeProject(long, { from: 60, to: 61 });
+  ok(long.tracks.flatMap((t) => t.clips).every((c) => told.includes(`- ${c.id} |`)) && !/exposure|scale\)=/.test(told) && told.length < 300 * 85, `300 clips: every one is named, in ${told.length} characters`);
+  ok(/2 of 300 clip/.test(part) && (part.match(/exposure:0\.1/g) || []).length === 2 && /0\.4:0\.4,0\.6,1\.5/.test(part) && /ASSETS \(1\)/.test(part), 'one second of it: its two clips with everything they have');
+}
 const tf = await jobs.renderFrames(tp.id, [1.9, 2.25, 2.6, 4, 5.95, 6.5], { maxSize: 640 });
 const [before, mid, after] = await Promise.all([pixel(tf[0], 320, 180), pixel(tf[1], 320, 180), pixel(tf[2], 320, 180)]);
 ok(before[0] > 200 && before[2] < 60 && after[2] > 200 && after[0] < 60, `before red, after blue (${before} → ${after})`);

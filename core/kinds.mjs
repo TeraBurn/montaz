@@ -118,13 +118,13 @@ export function readRequest() {
 
 // ---------- telling the AI app ----------
 
-/** Everything about a kind in words: its guide, the way to go about it and what this person likes. */
-export function briefOf(which) {
+/** Everything about a kind in words: its guide, the way to go about it and what this person likes. `silent`: files without sound. */
+export function briefOf(which, { silent = false } = {}) {
   const notes = [notesOf(ALL), which && notesOf(which.id)].filter(Boolean).join('\n');
   return [
-    which?.kind ? guideOf(which.kind) : which ? `${which.name}: a kind this person made; their notes below say what it needs.` : '',
+    which?.kind ? guideOf(which.kind, { silent }) : which ? `${which.name}: a kind this person made; their notes below say what it needs.` : '',
     `How to go about it\n${HOW.map((x, i) => `${i + 1}. ${x}`).join('\n')}`,
-    notes && `What this person likes (their own notes; they come before everything above)\n${notes}`,
+    notes ? `What this person likes (their own notes; they come before everything above)\n${notes}` : 'What this person likes: nothing is known yet.',
   ].filter(Boolean).join('\n\n');
 }
 

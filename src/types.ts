@@ -136,6 +136,7 @@ export interface Asset {
   generated?: { by: string; text?: string; prompt?: string; voiceId?: string };
   /** What was found in the file, in its own seconds (core/moments.mjs). */
   bangs?: { t: number; by: 'sound' | 'picture' | 'both'; sure: boolean; loud?: number }[];
+  bangsWay?: number;
   beats?: { bpm: number; times: number[]; strong: number; clear: boolean };
   /** A cleaned copy of another asset (core/audioclean.mjs): the original's id and the preset used. */
   cleanOf?: string;

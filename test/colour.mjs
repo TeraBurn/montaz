@@ -79,6 +79,8 @@ const cm = await import('../core/colourmatch.mjs');
   const spread = (key, k) => Math.max(...common.results.map((x) => x[key][k])) - Math.min(...common.results.map((x) => x[key][k]));
   ok(['mid', 'white'].every((k) => spread('after', k) < spread('before', k) / 2) && spread('after', 'warm') < spread('before', 'warm') * 0.8, `without a reference they come together (brightness ${spread('before', 'mid').toFixed(2)} → ${spread('after', 'mid').toFixed(2)}, cast ${spread('before', 'warm').toFixed(2)} → ${spread('after', 'warm').toFixed(2)})`);
   ok(common.results.every((x) => Math.abs(x.grade?.temperature || 0) <= 0.35 && Math.abs(x.grade?.tint || 0) <= 0.15), 'and colours move only a little, as the place itself may have them');
+  const look = { ...m.look }, near = cm.offLook({ ...look, mid: look.mid + 0.01 }, look), far = cm.offLook({ ...look, mid: look.mid - 0.2, warm: look.warm + 0.1 }, look);
+  ok(near.far < 0.04 && far.far > 0.04 && /darker \(mid 0\.\d\d\), warmer \(warm/.test(far.words), `how a clip still differs, in words: ${far.words}`);
   const none = await cm.matchColour(q.id, [made.yellow], { strength: 0 });
   ok(!none.results[0].grade, 'strength 0 changes nothing');
   // A scope camera: a round picture in a black frame must not count as a dark shot.

@@ -28,6 +28,9 @@ await Promise.all([
   shoot('DJI_0004.mp4', 'testsrc', '2025-11-02', 6),
 ]);
 fs.copyFileSync(path.join(folder, 'DJI_0001.mp4'), path.join(folder, 'copy of 1.mp4'));
+const quiet = path.join(tmp, 'Scope');
+fs.mkdirSync(quiet);
+await run(['-y', '-i', path.join(folder, 'DJI_0004.mp4'), '-an', '-c:v', 'copy', path.join(quiet, 'silent.mp4')]);
 
 const packaged = process.env.MONTAZ_TEST_APP;
 const server = packaged
@@ -44,11 +47,15 @@ const call = async (name, args = {}) => {
 };
 
 // Beginning: the kind from the person's words, the computer, the folder.
-const begun = await call('start_video', { kind: 'κυνήγι', footage: [folder] });
+const begun = await call('start_video', { kind: 'κυνήγι', footage: [`${folder} γύρω στα 3 λεπτά`] });
 assert.match(begun.txt, /^Hunting\.[\s\S]*Settle first[\s\S]*How to go about it[\s\S]*This computer\n.*cores[\s\S]*Their footage/);
 assert.match(begun.txt, /survey_footage \{"folder"/);
 assert.match(begun.txt, /4 videos[\s\S]*copies of the same recording: A\d = A\d/);
-ok('start_video: the kind, the way, the computer and the folder in one answer');
+assert.match(begun.txt, /likes: nothing is known yet[\s\S]*Behind the folder they wrote "γύρω στα 3 λεπτά": that is their wish[\s\S]*All landscape: a 16:9 project/);
+assert.match(begun.txt, /\nSound: Keep the bell/);
+const mute = await call('start_video', { kind: 'hunting', footage: [quiet] });
+assert.match(mute.txt, /\nSound: their files have none[\s\S]*NO SOUND in any of these files/);
+ok('start_video: the kind, the way, the computer and the folder in one answer; a wish written behind the folder; files without sound');
 
 // Every file in one picture, the copy left out.
 const seen = await call('survey_footage', { folder });
@@ -60,19 +67,38 @@ const numberOf = Object.fromEntries([...seen.txt.matchAll(/(A\d+)\b[^\n]*?(DJI_0
 assert.equal(Object.keys(numberOf).length, 4, seen.txt);
 const close = await call('survey_footage', { closer: [numberOf.DJI_0002] });
 assert.equal(close.imgs.length, 1);
-ok('survey_footage: the whole folder in one picture, one file closer');
+const beside = await call('survey_footage', { closer: [...Object.values(numberOf), 'A999'] });
+assert.equal(beside.imgs.length, 1);
+assert.match(beside.txt, /DJI_0001\.mp4\n[\s\S]*DJI_0004\.mp4\nA999: There is no file A999/);
+ok('survey_footage: the whole folder in one picture, one file closer, four side by side');
 
 // The film, from the numbers of the survey. A hole is left in it on purpose.
 await call('create_project', { name: 'Κυνήγι', format: '16:9' });
-await call('add_clips', { clips: [
+const added = await call('add_clips', { clips: [
   { asset: numberOf.DJI_0001, start: 0, in: 1, duration: 4 },
   { asset: numberOf.DJI_0002, start: 4, in: 2, duration: 4, transition: 'crossfade' },
   { asset: numberOf.DJI_0003, start: 9, in: 0, duration: 3 },
   { type: 'text', text: 'Κυνήγι 2025', preset: 'title', start: 0.5, duration: 2.5 },
 ] });
+assert.match(added.txt, new RegExp(`\\(video\\) 0→4s ${numberOf.DJI_0001} from 1\n[\\s\\S]*\\(text\\) 0.5→3s "Κυνήγι 2025"`));
+// The numbers of the survey go on being names of the files; of one that is not in the project the way in is told.
+assert.match((await call('look_at_media', { asset: numberOf.DJI_0001.toLowerCase(), frames: 4 })).txt, /DJI_0001/);
+assert.match((await call('find_moments', { ids: [numberOf.DJI_0002], kind: 'bangs' })).txt, /DJI_0002/);
+await assert.rejects(call('look_at_media', { asset: numberOf.DJI_0004 }), /A\d is a file of survey_footage that is not in this project yet: import_media takes the number/);
+await assert.rejects(call('look_at_media', { asset: 'A77' }), /Unknown asset "A77"\.$/);
 const checked = await call('check_video');
 assert.match(checked.txt, /Put right \(1\)[\s\S]*nothing on the screen until 0:09/);
-const clip = /- (\w+) \| video \|[^\n]*DJI_0003/.exec((await call('get_project')).txt)?.[1];
+const project = (await call('get_project')).txt;
+const clipOf = (n) => new RegExp(`- (\\w+) \\| video \\|[^\\n]*asset=${numberOf[n]}\\b`).exec(project)?.[1];
+assert.match(project, new RegExp(`Footage on the timeline \\(number, seconds\\): ${numberOf.DJI_0001} 8[\\d.]*, `));
+const clip = clipOf('DJI_0003');
+// Another order and back: the others make room, and what lies on other tracks is told.
+const moved = await call('update_clips', { updates: [{ id: clip, before: clipOf('DJI_0001') }] });
+assert.match(moved.txt, /\(video\) 0→3s A\d from 0\nThe other clips of V1 moved as well.* Not moved: later clips on V2 \(1\)/);
+await call('update_clips', { updates: [{ id: clip, before: 'end' }] });
+const placed = await call('update_clips', { updates: [{ id: clip, start: 9 }] });
+assert.match(placed.txt, /9→12s/);
+assert.match((await call('check_video')).txt, /nothing on the screen until 0:09/);
 await call('update_clips', { updates: [{ id: clip, start: 8 }] });
 assert.match((await call('check_video')).txt, /nothing wrong found/);
 ok('check_video: the hole is found, and gone when it is filled');
@@ -80,7 +106,14 @@ ok('check_video: the hole is found, and gone when it is filled');
 const shots = await call('render_frames', { times: 'shots' });
 assert.equal(shots.imgs.length, 1);
 assert.match(shots.txt, /1[\s\S]*DJI_0001[\s\S]*2[\s\S]*DJI_0002[\s\S]*3[\s\S]*DJI_0003/);
-ok('render_frames: every shot of the film in one picture');
+const cuts = await call('render_frames', { times: 'cuts' });
+assert.equal(cuts.imgs.length, 1);
+assert.match(cuts.txt, /how it begins[\s\S]*1[\s\S]*DJI_0001[\s\S]*3[\s\S]*DJI_0003/);
+if (process.env.MONTAZ_TEST_OUT) fs.writeFileSync(path.join(process.env.MONTAZ_TEST_OUT, 'cuts.jpg'), Buffer.from(cuts.imgs[0].data, 'base64'));
+const ten = await call('render_frames', { times: Array.from({ length: 14 }, (_, i) => 0.1 + i * 0.7) });
+assert.equal(ten.imgs.length, 2);
+assert.match(ten.txt, /^At 0\.1, 0\.8, 1\.5, [\d., ]+ s \(written over each\):\nAt 8\.5, 9\.2 s/);
+ok('render_frames: every shot of the film in one picture; many moments in sheets');
 
 // The draft, looked at by itself when it is ready.
 let out = await call('export_video', { quality: 'draft' });
