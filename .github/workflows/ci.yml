@@ -1,6 +1,6 @@
 # Checks every push, and builds the Windows and macOS installers on demand.
 #
-# - push / pull request: type check, UI build and the four test suites on Windows.
+# - push / pull request: type check, UI build and the tests (docs/DEVELOPING.md) on Windows.
 # - "Run workflow" button (Actions tab) or a version tag (v0.2.0): the same checks on Windows and macOS,
 #   then the installers, attached to the run as downloadable artifacts.
 # - a version tag (v0.1.0, matching package.json) also creates a *draft* GitHub release with the installers;
@@ -45,12 +45,30 @@ jobs:
         run: npm audit --omit=dev --audit-level=moderate
       - name: Type check
         run: npx tsc --noEmit
+      - name: Names that are not defined, texts without Greek
+        run: node test/names.mjs
       - name: Build the interface
         run: npm run build
       - name: Engine smoke test (import, edit, render, export)
         run: npm test
       - name: Frame accuracy of the exporter
         run: node test/accuracy.mjs
+      - name: Pictures read from the recordings
+        run: node test/frames.mjs
+      - name: Footage straight to the encoder
+        run: node test/direct.mjs
+      - name: Importing without converting, light copies for the preview
+        run: node test/light.mjs
+      - name: Looking at the computer
+        run: node test/machine.mjs
+      - name: Looking at a folder of footage
+        run: node test/survey.mjs
+      - name: Kinds of video and ready commands
+        run: node test/kinds.mjs
+      - name: Finding mistakes on the timeline
+        run: node test/check.mjs
+      - name: A new video from start to end
+        run: node test/newvideo.mjs
       - name: Speed ramps test
         run: node test/speed.mjs
       - name: Motion through several points
@@ -169,7 +187,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > notes.md <<'EOF'
-          Montaz is an open-source video editor that Claude drives through MCP, with ElevenLabs for voiceover, transcription, sound effects and music. Projects stay on your computer.
+          Montaz is an open-source video editor that Claude or ChatGPT drives, with ElevenLabs for voiceover, transcription, sound effects and music. Projects stay on your computer.
 
           **Windows**
           - `Montaz-Setup-…-x64.exe`: installer (per user, no admin rights needed; uninstall from Settings → Apps).
@@ -182,7 +200,7 @@ jobs:
 
           The Windows builds are not code-signed yet, so SmartScreen and some antivirus programs may warn. See the [code signing policy](https://github.com/TeraBurn/montaz#code-signing-policy) and the [privacy policy](https://github.com/TeraBurn/montaz/blob/main/PRIVACY.md).
 
-          Getting started and connecting Claude: [README](https://github.com/TeraBurn/montaz#readme).
+          Getting started and connecting Claude or ChatGPT: [README](https://github.com/TeraBurn/montaz#readme).
           EOF
           ls -la installers
           gh release create "$GITHUB_REF_NAME" installers/* --repo "$GITHUB_REPOSITORY" --draft --title "Montaz $GITHUB_REF_NAME" --notes-file notes.md

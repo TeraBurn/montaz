@@ -13,7 +13,8 @@ export const spell = (s: number, t: (k: string) => string) => {
   if (s < 55) return `${Math.max(5, Math.round(s / 5) * 5)} ${t('seconds')}`;
   if (s >= 5400) return `${(s / 3600).toFixed(1)} ${t('hours')}`;
   const half = s < 570 ? Math.max(2, Math.round(s / 30)) : 2 * Math.round(s / 60); // halves of a minute, up to ten minutes
-  return `${Math.floor(half / 2)}${half % 2 ? '½' : ''} ${t(half === 2 ? 'minute' : half === 3 ? 'minute and a half' : 'minutes')}`;
+  if (half === 3) return t('1½ minutes');
+  return `${Math.floor(half / 2)}${half % 2 ? '½' : ''} ${t(half === 2 ? 'minute' : 'minutes')}`;
 };
 
 const FIT = { all: 'Comfortable with 1080p and 4K videos.', hd: 'Comfortable with 1080p. 4K videos take patience.', small: 'Best with 1080p videos, one long job at a time.' };

@@ -2,7 +2,15 @@
 
 Where Montaz is going. Nothing here is a promise of dates; it is the order we think matters most. Ideas and votes are welcome in [Discussions](https://github.com/TeraBurn/montaz/discussions); items marked **help wanted** are good places to start.
 
-The guiding idea: **anything a person can do by hand, Claude can do with a tool, and the other way round**, on the same project file, with every change undoable.
+The guiding idea: **anything a person can do by hand, an AI app can do with a tool, and the other way round**, on the same project file, with every change undoable.
+
+## Done, not yet released
+
+- **New video with AI**: ready commands for each kind of video (hunting, family, trip…), with your own wishes kept on your computer.
+- **ChatGPT** beside Claude, with one button for each.
+- **A whole folder of footage looked at in one step**, and a check of the finished timeline before exporting.
+- **The computer is looked at first**: how long an export will take, and whether there is room.
+- Exports of footage four to seven times faster, with the right colours; importing never converts.
 
 ## Done in 0.8.2
 
@@ -50,21 +58,21 @@ The guiding idea: **anything a person can do by hand, Claude can do with a tool,
 ## Next
 
 **Editing by hand**
-- Keyframes with more than two points for position, scale, opacity and volume.
-- Markers on the timeline, with a note ("tighten this part") that Claude can read and act on.
+- Points along a clip for opacity and volume too (position, scale and speed have them).
+- Markers on the timeline, with a note ("tighten this part") that the AI can read and act on.
 - Ripple trim, roll and slip edits; a magnetic main track as an option.
 
 **Captions and subtitles**
 - Caption styles that change per section of the video (like a style clip on the timeline).
-- Emphasis on keywords (colour, size, emoji) chosen by Claude or by hand.
+- Emphasis on keywords (colour, size, emoji) chosen by the AI or by hand.
 - Translated subtitles only (no new voice): transcript → translated SRT → subtitles, keeping the timing.
 - Burn-in for an imported SRT with the caption styles (not only as text clips).
 
 **Sound**
-- Loudness normalisation for YouTube/Instagram (−14 LUFS) at export.
-- Noise reduction and a "voice clarity" switch, with FFmpeg filters.
+- Loudness for YouTube and Instagram (−14 LUFS) as a choice in the export window (an AI app can set it already).
+- A "voice clarity" switch beside the noise cleaning.
 
-**Automations (Claude and batch)**
+**Automations (AI and batch)**
 - `reformat_project`: one tool call makes 9:16, 1:1 and 16:9 versions with re-framing and caption positions adjusted.
 - Watch folder: new recordings are imported, cleaned (silences, filler words), captioned and exported as drafts.
 - Chapters, a title, a description and hashtags from the transcript; a thumbnail export (PNG of any frame).
@@ -80,7 +88,6 @@ The guiding idea: **anything a person can do by hand, Claude can do with a tool,
 
 **Platform**
 - Code-signed Windows builds (no certificate yet; the free SignPath Foundation programme asks for a better-known project first).
-- Optional update check (off by default, as the privacy policy promises).
 - Linux AppImage and Intel Mac builds in CI. **help wanted**
 - More interface languages. **help wanted**
 

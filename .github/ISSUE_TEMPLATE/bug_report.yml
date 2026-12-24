@@ -28,7 +28,7 @@ body:
       label: Where
       options:
         - In the Montaz app (by hand)
-        - Through Claude (MCP tools)
+        - Through Claude, ChatGPT or another AI app (MCP tools)
         - Both
         - Installing / starting
     validations:

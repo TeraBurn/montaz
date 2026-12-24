@@ -23,7 +23,7 @@ body:
       multiple: true
       options:
         - Editing by hand in the app
-        - Claude (a new or better MCP tool)
+        - AI apps (a new or better MCP tool, a new kind of video)
         - Captions / subtitles
         - Sound / ElevenLabs
         - Export / sharing

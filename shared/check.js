@@ -95,7 +95,7 @@ export function checkTimeline(p) {
         const o = onUntouched(p, c).asset || a;
         const motion = c.motion ? Math.max(...(c.motion.keys || [c.motion.from, c.motion.to]).map((k) => k?.scale ?? 1)) : c.scale ?? 1;
         const times = (pictureRect(o, c.fit, p.width, p.height).w / o.width) * motion;
-        if (times > 1.75) add('enlarged', c.start, { ids: [c.id], times: r2(times), name: o.name });
+        if (times > 1.75) add('enlarged', c.start, { ids: [c.id], times: times < 10 ? Math.round(times * 10) / 10 : Math.round(times), name: o.name });
         if (['off', 'stale'].includes(smoothState(p, c))) add('jerky', c.start, { ids: [c.id], name: o.name, fps: Math.round(o.fps) });
       }
       const heard = (c.type === 'video' ? a?.hasAudio !== false : c.type === 'audio') && !t.muted && !c.muted && (c.volume ?? 1) > 0.02;

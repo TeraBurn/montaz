@@ -1,5 +1,40 @@
 # Changelog
 
+## Unreleased
+
+**New video with AI**
+- One button on the home screen: choose the kind of video (hunting, fishing, family, trip, celebration, sport and action, talking to camera, narrated short, from photographs, advert), drop the folder with the footage, and say how long, what music, for whom and what shape. Montaz tells the AI how that kind of video is made, so you do not explain it every time. *Open in Claude* or *Open in ChatGPT* opens the app with the request written; you press send.
+- *What I always like in these videos*: your own wishes for each kind, and kinds of your own. They stay on your computer (`~/.montaz/kinds`) and are not part of projects or of Montaz.
+- The same as ready commands: `/hunting`, `/family`, `/travel`… in Claude Code, `hunting-video`, `family-video`… in ChatGPT.
+- When you tell Claude something that holds for every video of a kind, it can keep it for next time (`remember`).
+
+**ChatGPT too**
+- Montaz can be driven by the ChatGPT app for Windows and Mac as well as by Claude. *Connect AI* has one button for each; it writes the connection and the ready commands into the Montaz folder and nowhere else. Other apps with MCP take the setting shown there. The website and the phone app cannot reach programs on your computer.
+- The top bar shows by name who is connected.
+
+**A whole folder looked at in one step**
+- `survey_footage` shows the AI every video and picture of a folder in picture sheets, about 20 files each, with the date, length, size and camera of each file and what matters: dark, shaky, silent, a copy of another file, a piece of an earlier film, already edited, only online. `closer` shows a few files large, to choose the seconds. Nothing is imported or changed. A folder of 100 recordings takes about a minute; the first sheet comes after some seconds.
+- `check_video` looks over the timeline: moments with nothing on the screen, the same shot twice, shots of a blink, sentences cut in the middle, music that ends too early, pictures enlarged too much, slow motion that will be jerky, texts too short to read. The export window says the same things before you export; click one to go there.
+- `render_frames` with `times: "shots"` shows the whole film in one picture.
+
+**The computer**
+- *Computer*, beside *Settings*: what this computer has, how busy it is, and how long a finished minute takes to export on it, learned from your own exports.
+- The export window says how long the export will take and how large the file will be, and does not start one that has no room on the disk. Claude and ChatGPT are told the same before they start.
+- Settings are folded into one line each.
+
+**Faster exports, right colours**
+- Exports of footage are four to seven times faster: the pictures are read in order from the recording instead of looking for each one in a player. On the 8-core computer it was measured on, 1080p footage went from 5.5 to 39 pictures a second, with a text on it all the time from 5 to 21, and 4K from 2 to between 5 and 7. Videos made of graphics gain little.
+- The exported file says which colours it has (BT.709). Before, it did not, and some players showed them slightly wrong. Recordings with full range (action cameras, phones), HDR and old interlaced ones look as they do in the preview.
+- An antivirus that holds a temporary file for a moment no longer makes a finished export fail.
+
+**Importing without waiting**
+- Files of any size go in at once: nothing is converted. Exports, repairs and transcription always read the recording itself.
+- What the window cannot play (camcorder `.mts`, ProRes, AVI, WMV, AC-3 sound…), or cannot keep up with, gets a small copy for the preview, made in the background and kept outside the project.
+
+**Also**
+- Projects on the home screen are shown by a picture of their own.
+- Greek dates and capitals are written the Greek way.
+
 ## 0.8.2
 
 (0.8.0 and 0.8.1 were never released.)
