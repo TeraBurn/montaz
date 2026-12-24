@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { api, renderProjectId } from './api';
-import { Stage, layoutBoxes, settle } from './Stage';
+import { Stage, layoutBoxes, lookAhead, settle } from './Stage';
 import type { Project } from './types';
 
 export function RenderApp() {
@@ -18,11 +18,12 @@ export function RenderApp() {
         ready: true,
         // Order matters. First the timeline moves and everything is drawn; only then does the counter strip change.
         // A captured picture that shows the new counter is therefore guaranteed to contain the finished frame.
-        seek: async (t: number, n = 0) => {
+        // `next` is the moment asked for after this one: its pictures are fetched meanwhile.
+        seek: async (t: number, n = 0, next: number | null = null) => {
           flushSync(() => setTime(t));
           await settle();
           flushSync(() => setSeq(n));
-          await new Promise((r) => requestAnimationFrame(() => r(null)));
+          if (next != null) lookAhead(project, next);
           return true;
         },
         layout: () => layoutBoxes(),

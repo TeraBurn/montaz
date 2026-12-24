@@ -49,8 +49,9 @@ if (renderArg) {
     let code = 0;
     try {
       const { runJob } = await import('./render.mjs');
-      const server = await startServer({});
-      await runJob(job, server.origin, server.token);
+      const shown = {}; // what the page of this job sees; runJob fills it in
+      const server = await startServer({ job: shown });
+      await runJob(job, server.origin, server.token, shown);
       server.close();
     } catch (e) {
       code = 1;

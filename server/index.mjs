@@ -16,6 +16,7 @@ import * as clean from '../core/audioclean.mjs';
 import { matchColour } from '../core/colourmatch.mjs';
 import { makingNow, stopMaking } from '../core/copies.mjs';
 import { repairClips } from '../core/repair.mjs';
+import { serveFeed } from '../core/feed.mjs';
 import { findMoments } from '../core/moments.mjs';
 import { smoothClips } from '../core/smooth.mjs';
 import * as whisper from '../core/whisper.mjs';
@@ -108,7 +109,11 @@ function mcpConfig() {
   return packaged ? { command: process.execPath, args: [script], env: { ELECTRON_RUN_AS_NODE: '1' } } : { command: 'node', args: [script] };
 }
 
-export async function startServer({ port = 0, token = crypto.randomBytes(18).toString('hex'), native = {} } = {}) {
+/**
+ * `job`: the server of an export or of still frames. Its page sees `job.project` (the project as it was when the job
+ * started, whatever is edited meanwhile) and gets its video pictures from `job.feed`.
+ */
+export async function startServer({ port = 0, token = crypto.randomBytes(18).toString('hex'), native = {}, job = null } = {}) {
   const dist = path.join(APP_ROOT, 'dist');
   const clients = new Set();
   const liveJobs = new Map();
@@ -123,7 +128,7 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
   const timers = new Map();
   let watcher = null;
   try {
-    watcher = fs.watch(store.projectsDir(), { recursive: true }, (_ev, filename) => {
+    if (!job) watcher = fs.watch(store.projectsDir(), { recursive: true }, (_ev, filename) => {
       if (!filename) return;
       const parts = String(filename).split(/[\\/]/);
       const id = parts[0];
@@ -219,7 +224,7 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
       const id = seg[1];
       const rest = seg.slice(2);
       const on = (method, ...pattern) => m === method && rest.length === pattern.length && pattern.every((x, i) => x === rest[i]);
-      if (on('GET')) return sendJson(res, 200, { project: store.loadProject(id) });
+      if (on('GET')) return sendJson(res, 200, { project: job?.project || store.loadProject(id) });
       if (on('PUT')) {
         const b = await readJson(req);
         const disk = store.loadProject(id);
@@ -364,10 +369,14 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
         if (!authed) throw new HttpError(401, 'Missing or wrong token.');
         return await api(req, res, url);
       }
+      if (job && url.pathname.startsWith('/feed/')) {
+        if (!authed) throw new HttpError(401, 'Missing or wrong token.');
+        return await serveFeed(job.feed, req, res, url);
+      }
       if (url.pathname.startsWith('/media/') || url.pathname.startsWith('/thumb/') || url.pathname.startsWith('/wave/')) {
         if (!authed) throw new HttpError(401, 'Missing or wrong token.');
         const [kind, id, assetId] = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
-        const p = store.loadProject(id);
+        const p = job?.project || store.loadProject(id);
         const asset = p.assets[assetId];
         if (!asset) throw new HttpError(404, 'Unknown asset.');
         const file = store.assetPath(id, asset);

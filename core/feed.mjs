@@ -1,0 +1,107 @@
+// The pictures of an export's video clips. The page that draws the timeline asks for them by clip and by second of the
+// file (src/feed.ts); they come from the original recording, already cut and sized for what the clip shows
+// (shared/feed.js), as raw YUV with the file's own colour space, so the browser colours them as it does a <video>.
+import fs from 'node:fs';
+import { FrameReader, colourSpace, isHdr, videoInfo } from './frames.mjs';
+import { assetPath } from './project.mjs';
+import { feedPlan } from '../shared/feed.js';
+import { findClip } from '../shared/model.js';
+import { sourceAt } from '../shared/speed.js';
+
+const OPEN = 7; // recordings read at the same time; the one not used for longest is closed
+
+/**
+ * For one export or a set of still frames: `project` as it was when the job started, drawn `scale` times larger, at
+ * `fps` (0: single moments, in any order).
+ */
+export function createFeed(project, { scale = 1, fps = 0, start = 0 } = {}) {
+  const infos = new Map();
+  const plans = new Map();
+  const readers = new Map(); // clip id → { reader, used }
+  let clock = 0;
+
+  const fileOf = (asset) => {
+    const original = assetPath(project.id, asset, { original: true });
+    if (fs.existsSync(original)) return original;
+    const copy = assetPath(project.id, asset);
+    return copy !== original && fs.existsSync(copy) ? copy : null;
+  };
+
+  async function makePlan(clipId) {
+    const clip = findClip(project, clipId)?.clip;
+    const asset = clip && project.assets[clip.assetId];
+    if (!asset) return { kind: 'none' };
+    const file = fileOf(asset);
+    if (!file) return { kind: 'none' };
+    if (!infos.has(file)) infos.set(file, videoInfo(file));
+    const info = await infos.get(file);
+    if (!info) return { kind: 'none' };
+    const space = colourSpace(info);
+    // See-through WebM and colours the browser cannot be told about: its own player shows those.
+    if (info.alpha || !space || /^(gbr|rgb|bgr|ya|pal8|yuva)/.test(info.pixFmt)) return { kind: 'video' };
+    const plan = feedPlan(project, clip, { ...info, fullRange: space.fullRange }, scale);
+    if (!plan) return { kind: 'none' };
+    const tenBit = isHdr(info);
+    const filter = [info.interlaced ? 'yadif' : '', plan.filter].filter(Boolean).join(',');
+    // The moments an export will ask for are known when the speed does not change: the rest need not be scaled.
+    const speed = clip.speed > 0 ? Number(clip.speed) : 1;
+    const every = fps && !clip.ramp?.length ? { from: sourceAt(clip, start - clip.start), step: speed / fps } : null;
+    return { kind: 'feed', width: plan.width, height: plan.height, box: plan.box, format: tenBit ? 'I420P10' : 'I420', space: { ...space, fullRange: false }, file, filter, tenBit, fps: info.fps, every };
+  }
+
+  const planOf = (clipId) => {
+    if (!plans.has(clipId)) plans.set(clipId, makePlan(clipId));
+    return plans.get(clipId);
+  };
+
+  function readerOf(clipId, plan) {
+    let r = readers.get(clipId);
+    if (!r) {
+      if (readers.size >= OPEN) {
+        const [oldest, o] = [...readers].reduce((a, b) => (b[1].used < a[1].used ? b : a));
+        o.reader.close();
+        readers.delete(oldest);
+      }
+      r = { reader: new FrameReader(plan.file, plan), used: 0 };
+      readers.set(clipId, r);
+    }
+    r.used = ++clock;
+    return r.reader;
+  }
+
+  return {
+    /** How the page draws this clip; when it is given, reading starts at second `at` of the file. */
+    async plan(clipId, at) {
+      const plan = await planOf(clipId);
+      if (plan.kind === 'feed' && at != null) readerOf(clipId, plan).prepare(at);
+      const { file, filter, tenBit, every, ...told } = plan;
+      return told;
+    },
+    /** The picture of a clip at second `at` of its file: { t, data }. */
+    async frame(clipId, at) {
+      const plan = await planOf(clipId);
+      if (plan.kind !== 'feed') throw new Error(`The clip ${clipId} has no pictures to read.`);
+      return readerOf(clipId, plan).at(at);
+    },
+    close() {
+      for (const { reader } of readers.values()) reader.close();
+      readers.clear();
+    },
+  };
+}
+
+/** Answers the page's requests: /feed/<clip>?plan&at=… (JSON) and /feed/<clip>?at=… (a picture; 204 when it has it). */
+export async function serveFeed(feed, req, res, url) {
+  const clipId = decodeURIComponent(url.pathname.split('/')[2] || '');
+  const at = url.searchParams.has('at') ? Number(url.searchParams.get('at')) : null;
+  if (url.searchParams.has('plan')) {
+    const body = JSON.stringify(await feed.plan(clipId, Number.isFinite(at) ? at : null));
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    return void res.end(body);
+  }
+  const { t, data } = await feed.frame(clipId, Number.isFinite(at) ? at : 0);
+  if (url.searchParams.get('have') === String(t)) return void res.writeHead(204, { 'cache-control': 'no-store' }).end();
+  res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': data.length, 'cache-control': 'no-store', 'x-montaz-t': String(t) });
+  res.end(data);
+}
+

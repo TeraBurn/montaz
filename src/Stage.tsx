@@ -4,7 +4,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { mediaUrl } from './api';
 import lottieSource from 'lottie-web/build/player/lottie_light.min.js?raw';
 import { loadLut, looks, paintNow, useGradedPicture, type Look } from './colour';
-import { sourceAt, speedAtSource } from '../shared/speed.js';
+import { askAhead, drawFed, useFeedPlan } from './feed';
+import { fileTime, speedAtSource } from '../shared/speed.js';
 import type { Asset, Clip, Project } from './types';
 import { captionLines, duckGain, findClip, pictureRect, speechRanges, swimAt, trackTransitions, transformAt, transitionLook, unit, upper } from '../shared/model.js';
 
@@ -53,7 +54,7 @@ function useMediaSync(ref: React.RefObject<HTMLMediaElement | null>, project: Pr
     const inPoint = clip.in || 0;
     const local = time - clip.start;
     const max = asset.duration ? Math.max(0, asset.duration - 0.02) : Infinity;
-    const target = clamp(sourceAt(clip, local), 0, max);
+    const target = fileTime(clip, asset, time);
     el.dataset.active = active ? '1' : '0';
     if (!active) {
       if (!el.paused) el.pause();
@@ -137,6 +138,9 @@ function Picture({ project, clip, asset, ...img }: { project: Project; clip: Cli
 
 function VideoEl(props: { project: Project; clip: Clip; asset: Asset; time: number; playing: boolean; active: boolean; render: boolean; trackMuted: boolean; silent?: boolean; style: CSSProperties }) {
   const ref = useRef<HTMLVideoElement>(null);
+  const at = fileTime(props.clip, props.asset, props.time);
+  // Reading starts where the clip will, a little before it is on.
+  const plan = useFeedPlan(props.render ? props.clip.id : null, fileTime(props.clip, props.asset, Math.max(props.time, props.clip.start)));
   useMediaSync(ref, props.project, props.clip, props.asset, props.time, props.playing, props.active, props.render, props.trackMuted, props.silent);
   const src = mediaUrl(props.project.id, props.asset.id);
   const look = lookOf(props.project, props.clip);
@@ -148,20 +152,28 @@ function VideoEl(props: { project: Project; clip: Clip; asset: Asset; time: numb
       </>
     );
   }
-  // When exporting, the video element only decodes. Each frame is copied onto the canvas next to it (see
-  // drawExact) and the canvas is what gets captured: a <video> is composited on its own schedule and can trail
-  // the rest of the page by a frame, while a canvas is painted together with everything else.
+  const colours = (c: HTMLCanvasElement | null) => {
+    if (!c) return;
+    if (look) looks.set(c, look);
+    else looks.delete(c);
+  };
+  // When exporting, each picture is read from the file by its time and drawn on a canvas (feed.ts).
+  if (!plan) return <i data-feed-wait={props.active ? '1' : '0'} />;
+  if (plan.kind === 'none') return null;
+  if (plan.kind === 'feed') {
+    // Laid by a transform: left, top, width and height would be rounded to whole pixels before the clip's own zoom.
+    const { x, y, w, h } = plan.box;
+    const { width: W, height: H } = props.project;
+    const lay = `matrix(${(w * W) / plan.width}, 0, 0, ${(h * H) / plan.height}, ${x * W}, ${y * H})`;
+    return <canvas width={plan.width} height={plan.height} data-feed={props.clip.id} data-at={at} data-active={props.active ? '1' : '0'} style={{ position: 'absolute', left: 0, top: 0, display: 'block', transformOrigin: '0 0', transform: lay }} ref={colours} />;
+  }
+  // A few files only a player can show (see-through WebM). It just decodes: each frame is copied onto the canvas next
+  // to it (see drawExact) and the canvas is what gets captured. A <video> is composited on its own schedule and can
+  // trail the rest of the page by a frame, while a canvas is painted together with everything else.
   return (
     <>
       <video ref={ref} src={src} preload="auto" playsInline muted data-fps={props.asset.fps || 0} style={{ display: 'none' }} />
-      <canvas
-        style={props.style}
-        ref={(c) => {
-          if (!c) return;
-          if (look) looks.set(c, look);
-          else looks.delete(c);
-        }}
-      />
+      <canvas style={props.style} ref={colours} />
     </>
   );
 }
@@ -824,11 +836,25 @@ export function layoutBoxes(): LayoutItem[] {
   return out;
 }
 
+/** Has the videos' pictures for the next moment of the export fetched while this one is captured. */
+export function lookAhead(project: Project, time: number) {
+  document.querySelectorAll<HTMLCanvasElement>('#stage canvas[data-feed]').forEach((c) => {
+    const clip = findClip(project, c.dataset.feed!)?.clip as Clip | undefined;
+    const asset = clip?.assetId ? project.assets[clip.assetId] : undefined;
+    if (!clip || !asset || time < clip.start - 0.0005) return;
+    // Past its end only while a transition out of it goes on (it is on now, then).
+    if (time >= clip.start + clip.duration - 0.0005 && c.dataset.active !== '1') return;
+    askAhead(c, fileTime(clip, asset, time));
+  });
+}
+
 /** Resolves when every active video frame is drawn, images are decoded, graphics have drawn and fonts are loaded. */
 export async function settle() {
   const stage = document.getElementById('stage');
   if (!stage) return;
   const waits: Promise<unknown>[] = [];
+  if (!(await until(() => !stage.querySelector('[data-feed-wait="1"]'), 30000))) throw new Error('A video of the timeline could not be opened.');
+  stage.querySelectorAll<HTMLCanvasElement>('canvas[data-feed][data-active="1"]').forEach((c) => waits.push(drawFed(c)));
   stage.querySelectorAll<HTMLVideoElement>('video[data-active="1"]').forEach((v) => waits.push(drawExact(v)));
   stage.querySelectorAll<HTMLImageElement>('img').forEach((img) => {
     waits.push(until(() => !img.dataset.grading && img.complete, 20000).then(() => img.decode().catch(() => {})));
@@ -844,6 +870,8 @@ export async function settle() {
   });
   await Promise.all(waits);
   await document.fonts.ready;
-  await frame();
+  // Graphics are drawn by another process: one frame for theirs to reach this page's picture. All the rest is this
+  // page's own and is shown together with the counter.
+  if (stage.querySelector('[data-graphic-active]')) await frame();
   return true;
 }

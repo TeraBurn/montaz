@@ -1,5 +1,6 @@
-// Frame accuracy check for the exporter. The source video is plain gray whose brightness encodes the frame number,
-// so every exported frame can be traced back to the exact source frame it shows.
+// Frame accuracy check for the exporter. Every picture of the source video says its own number, so each exported frame
+// can be traced back to the exact source frame it shows: drawn by the page in one and in three processes, sent
+// straight from the file to the encoder (core/direct.mjs), and both joined in one export.
 // Run: npm run build && node test/accuracy.mjs
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,41 +12,74 @@ process.env.MONTAZ_WORKSPACE = path.join(tmp, 'workspace');
 const { run, importMedia } = await import('../core/media.mjs');
 const store = await import('../core/project.mjs');
 const model = await import('../shared/model.js');
+const { exportPieces, plainFrames } = await import('../shared/plain.js');
 const jobs = await import('../core/render-client.mjs');
 
-// Mean of the luma plane of every frame (read as raw YUV so no range conversion gets in the way).
-const levels = async (file) => {
-  const { stdout } = await run(['-v', 'error', '-i', file, '-vf', 'scale=8:8', '-pix_fmt', 'yuv420p', '-f', 'rawvideo', 'pipe:1'], { binary: true });
-  const out = [];
-  for (let i = 0; i + 96 <= stdout.length; i += 96) out.push(stdout.subarray(i, i + 64).reduce((a, b) => a + b, 0) / 64);
-  return out;
+// The left half counts 0–15 in shades of grey, the right half how many sixteens.
+const src = path.join(tmp, 'count.mp4');
+const r = await run(['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=black:s=320x180:r=30:d=8', '-vf', "format=yuv420p,geq=lum='20+if(lt(X,W/2),13*mod(N,16),13*floor(N/16))':cb=128:cr=128", '-c:v', 'libx264', '-crf', '4', '-g', '40', '-pix_fmt', 'yuv420p', src]);
+if (r.code !== 0) throw new Error(r.stderr);
+/** The numbers the pictures of a file show, read well inside each half (raw YUV, so no range conversion). */
+const numbers = async (file) => {
+  const { stdout: d } = await run(['-v', 'error', '-i', file, '-vf', 'crop=iw:ih/4:0:ih*3/8,scale=16:2:flags=area', '-pix_fmt', 'yuv420p', '-f', 'rawvideo', 'pipe:1'], { binary: true, maxBuffer: 1 << 26 });
+  const digit = (i, at) => Math.round(((d[i + at] + d[i + at + 1]) / 2 - 20) / 13);
+  return Array.from({ length: Math.floor(d.length / 48) }, (_, f) => digit(f * 48, 3) + 16 * digit(f * 48, 11));
 };
 
-const src = path.join(tmp, 'ramp.mp4');
-let r = await run(['-y', '-f', 'lavfi', '-i', 'color=c=gray:s=320x180:r=30:d=3', '-vf', "geq=lum='20+N*2.4':cb=128:cr=128", '-c:v', 'libx264', '-g', '30', '-pix_fmt', 'yuv420p', src]);
-if (r.code !== 0) throw new Error(r.stderr);
-const table = await levels(src); // level of source frame N
-const nearest = (v) => table.reduce((best, lv, i) => (Math.abs(lv - v) < Math.abs(table[best] - v) ? i : best), 0);
-
-let p = store.createProject('accuracy', '16:9', 30);
-const [a] = await importMedia(p.id, [src]);
-p = store.loadProject(p.id);
-model.addClip(p, { assetId: a.id, start: 0, in: 0, duration: 1 });          // frames 0..29
-model.addClip(p, { assetId: a.id, start: 1, in: 2, duration: 0.5 });        // frames 60..74
-model.addClip(p, { assetId: a.id, start: 1.5, in: 0.5, duration: 1, speed: 2 }); // frames 15,17,19…
-store.saveProject(p);
-const want = [];
-for (let f = 0; f < 75; f++) want.push(f < 30 ? f : f < 45 ? 60 + (f - 30) : 15 + (f - 45) * 2);
 let failed = false;
-// Once in one piece, once drawn in three parts by three processes and joined: both must show the same frames.
-for (const workers of [1, 3]) {
-  const output = path.join(tmp, `out-${workers}.mp4`);
-  const st = await jobs.startJob({ type: 'video', projectId: p.id, output, audio: false, workers }).done;
-  if (st.state !== 'done') throw new Error(JSON.stringify(st));
-  const got = (await levels(output)).map(nearest);
+const check = (name, st, got, want) => {
   let wrong = 0;
-  got.forEach((g, f) => { if (g !== want[f]) { wrong++; if (wrong <= 12) console.log(`  frame ${f}: shows source frame ${g}, expected ${want[f]}`); } });
-  console.log(`${got.length} frames exported in ${st.seconds}s by ${st.workers} process(es), ${wrong} wrong`);
-  if (wrong || got.length !== 75) failed = true;
+  want.forEach((w, f) => {
+    if (w == null || got[f] === w) return;
+    if (++wrong <= 12) console.log(`  frame ${f}: shows source frame ${got[f]}, expected ${w}`);
+  });
+  console.log(`${got.length} frames ${name} in ${st.seconds}s, ${wrong} wrong`);
+  if (wrong || got.length !== want.length) failed = true;
+};
+let made = 0;
+const exported = async (p, opts) => {
+  const output = path.join(tmp, `out-${++made}.mp4`);
+  const st = await jobs.startJob({ type: 'video', projectId: p.id, output, audio: false, ...opts }).done;
+  if (st.state !== 'done') throw new Error(JSON.stringify(st));
+  if (st.unverifiedFrames) throw new Error(`${st.unverifiedFrames} pictures were taken without proof that they are the right ones`);
+  return { st, got: await numbers(output) };
+};
+const steps = (n, from, step = 1) => Array.from({ length: n }, (_, k) => from + k * step);
+
+{
+  let p = store.createProject('accuracy', '16:9', 30);
+  const [a] = await importMedia(p.id, [src]);
+  p = store.loadProject(p.id);
+  model.addClip(p, { assetId: a.id, start: 0, in: 0, duration: 1 });
+  model.addClip(p, { assetId: a.id, start: 1, in: 2, duration: 0.5 });
+  model.addClip(p, { assetId: a.id, start: 1.5, in: 0.5, duration: 1, speed: 2 });
+  store.saveProject(p);
+  const want = [...steps(30, 0), ...steps(15, 60), ...steps(30, 15, 2)];
+  const [one, three, straight] = await Promise.all([{ direct: false, workers: 1 }, { direct: false, workers: 3 }, {}].map((o) => exported(p, o)));
+  check('drawn by one process', one.st, one.got, want);
+  check(`drawn by ${three.st.workers} processes`, three.st, three.got, want);
+  check('sent straight from the file', straight.st, straight.got, want);
 }
+{
+  // Pieces of both kinds: a title in the corner, a dissolve, double speed, a fade-out.
+  let p = store.createProject('mixed', '16:9', 30);
+  const [a] = await importMedia(p.id, [src]);
+  p = store.loadProject(p.id);
+  model.addClip(p, { assetId: a.id, start: 0, in: 0, duration: 2.5 });
+  model.addClip(p, { assetId: a.id, start: 2.5, in: 4, duration: 2, transition: { kind: 'crossfade', duration: 0.3 } });
+  model.addClip(p, { assetId: a.id, start: 4.5, in: 1, duration: 1.5, speed: 2 });
+  model.addClip(p, { assetId: a.id, start: 6, in: 6.1, duration: 1.7, fadeOut: 0.2 });
+  model.addClip(p, { type: 'text', text: 'Title', start: 1.2, duration: 0.2, y: 0.9 });
+  store.saveProject(p);
+  const want = [...steps(75, 0), ...steps(9, 0).map(() => null), ...steps(51, 129), ...steps(45, 30, 2), ...steps(45, 183), ...steps(6, 0).map(() => null)];
+  const pieces = exportPieces(plainFrames(p, { fps: 30, total: want.length }), 30);
+  const kinds = pieces.map((x) => `${x.parts ? 'straight' : 'drawn'} ${x.from}–${x.to - 1}`).join(', ');
+  if (kinds !== 'straight 0–35, drawn 36–41, straight 42–74, drawn 75–83, straight 84–224, drawn 225–230') {
+    console.log('  not the pieces expected: ' + kinds);
+    failed = true;
+  }
+  const both = await exported(p, {});
+  check(`in ${pieces.length} pieces, straight and drawn in turn`, both.st, both.got, want);
+}
+fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(failed ? 1 : 0);

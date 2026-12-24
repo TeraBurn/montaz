@@ -2,6 +2,7 @@
 // levels, middle brightness, colour cast and saturation, and works out the colour correction (shared/colour.js) that
 // takes them to one look, or to the look of a reference clip.
 import fs from 'node:fs';
+import { colourSpace, videoInfo } from './frames.mjs';
 import { run } from './media.mjs';
 import * as store from './project.mjs';
 import { updateClip } from '../shared/model.js';
@@ -12,6 +13,14 @@ const W = 48;
 const H = 27;
 const FRAMES = 5;
 
+const matrices = new Map();
+
+/** How a video's colours are written, for FFmpeg's scale filter: measured as they are shown, HD beside an old SD tape. */
+function matrixOf(file) {
+  if (!matrices.has(file)) matrices.set(file, videoInfo(file).then((i) => ({ bt709: 'bt709', 'bt2020-ncl': 'bt2020' })[i && colourSpace(i)?.matrix] || 'bt601', () => 'bt601'));
+  return matrices.get(file);
+}
+
 /** A few small frames (W × H, RGBA, one after the other) of the part of the file that a clip shows. */
 export async function sampleClip(project, clip) {
   const asset = project.assets[clip.assetId];
@@ -21,16 +30,17 @@ export async function sampleClip(project, clip) {
   const from = clip.in || 0;
   const length = sourceLength(clip);
   const out = ['-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1'];
+  const small = `scale=${W}:${H}:flags=area${clip.type === 'video' ? `:in_color_matrix=${await matrixOf(file)}` : ''}`;
   // A short clip is read once from start to end: faster than looking for each frame (see below), which reads from the
   // last whole picture before it every time.
   if (clip.type === 'video' && length <= 12) {
-    const { stdout } = await run(['-v', 'error', '-ss', from.toFixed(3), '-t', length.toFixed(3), '-i', file, '-map', '0:v:0', '-vf', `fps=${(FRAMES / length).toFixed(4)},scale=${W}:${H}:flags=area`, '-frames:v', String(FRAMES), ...out], { binary: true });
+    const { stdout } = await run(['-v', 'error', '-ss', from.toFixed(3), '-t', length.toFixed(3), '-i', file, '-map', '0:v:0', '-vf', `fps=${(FRAMES / length).toFixed(4)},${small}`, '-frames:v', String(FRAMES), ...out], { binary: true });
     if (stdout.length >= W * H * 4) return new Uint8ClampedArray(stdout.subarray(0, stdout.length - (stdout.length % (W * H * 4))));
   }
   const times = clip.type === 'image' ? [null] : Array.from({ length: FRAMES }, (_, i) => from + (length * (i + 0.5)) / FRAMES);
   const frames = await Promise.all(times.map(async (t) => {
     const at = t == null ? [] : ['-ss', String(Math.max(0, Math.min(t, (asset.duration || t) - 0.1)).toFixed(3))];
-    const { stdout } = await run(['-v', 'error', ...at, '-i', file, '-map', '0:v:0', '-frames:v', '1', '-vf', `scale=${W}:${H}:flags=area`, ...out], { binary: true });
+    const { stdout } = await run(['-v', 'error', ...at, '-i', file, '-map', '0:v:0', '-frames:v', '1', '-vf', small, ...out], { binary: true });
     return stdout.length === W * H * 4 ? stdout : null;
   }));
   const good = frames.filter(Boolean);

@@ -125,9 +125,9 @@ console.log('5. what is drawn'); // within 12 levels: JPEG and H.264 alone move 
 const want = [bars, bars.map((c) => px(look, c)), bars.map((c) => px({ ...look, lutAmount: 0.8 }, c, lut)), bars.map((c) => px(look, c)), bars.map((c) => px({}, c, lut))];
 const names = ['a video without correction', 'a video', 'a video with a LUT', 'a picture', 'a whole picture with a LUT'];
 const times = [0.2, 0.7, 1.2, 1.7, 2.2];
-/** The colour in the middle of each bar of a picture file or of a video at a time. */
+/** The colour in the middle of each bar of a picture file or of a video at a time (read the way its file says). */
 const read = async (file, t = null) => {
-  const { stdout } = await run(['-v', 'error', ...(t == null ? [] : ['-ss', String(t)]), '-i', file, '-frames:v', '1', '-vf', 'scale=640:360:flags=area,scale=8:1:flags=area', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'], { binary: true });
+  const { stdout } = await run(['-v', 'error', ...(t == null ? [] : ['-ss', String(t)]), '-i', file, '-frames:v', '1', '-vf', `scale=640:360:flags=area${t == null ? '' : ':in_color_matrix=bt709:in_range=tv'},format=rgb24,scale=8:1:flags=area`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'], { binary: true });
   return bars.map((_, i) => [...stdout.subarray((i * 2) * 3, (i * 2) * 3 + 3)].map((v, k) => Math.round((v + stdout[(i * 2 + 1) * 3 + k]) / 2)));
 };
 const far = (a, b) => Math.max(...a.flatMap((c, i) => c.map((v, k) => Math.abs(v - b[i][k]))));

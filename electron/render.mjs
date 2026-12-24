@@ -7,8 +7,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { assetPath, loadProject } from '../core/project.mjs';
+import { createDirect, openEncoder } from '../core/direct.mjs';
+import { createFeed } from '../core/feed.mjs';
 import { ffmpegPath } from '../core/media.mjs';
 import { clipEnd, duckExpression, projectDuration, speechRanges } from '../shared/model.js';
+import { exportPieces, plainFrames } from '../shared/plain.js';
 import { clipSound } from '../core/stretch.mjs';
 import { cancelJob, readStatus, startJob } from '../core/render-client.mjs';
 
@@ -83,12 +86,15 @@ async function openStage({ W, H, scale, baseUrl, token, projectId }) {
   wc.setFrameRate(240);
   win.setContentSize(ww, wh);
 
-  let waiter = null;
+  // Every picture the compositor makes is looked at; the one that shows the counter being waited for is taken.
+  let wanted = null; // { r, g, done, last }
   wc.on('paint', (_e, _dirty, image) => {
-    if (!waiter) return;
-    const w = waiter;
-    waiter = null;
-    w(image);
+    if (!wanted) return;
+    wanted.last = image;
+    const size = image.getSize();
+    const k = size.height / (H + STRIP);
+    const px = image.crop({ x: Math.round(6 * k), y: Math.round((H + STRIP / 2) * k), width: 1, height: 1 }).toBitmap();
+    if (Math.abs(px[2] - wanted.r) <= 12 && Math.abs(px[1] - wanted.g) <= 12) wanted.done(image);
   });
   wc.on('console-message', (e) => {
     if (e.level === 'error' || e.level === 3) console.log('[page]', e.message);
@@ -98,41 +104,29 @@ async function openStage({ W, H, scale, baseUrl, token, projectId }) {
   if (scale !== 1) wc.setZoomFactor(scale);
   await wc.executeJavaScript(`new Promise((res, rej) => { const t0 = Date.now(); const t = () => (window.__montaz && window.__montaz.ready) ? res(true) : (Date.now() - t0 > 30000 ? rej(new Error('The render page did not start.')) : setTimeout(t, 30)); t(); })`);
 
-  const nextPaint = () =>
+  /** The picture with this counter: { image, ok }. After 4 s without it, the last one there was (ok: false). */
+  const picture = (r, g) =>
     new Promise((resolve) => {
-      waiter = resolve;
-      wc.invalidate();
-      setTimeout(() => {
-        if (waiter === resolve) {
-          waiter = null;
-          resolve(null);
-        }
-      }, 300);
+      const until = Date.now() + 4000;
+      const finish = (image, ok) => {
+        clearInterval(nudge);
+        wanted = null;
+        resolve({ image, ok });
+      };
+      wanted = { r, g, last: null, done: (image) => finish(image, true) };
+      // The strip changes with every frame, so a picture comes by itself; ask for one when it does not.
+      const nudge = setInterval(() => (Date.now() > until ? finish(wanted.last, false) : wc.invalidate()), 60);
     });
 
   let seq = 0;
   let unverified = 0;
-  const grab = async (t) => {
+  const grab = async (t, next = null) => {
     seq++;
-    await wc.executeJavaScript(`window.__montaz.seek(${t}, ${seq})`);
-    const r = (seq % 8) * 32 + 16;
-    const g = ((seq >> 3) % 8) * 32 + 16;
-    let image = null;
-    let ok = false;
-    // Keep taking pictures until one shows this frame's counter. invalidate() can hand back the picture the
-    // compositor already had, so a mismatch just means "not drawn yet": wait a moment and look again.
-    const deadline = Date.now() + 4000;
-    while (!ok && Date.now() < deadline) {
-      const painted = await nextPaint();
-      if (painted) {
-        image = painted;
-        const size = image.getSize();
-        const k = size.height / (H + STRIP);
-        const px = image.crop({ x: Math.round(6 * k), y: Math.round((H + STRIP / 2) * k), width: 1, height: 1 }).toBitmap();
-        ok = Math.abs(px[2] - r) <= 12 && Math.abs(px[1] - g) <= 12;
-      }
-      if (!ok) await new Promise((res) => setTimeout(res, 5));
-    }
+    // Waiting starts first: the picture can be there before the page's answer is. The counter has 64 values, so one
+    // left over from the frame before is never taken for this one.
+    const shot = picture((seq % 8) * 32 + 16, ((seq >> 3) % 8) * 32 + 16);
+    await wc.executeJavaScript(`window.__montaz.seek(${t}, ${seq}, ${next})`);
+    let { image, ok } = await shot;
     if (!image) image = await wc.capturePage();
     if (!ok) unverified++;
     if (process.env.MONTAZ_DEBUG) {
@@ -168,54 +162,87 @@ export function workersFor(totalFrames, scale = 1, requested) {
   return Math.max(1, Math.min(scale > 1.5 ? 2 : 4, Math.floor(cores / 6), Math.floor(totalFrames / 120)));
 }
 
-/** Frames [from, to) of the export into a video-only file. */
-async function renderChunk({ stage, from, to, start, fps, outW, outH, job, file, onFrame, stop }) {
-  let ff = null;
-  let fferr = '';
-  let ffClosed = false;
-  let closed = null;
+/** Frames [from, to) of the export, drawn by the page, into a video-only file. */
+async function drawPiece({ stage, from, to, file, start, fps, outW, outH, job, onFrame, stop }) {
+  let out = null;
   let fw = 0;
   let fh = 0;
   for (let f = from; f < to; f++) {
     if (stop.error) break;
-    const frame = await stage.grab(start + f / fps);
-    if (!ff) {
+    const frame = await stage.grab(start + f / fps, f + 1 < to ? start + (f + 1) / fps : null);
+    if (!out) {
       fw = frame.size.width;
       fh = frame.size.height;
-      const args = ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'bgra', '-s', `${fw}x${fh}`, '-r', String(fps), '-i', 'pipe:0'];
-      if (fw !== outW || fh !== outH) args.push('-vf', `scale=${outW}:${outH}:flags=lanczos`);
-      args.push('-c:v', 'libx264', '-preset', job.preset || 'medium', '-crf', String(job.crf ?? 18), '-pix_fmt', 'yuv420p', '-r', String(fps), '-frames:v', String(to - from), file);
-      ff = spawn(ffmpegPath(), args, { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
-      ff.stderr.on('data', (d) => (fferr = (fferr + d).slice(-2000)));
-      closed = new Promise((res) => ff.on('close', (code) => ((ffClosed = true), res(code))));
-      ff.stdin.on('error', () => {});
-      stop.kill.push(() => ff.kill());
+      out = openEncoder({ file, width: fw, height: fh, pixFmt: 'bgra', outW, outH, fps, frames: to - from, crf: job.crf ?? 18, preset: job.preset || 'medium', stop });
     }
-    if (ffClosed) break;
     let buf = frame.image.toBitmap();
     if (frame.size.width !== fw || frame.size.height !== fh) buf = frame.image.resize({ width: fw, height: fh }).toBitmap();
-    try {
-      // The next frame is drawn while FFmpeg takes this one; wait only when three frames are queued.
-      ff.stdin.write(buf);
-      if (ff.stdin.writableLength > 3 * buf.length) await Promise.race([once(ff.stdin, 'drain'), closed]);
-    } catch {
-      break; // FFmpeg went away; its own message is reported below
-    }
+    if (!(await out.write(buf))) break;
     onFrame();
   }
-  if (!ff) return;
-  ff.stdin.end();
-  const code = await closed;
-  if (code !== 0 && !stop.error) throw new Error(`FFmpeg failed while encoding (code ${code}, frames ${fw}x${fh}): ${fferr.slice(-600)}`);
+  await out?.end();
 }
 
-export async function runJob(job, baseUrl, token) {
+/** Shares the frames to draw out over `n` processes: for each, its pieces { from, to }. */
+function shareOut(pieces, n) {
+  const total = pieces.reduce((s, x) => s + x.to - x.from, 0);
+  const shares = Array.from({ length: n }, () => []);
+  let done = 0;
+  for (const x of pieces) {
+    for (let from = x.from; from < x.to; ) {
+      const i = Math.min(n - 1, Math.floor((done * n) / total));
+      const to = i === n - 1 ? x.to : Math.min(x.to, from + Math.max(1, Math.ceil((total * (i + 1)) / n) - done));
+      shares[i].push({ from, to });
+      done += to - from;
+      from = to;
+    }
+  }
+  return shares.filter((s) => s.length);
+}
+
+const TMP = 'montaz-export-';
+
+/** Takes a folder of an export's pieces away. An antivirus may still hold a file in it: the export is no worse for it. */
+function tidy(dir) {
+  try {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 });
+  } catch {
+    /* the next export tries again */
+  }
+}
+
+/** A folder for the pieces of an export; those of exports that were stopped more than a day ago are taken away. */
+function pieceFolder() {
+  const all = os.tmpdir();
+  for (const name of fs.readdirSync(all)) {
+    if (!name.startsWith(TMP)) continue;
+    const dir = path.join(all, name);
+    if (Date.now() - (fs.statSync(dir, { throwIfNoEntry: false })?.mtimeMs ?? Infinity) > 86_400_000) tidy(dir);
+  }
+  return fs.mkdtempSync(path.join(all, TMP));
+}
+
+/** Names of files the timeline shows or plays that are not where they were: their clips stay empty. */
+function missingFiles(p) {
+  const used = p.tracks.filter((t) => !t.hidden || t.kind === 'audio').flatMap((t) => t.clips.map((c) => p.assets[c.assetId]));
+  const names = [...new Set(used.filter((a) => a?.missing).map((a) => a.name))];
+  return names.length ? names : undefined;
+}
+
+/** Does one job. `shown` is what the page can see: the project, and the pictures of its videos (core/feed.mjs). */
+export async function runJob(job, baseUrl, token, shown) {
   const status = (s) => fs.writeFileSync(job.statusFile, JSON.stringify({ id: job.id, type: job.type, output: job.output, ...s }));
-  const p = loadProject(job.projectId);
+  // The parts of an export all draw the project as it was when the export started.
+  const p = job.snapshot ? JSON.parse(fs.readFileSync(job.snapshot, 'utf8')) : loadProject(job.projectId);
   const W = p.width;
   const H = p.height;
   status({ state: 'preparing', progress: 0 });
-  const open = (scale) => openStage({ W, H, scale, baseUrl, token, projectId: job.projectId });
+  shown.project = p;
+  const open = async (scale, { fps = 0, start = 0 } = {}) => {
+    shown.feed = createFeed(p, { scale, fps, start });
+    const stage = await openStage({ W, H, scale, baseUrl, token, projectId: job.projectId });
+    return { ...stage, close: () => (stage.close(), shown.feed.close()) };
+  };
 
   if (job.type === 'frames' || job.type === 'layout') {
     const stage = await open(1);
@@ -249,8 +276,8 @@ export async function runJob(job, baseUrl, token) {
   const stop = { error: null, kill: [] };
 
   if (job.type === 'chunk') {
-    // One part of a bigger export, started by the export's own process: frames [from, to) into a video-only file.
-    // It stops by itself if that process goes away (the export was cancelled).
+    // One share of a bigger export, started by the export's own process: pieces { from, to, file } to draw, each into
+    // a video-only file. It stops by itself if that process goes away (the export was cancelled).
     const watch = setInterval(() => {
       try {
         process.kill(job.parentPid, 0);
@@ -261,12 +288,12 @@ export async function runJob(job, baseUrl, token) {
         }
       }
     }, 1000);
-    const stage = await open(job.scale || 1);
+    const stage = await open(job.scale || 1, { fps: job.fps, start: job.start });
     let done = 0;
     try {
-      await renderChunk({ stage, from: job.from, to: job.to, start: job.start, fps: job.fps, outW: job.outW, outH: job.outH, job, file: job.output, stop, onFrame: () => ++done % 5 === 0 && status({ state: 'rendering', frame: done, total: job.to - job.from }) });
+      for (const piece of job.pieces) await drawPiece({ stage, ...piece, start: job.start, fps: job.fps, outW: job.outW, outH: job.outH, job, stop, onFrame: () => ++done % 5 === 0 && status({ state: 'rendering', frame: done }) });
       if (stop.error) throw stop.error;
-      status({ state: 'done', progress: 1, frame: done, total: job.to - job.from, unverifiedFrames: stage.unverified() || undefined });
+      status({ state: 'done', progress: 1, frame: done, unverifiedFrames: stage.unverified() || undefined });
     } finally {
       clearInterval(watch);
       stage.close();
@@ -284,13 +311,25 @@ export async function runJob(job, baseUrl, token) {
   const outW = even(W * scale);
   const outH = even(H * scale);
 
-  // Long videos are drawn in parts at the same time, each by its own Montaz process (one process hands over
-  // its frames one at a time, so more windows in one process would not be faster). The parts are joined without
-  // encoding again, and the sound is mixed over the whole.
-  const n = workersFor(total, scale, job.workers);
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'montaz-export-'));
-  const parts = Array.from({ length: n }, (_, i) => ({ from: Math.round((total * i) / n), to: Math.round((total * (i + 1)) / n), file: path.join(tmp, `part${i}.mp4`) }));
   const t0 = Date.now();
+  const tmp = pieceFolder();
+  const snapshot = path.join(tmp, 'project.json');
+  fs.writeFileSync(snapshot, JSON.stringify(p));
+  // Where one video fills the frame and nothing lies on it, its pictures go straight from the recording to the
+  // encoder; the page draws the rest, at the same time. Big machines draw in several parts, each by its own Montaz
+  // process (one process hands over its frames one at a time, so more windows in one process would not be faster).
+  // The pieces are joined without encoding again, and the sound is mixed over the whole.
+  const direct = createDirect(p, { scale, outW, outH, fps, start, dir: tmp });
+  const plain = job.direct === false ? new Array(total).fill(null) : plainFrames(p, { start, fps, total });
+  const straight = await direct.check(new Set(plain.filter(Boolean)));
+  const pieces = exportPieces(plain.map((id) => (straight.has(id) ? id : null)), Math.round(fps));
+  const footage = pieces.filter((x) => x.parts);
+  const drawn = pieces.filter((x) => !x.parts);
+  const toDraw = drawn.reduce((s, x) => s + x.to - x.from, 0);
+  const shares = toDraw ? shareOut(drawn, workersFor(toDraw, scale, job.workers)) : [];
+  const n = Math.max(1, shares.length);
+  const parts = [...footage, ...shares.flat()].sort((a, b) => a.from - b.from);
+  parts.forEach((x, i) => (x.file = path.join(tmp, `part${i}.mp4`)));
   let mine = 0;
   let others = [];
   let stage = null;
@@ -302,14 +341,20 @@ export async function runJob(job, baseUrl, token) {
   };
   const ticker = setInterval(progress, 700);
   try {
-    if (n > 1) {
-      others = parts.slice(1).map((part) => ({ part, ...startJob({ type: 'chunk', projectId: job.projectId, output: part.file, from: part.from, to: part.to, start, fps, outW, outH, scale, crf: job.crf, preset: job.preset, parentPid: process.pid }) }));
-    }
-    stage = await open(scale);
-    const results = await Promise.all([
-      renderChunk({ stage, ...parts[0], start, fps, outW, outH, job, stop, onFrame: () => mine++ }).catch((e) => {
-        stop.error = stop.error || e;
-      }),
+    others = shares.slice(1).map((share) => startJob({ type: 'chunk', projectId: job.projectId, snapshot, output: share[0].file, pieces: share, start, fps, outW, outH, scale, crf: job.crf, preset: job.preset, parentPid: process.pid }));
+    const failed = (e) => {
+      stop.error = stop.error || e;
+    };
+    const onFrame = () => mine++;
+    const draw = async () => {
+      stage = await open(scale, { fps, start });
+      for (const piece of shares[0]) await drawPiece({ stage, ...piece, start, fps, outW, outH, job, stop, onFrame });
+    };
+    const copy = async () => {
+      for (const piece of footage) await direct.make(piece, { crf: job.crf, preset: job.preset, stop, onFrame });
+    };
+    const [, ...results] = await Promise.all([
+      Promise.all([shares.length && draw().catch(failed), copy().catch(failed)]),
       ...others.map((o) =>
         o.done.then((st) => {
           if (st.state !== 'done') stop.error = stop.error || new Error(st.error || `A part of the export stopped (${st.state}).`);
@@ -318,8 +363,8 @@ export async function runJob(job, baseUrl, token) {
       ),
     ]);
     if (stop.error) throw stop.error;
-    unverified = stage.unverified() + results.slice(1).reduce((s, st) => s + (st?.unverifiedFrames || 0), 0);
-    stage.close();
+    unverified = (stage?.unverified() || 0) + results.reduce((s, st) => s + (st?.unverifiedFrames || 0), 0);
+    stage?.close();
     clearInterval(ticker);
 
     status({ state: 'rendering', progress: 1, frame: total, total, eta: 0, workers: n, step: 'sound' });
@@ -346,13 +391,13 @@ export async function runJob(job, baseUrl, token) {
     const [code] = await once(ff, 'close');
     if (code !== 0) throw new Error(`FFmpeg failed while joining the parts and mixing the sound (code ${code}): ${fferr.slice(-600)}`);
     const size = fs.statSync(job.output).size;
-    status({ state: 'done', progress: 1, frame: total, total, duration: total / fps, width: outW, height: outH, bytes: size, seconds: Math.round((Date.now() - t0) / 100) / 10, workers: n, unverifiedFrames: unverified || undefined });
+    status({ state: 'done', progress: 1, frame: total, total, duration: total / fps, width: outW, height: outH, bytes: size, seconds: Math.round((Date.now() - t0) / 100) / 10, workers: n, unverifiedFrames: unverified || undefined, missing: missingFiles(p) });
   } finally {
     clearInterval(ticker);
     if (stage) stage.close();
     if (others.length) {
       for (const o of others) cancelJob(o.id);
     }
-    fs.rmSync(tmp, { recursive: true, force: true });
+    tidy(tmp);
   }
 }

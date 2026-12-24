@@ -1,0 +1,185 @@
+// Footage straight from the recording into the export: where one video fills the frame (shared/plain.js), its pictures
+// go from the reader (core/frames.mjs) to the encoder without being drawn on a page. Several times faster, and the
+// picture is not turned into RGB and back. Colour correction is done with the same curves as on the page.
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { FrameReader, colourSpace, videoInfo } from './frames.mjs';
+import { ffmpegPath } from './media.mjs';
+import { assetPath } from './project.mjs';
+import { gradeCurves, parseCube } from '../shared/colour.js';
+import { feedPlan } from '../shared/feed.js';
+import { findClip } from '../shared/model.js';
+import { fileTime } from '../shared/speed.js';
+
+/** Work in the background: the window, and the person's other programs, get the processor first. */
+export function giveWay(child) {
+  try {
+    os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
+  } catch {
+    /* it has ended already, or the system does not allow it */
+  }
+}
+
+/**
+ * An H.264 file that takes raw pictures: { write(buffer), end() }. `stop` holds what is to be ended when the export is
+ * cancelled or fails: { error, kill }.
+ */
+export function openEncoder({ file, width, height, pixFmt, outW, outH, fps, frames, crf = 18, preset = 'medium', stop }) {
+  const args = ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', pixFmt, '-s', `${width}x${height}`, '-r', String(fps), '-i', 'pipe:0'];
+  // BT.709, and it says so in the file: left to itself FFmpeg writes BT.601, which players show with other colours.
+  if (pixFmt !== 'yuv420p') args.push('-vf', `scale=${outW}:${outH}:flags=${width !== outW || height !== outH ? 'lanczos' : 'bicubic'}:in_range=pc:out_range=tv:out_color_matrix=bt709,format=yuv420p`);
+  args.push('-c:v', 'libx264', '-preset', preset, '-crf', String(crf), '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv');
+  args.push('-r', String(fps), '-frames:v', String(frames), file);
+  const ff = spawn(ffmpegPath(), args, { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
+  giveWay(ff);
+  let errors = '';
+  let gone = false;
+  ff.stderr.on('data', (d) => (errors = (errors + d).slice(-2000)));
+  ff.stdin.on('error', () => {}); // it went away: `closed` tells why
+  const closed = new Promise((res) => {
+    ff.on('error', (e) => ((gone = true), (errors += e.message), res(-1)));
+    ff.on('close', (code) => ((gone = true), res(code)));
+  });
+  stop.kill.push(() => ff.kill());
+  return {
+    /** False when the encoder has gone: there is no use in going on. */
+    async write(buf) {
+      if (gone) return false;
+      // The next picture is made while FFmpeg takes this one; wait only when three are queued.
+      ff.stdin.write(buf);
+      if (ff.stdin.writableLength > 3 * buf.length) await Promise.race([once(ff.stdin, 'drain'), closed]);
+      return !gone;
+    },
+    async end() {
+      ff.stdin.end();
+      const code = await closed;
+      if (code !== 0 && !stop.error) throw new Error(`FFmpeg failed while encoding (code ${code}, frames ${width}x${height}): ${errors.slice(-600)}`);
+    },
+  };
+}
+
+/** Filters that do what the page does with a clip's colour correction. Tables are written to `dir`. */
+function gradeFilters(grade, lut, dir, name) {
+  const f = [];
+  const curves = gradeCurves(grade, 256);
+  // FFmpeg cuts the decimals of what these tables give: half a shade more, and it rounds as the page does.
+  const line = (v) => v.map((x) => (x + 0.5 / 255).toFixed(6)).join(' ');
+  fs.writeFileSync(path.join(dir, `${name}-curves.cube`), 'LUT_1D_SIZE 256\n' + Array.from({ length: 256 }, (_, i) => line(curves.map((c) => c[i]))).join('\n') + '\n');
+  f.push(`lut1d=file=${name}-curves.cube:interp=nearest`);
+  const s = grade.saturation ?? 1;
+  if (s !== 1) {
+    const w = { r: 0.2126, g: 0.7152, b: 0.0722 };
+    f.push('colorchannelmixer=' + ['r', 'g', 'b'].flatMap((o) => ['r', 'g', 'b'].map((i) => `${o}${i}=${(w[i] * (1 - s) + (o === i ? s : 0)).toFixed(6)}`)).join(':'));
+  }
+  if (lut) {
+    const amount = grade.lutAmount ?? 1;
+    const { size: n, data } = lut;
+    const rows = new Array(n ** 3);
+    for (let i = 0; i < rows.length; i++) {
+      const at = [i % n, Math.floor(i / n) % n, Math.floor(i / n / n)];
+      rows[i] = line(at.map((x, k) => x / (n - 1) + (data[i * 3 + k] - x / (n - 1)) * amount));
+    }
+    fs.writeFileSync(path.join(dir, `${name}-lut.cube`), `LUT_3D_SIZE ${n}\n${rows.join('\n')}\n`);
+    f.push(`lut3d=file=${name}-lut.cube:interp=trilinear`);
+  }
+  return f;
+}
+
+/**
+ * For one export: `project` as it was when it started. `check(clipId)` tells whether a clip's pictures can go straight
+ * to the encoder; `make(piece, …)` makes a piece of the export from them (shared/plain.js).
+ */
+export function createDirect(project, { scale, outW, outH, fps, start, dir }) {
+  const infos = new Map();
+  const plans = new Map();
+  let tables = 0;
+
+  async function makePlan(clipId) {
+    const clip = findClip(project, clipId).clip;
+    const asset = project.assets[clip.assetId];
+    const original = assetPath(project.id, asset, { original: true });
+    const file = fs.existsSync(original) ? original : assetPath(project.id, asset);
+    if (!infos.has(file)) infos.set(file, videoInfo(file).catch(() => null));
+    const info = await infos.get(file);
+    const space = info && colourSpace(info);
+    // Only what needs no change of colours: ordinary HD video. The browser knows how to turn the rest into it.
+    if (!space || info.alpha || !/^yuv/.test(info.pixFmt) || /^yuva/.test(info.pixFmt)) return null;
+    if (space.matrix !== 'bt709' || space.primaries !== 'bt709' || space.transfer === 'pq' || space.transfer === 'hlg') return null;
+    const plan = feedPlan(project, clip, { ...info, fullRange: space.fullRange }, scale);
+    // The clip must give exactly the frame: every pixel of it, none stretched.
+    if (!plan || plan.width !== outW || plan.height !== outH) return null;
+    const { x = 0.5, y = 0.5, scale: zoom = 1, flip } = clip;
+    const edge = (at, u, dir) => at + (u - 0.5) * zoom * dir;
+    const left = flip ? edge(x, plan.box.x + plan.box.w, -1) : edge(x, plan.box.x, 1);
+    if (Math.abs(left) * outW > 0.6 || Math.abs(edge(y, plan.box.y, 1)) * outH > 0.6) return null;
+
+    const lut = clip.grade?.lut && project.assets[clip.grade.lut];
+    let colours = [];
+    if (clip.grade) {
+      let table = null;
+      try {
+        if (clip.grade.lut) table = parseCube(fs.readFileSync(assetPath(project.id, lut), 'utf8'), lut.name);
+      } catch {
+        return null; // the page tells what is wrong with it
+      }
+      colours = ['scale=in_color_matrix=bt709:in_range=tv:flags=bicubic+accurate_rnd', 'format=gbrp', ...gradeFilters(clip.grade, table, dir, `colour${++tables}`), 'scale=in_range=pc:out_color_matrix=bt709:out_range=tv:flags=bicubic+accurate_rnd'];
+    }
+    const filter = [info.interlaced ? 'yadif' : '', plan.filter, flip ? 'hflip' : '', ...colours].filter(Boolean).join(',');
+    return { clip, asset, file, filter, fps: info.fps };
+  }
+
+  const planOf = (clipId) => {
+    if (!plans.has(clipId)) plans.set(clipId, makePlan(clipId));
+    return plans.get(clipId);
+  };
+
+  /** The clips of `ids` that can go straight to the encoder. */
+  async function check(ids) {
+    const good = new Set();
+    const queue = [...ids];
+    await Promise.all(Array.from({ length: Math.min(6, queue.length) }, async () => {
+      for (let id = queue.shift(); id; id = queue.shift()) if (await planOf(id)) good.add(id);
+    }));
+    return good;
+  }
+
+  /** Makes one piece of the export (frames from–to, from the stretches of clips in `parts`) into `file`. */
+  async function make({ from, to, parts, file }, { crf, preset, stop, onFrame }) {
+    const readers = new Map();
+    const read = async (i) => {
+      if (i >= parts.length || readers.has(i)) return;
+      const part = parts[i];
+      const plan = await planOf(part.clipId);
+      const at = (f) => fileTime(plan.clip, plan.asset, start + f / fps);
+      const speed = plan.clip.speed > 0 ? Number(plan.clip.speed) : 1;
+      const every = plan.clip.ramp?.length ? null : { from: at(part.from), step: speed / fps };
+      const reader = new FrameReader(plan.file, { filter: plan.filter, width: outW, height: outH, fps: plan.fps, every, dir });
+      reader.prepare(at(part.from));
+      readers.set(i, { reader, at });
+    };
+    const out = openEncoder({ file, width: outW, height: outH, pixFmt: 'yuv420p', outW, outH, fps, frames: to - from, crf, preset, stop });
+    try {
+      for (const [i, part] of parts.entries()) {
+        await read(i);
+        const { reader, at } = readers.get(i);
+        for (let f = part.from; f < part.to; f++) {
+          if (stop.error) return void (await out.end());
+          // The next clip is opened a moment before it is needed.
+          if (part.to - f === Math.min(fps, part.to - part.from)) await read(i + 1);
+          const { data } = await reader.at(at(f));
+          if (!(await out.write(data))) return void (await out.end());
+          onFrame();
+        }
+        reader.close();
+      }
+      await out.end();
+    } finally {
+      for (const { reader } of readers.values()) reader.close();
+    }
+  }
+
+  return { check, make };
+}

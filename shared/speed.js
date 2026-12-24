@@ -72,6 +72,12 @@ export function sourceAt(c, local) {
   return (lo + hi) / 2;
 }
 
+/** The second of its file a clip shows at a moment of the timeline; past the end of the file, its last picture. */
+export function fileTime(c, asset, time) {
+  const max = asset?.duration ? Math.max(0, asset.duration - 0.02) : Infinity;
+  return Math.max(0, Math.min(max, sourceAt(c, time - (c.start || 0))));
+}
+
 /** The speed at a second of the file. */
 export function speedAtSource(c, source) {
   const ramp = c.ramp;
