@@ -4,24 +4,14 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { FrameReader, colourSpace, videoInfo } from './frames.mjs';
-import { ffmpegPath } from './media.mjs';
-import { assetPath } from './project.mjs';
+import { FrameReader, colourSpace, picturesOf, videoInfo } from './frames.mjs';
+import { ffmpegPath, giveWay } from './media.mjs';
+import { sourceFile } from './project.mjs';
 import { gradeCurves, parseCube } from '../shared/colour.js';
 import { feedPlan } from '../shared/feed.js';
 import { findClip } from '../shared/model.js';
 import { fileTime } from '../shared/speed.js';
-
-/** Work in the background: the window, and the person's other programs, get the processor first. */
-export function giveWay(child) {
-  try {
-    os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
-  } catch {
-    /* it has ended already, or the system does not allow it */
-  }
-}
 
 /**
  * An H.264 file that takes raw pictures: { write(buffer), end() }. `stop` holds what is to be ended when the export is
@@ -100,13 +90,12 @@ export function createDirect(project, { scale, outW, outH, fps, start, dir }) {
   async function makePlan(clipId) {
     const clip = findClip(project, clipId).clip;
     const asset = project.assets[clip.assetId];
-    const original = assetPath(project.id, asset, { original: true });
-    const file = fs.existsSync(original) ? original : assetPath(project.id, asset);
+    const file = sourceFile(project.id, asset);
     if (!infos.has(file)) infos.set(file, videoInfo(file).catch(() => null));
     const info = await infos.get(file);
     const space = info && colourSpace(info);
     // Only what needs no change of colours: ordinary HD video. The browser knows how to turn the rest into it.
-    if (!space || info.alpha || !/^yuv/.test(info.pixFmt) || /^yuva/.test(info.pixFmt)) return null;
+    if (!space || picturesOf(info).alpha || !/^yuv/.test(info.pixFmt)) return null;
     if (space.matrix !== 'bt709' || space.primaries !== 'bt709' || space.transfer === 'pq' || space.transfer === 'hlg') return null;
     const plan = feedPlan(project, clip, { ...info, fullRange: space.fullRange }, scale);
     // The clip must give exactly the frame: every pixel of it, none stretched.
@@ -121,7 +110,7 @@ export function createDirect(project, { scale, outW, outH, fps, start, dir }) {
     if (clip.grade) {
       let table = null;
       try {
-        if (clip.grade.lut) table = parseCube(fs.readFileSync(assetPath(project.id, lut), 'utf8'), lut.name);
+        if (clip.grade.lut) table = parseCube(fs.readFileSync(sourceFile(project.id, lut), 'utf8'), lut.name);
       } catch {
         return null; // the page tells what is wrong with it
       }

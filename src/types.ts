@@ -146,6 +146,9 @@ export interface Asset {
   clean?: string;
 }
 
+/** A small copy that the window plays in place of a heavy or unknown file (core/light.mjs). */
+export interface LightCopy { state: 'ready' | 'waiting' | 'making' | 'failed' | 'stopped'; progress: number; error?: string }
+
 /** What is repaired in a picture, and how strongly. */
 export type Level = 'light' | 'medium' | 'strong';
 /** Where a picture is at one moment (shared/motion.js): `at` is a second of the file for videos, else into the clip. */

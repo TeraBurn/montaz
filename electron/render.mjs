@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { assetPath, loadProject } from '../core/project.mjs';
+import { loadProject, sourceFile } from '../core/project.mjs';
 import { createDirect, openEncoder } from '../core/direct.mjs';
 import { createFeed } from '../core/feed.mjs';
 import { ffmpegPath } from '../core/media.mjs';
@@ -31,7 +31,7 @@ async function audioPlan(p, projectId, start, end, tmp) {
       const a = Math.max(c.start, start);
       const b = Math.min(clipEnd(c), end);
       if (b - a < 0.01) continue;
-      const file = assetPath(projectId, asset);
+      const file = sourceFile(projectId, asset);
       if (!fs.existsSync(file)) continue;
       const sound = await clipSound(file, c, a - c.start, b - c.start, () => tmp, `sound${n}`);
       inputs.push(...sound.input);
@@ -46,7 +46,7 @@ async function audioPlan(p, projectId, start, end, tmp) {
       if (c.fadeOut > 0 && b === clipEnd(c)) f.push(`afade=t=out:st=${Math.max(0, b - a - c.fadeOut)}:d=${c.fadeOut}`);
       const delay = Math.round((a - start) * 1000);
       if (delay > 0) f.push(`adelay=${delay}:all=1`);
-      filters.push(`[${idx}:a]${f.join(',')}[a${n}]`);
+      filters.push(`[${idx}:a:0]${f.join(',')}[a${n}]`); // :0, an iPhone adds a second track FFmpeg cannot read
       n++;
     }
   }

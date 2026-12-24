@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { formatSubtitles, subtitleCues } from '../shared/subtitles.js';
 import { clipSound } from './stretch.mjs';
-import { assetPath, loadProject } from './project.mjs';
+import { sourceFile, loadProject } from './project.mjs';
 import { analyzeVoice, blocksDelivery, describeVoice, voiceSamples, voiceWords } from './voicecheck.mjs';
 import { readFishStory } from './stories.mjs';
 import { run } from './media.mjs';
@@ -93,7 +93,7 @@ async function mixVoice(projectId, p, clips, out, { title, album, artist }) {
   let tmp = null;
   const folder = () => (tmp ??= fs.mkdtempSync(path.join(os.tmpdir(), 'montaz-voice-')));
   const sounds = [];
-  for (const [i, c] of clips.entries()) sounds.push(await clipSound(assetPath(projectId, p.assets[c.assetId]), c, 0, c.duration, folder, `v${i}`));
+  for (const [i, c] of clips.entries()) sounds.push(await clipSound(sourceFile(projectId, p.assets[c.assetId]), c, 0, c.duration, folder, `v${i}`));
   for (const s of sounds) args.push(...s.input);
   const pre = clips.map((c, i) => `[${i}]${sounds[i].filters.map((x) => x + ',').join('')}volume=${c.volume},adelay=delays=${Math.round((c.start - t0) * 1000)}:all=1[d${i}]`).join(';');
   const filter = `${pre};${clips.map((_, i) => `[d${i}]`).join('')}amix=inputs=${clips.length}:normalize=0:duration=longest,apad=whole_dur=${end.toFixed(3)},atrim=0:${end.toFixed(3)},loudnorm=I=-16:TP=-1.5:LRA=11`;

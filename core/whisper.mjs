@@ -11,7 +11,7 @@ import { HOME_DIR, elevenLabsKey, readConfig } from './config.mjs';
 import { readZipFiles } from './bundle.mjs';
 import * as eleven from './elevenlabs.mjs';
 import { run } from './media.mjs';
-import { assetPath, loadProject, mediaFile, saveProject } from './project.mjs';
+import { sourceFile, loadProject, mediaFile, saveProject } from './project.mjs';
 import { dropPhantoms } from '../shared/model.js';
 
 /** whisper.cpp's own Windows builds (release v1.9.6 = nightly b5907 of github.com/ggml-org/whisper.cpp). */
@@ -271,7 +271,7 @@ export async function transcribeLocal(projectId, assetId, { languageCode, model 
   const weights = await ensureModel(k);
   const base = path.join(path.dirname(mediaFile(projectId, 'x.tmp')), `.whisper-${process.pid}-${Date.now()}`);
   const wav = base + '.wav';
-  const r = await run(['-y', '-v', 'error', '-i', assetPath(projectId, asset), '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wav]);
+  const r = await run(['-y', '-v', 'error', '-i', sourceFile(projectId, asset), '-map', '0:a:0', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wav]);
   if (r.code !== 0) throw new Error(`Could not read the audio of "${asset.name}": ${r.stderr.slice(-200)}`);
   const threads = Math.max(1, Math.min(8, os.availableParallelism?.() || os.cpus().length || 4));
   progress = { stage: 'transcribe', label: asset.name, done: 0, total: 100 };

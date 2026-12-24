@@ -70,6 +70,12 @@ export function colourSpace(info) {
   return { matrix, primaries, transfer, fullRange };
 }
 
+/** What the pictures of a video are, whatever their colours: see-through, and written as RGB. */
+export const picturesOf = (info) => ({
+  alpha: info.alpha || /^(yuva|gbrap|argb|abgr|rgba|bgra|ya\d|ayuv|pal8)/.test(info.pixFmt),
+  rgb: /^(gbr|rgb|bgr|argb|abgr|0rgb|0bgr|pal8|monow|monob)/.test(info.pixFmt),
+});
+
 export const isHdr = (info) => info.transfer === 'smpte2084' || info.transfer === 'arib-std-b67';
 
 /**
@@ -78,10 +84,10 @@ export const isHdr = (info) => info.transfer === 'smpte2084' || info.transfer ==
  * 120-pictures-a-second recording is thrown away before it is scaled.
  */
 export class FrameReader {
-  constructor(file, { filter = '', width, height, tenBit = false, fps = 0, every = null, dir = undefined } = {}) {
+  constructor(file, { filter = '', width, height, pixFmt = 'yuv420p', fps = 0, every = null, dir = undefined } = {}) {
     Object.assign(this, { file, filter, width, height, fps, every, dir }); // dir: where the filter's own files are
-    this.pixFmt = tenBit ? 'yuv420p10le' : 'yuv420p';
-    this.bytes = width * height * 1.5 * (tenBit ? 2 : 1);
+    this.pixFmt = pixFmt;
+    this.bytes = width * height * { yuv420p: 1.5, yuva420p: 2.5, yuv420p10le: 3 }[pixFmt];
     this.child = null;
     this.busy = Promise.resolve();
   }

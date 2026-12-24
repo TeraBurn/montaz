@@ -15,7 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { normWord, timelineWords } from '../shared/model.js';
 import { clipSound } from './stretch.mjs';
-import { assetPath, loadProject } from './project.mjs';
+import { sourceFile, loadProject } from './project.mjs';
 import { run } from './media.mjs';
 
 export const RATE = 16000;
@@ -352,8 +352,8 @@ export async function voiceSamples(projectId, p = loadProject(projectId)) {
   const samples = new Float32Array(Math.ceil((end + 0.5) * RATE));
   for (const c of clips) {
     let tmp = null;
-    const sound = await clipSound(assetPath(projectId, p.assets[c.assetId]), c, 0, c.duration, () => (tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'montaz-voice-'))));
-    const args = ['-hide_banner', '-loglevel', 'error', ...sound.input, '-vn', '-ac', '1', '-ar', String(RATE)];
+    const sound = await clipSound(sourceFile(projectId, p.assets[c.assetId]), c, 0, c.duration, () => (tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'montaz-voice-'))));
+    const args = ['-hide_banner', '-loglevel', 'error', ...sound.input, '-map', '0:a:0', '-ac', '1', '-ar', String(RATE)];
     if (sound.filters.length) args.push('-af', sound.filters.join(','));
     args.push('-f', 'f32le', '-');
     const r = await run(args, { binary: true }).finally(() => tmp && fs.rmSync(tmp, { recursive: true, force: true }));

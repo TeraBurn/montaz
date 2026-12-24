@@ -1,4 +1,4 @@
-import type { Asset, Clip, Config, NoiseReport, Project, ProjectInfo, WhisperStatus } from './types';
+import type { Asset, Clip, Config, LightCopy, NoiseReport, Project, ProjectInfo, WhisperStatus } from './types';
 
 const qs = new URLSearchParams(location.search);
 export const token = qs.get('token') || '';
@@ -44,7 +44,9 @@ export const api = {
   saveProject: (project: Project, baseRev: number, label = '') => req<{ rev: number }>('PUT', P(project.id), { project, baseRev, label }),
   deleteProject: (id: string) => req('DELETE', P(id)),
   duplicateProject: (id: string, name: string) => req<{ project: Project }>('POST', P(id) + '/duplicate', { name }),
-  importPaths: (id: string, paths: string[]) => req<{ assets: Asset[]; project: Project }>('POST', P(id) + '/import', { paths }),
+  importPaths: (id: string, paths: string[]) => req<{ assets: Asset[]; skipped?: { file: string; why: string }[]; project: Project }>('POST', P(id) + '/import', { paths }),
+  light: (id: string) => req<{ copies: Record<string, LightCopy> }>('GET', P(id) + '/light'),
+  askLight: (id: string, asset: string, what: { drop?: boolean; again?: boolean } = {}) => req<{ copies: Record<string, LightCopy> }>('POST', P(id) + '/light', { asset, ...what }),
   upload: (id: string, file: File) => req<{ assets: Asset[]; project: Project }>('PUT', `${P(id)}/upload?name=${encodeURIComponent(file.name)}`, file, true),
   versions: (id: string) => req<{ versions: { id: string; time: string; source: string; label: string }[] }>('GET', P(id) + '/versions'),
   restore: (id: string, versionId: string) => req<{ project: Project }>('POST', P(id) + '/restore', { versionId }),

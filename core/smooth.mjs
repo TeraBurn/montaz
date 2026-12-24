@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { registerMedia, run } from './media.mjs';
 import { asOneJob, exactRate, wordsBetween } from './copies.mjs';
-import { assetPath, loadProject, mediaFile, saveProject } from './project.mjs';
+import { sourceFile, loadProject, mediaFile, saveProject } from './project.mjs';
 import { findClip, updateClip } from '../shared/model.js';
 import { MAX_TIMES, moveClipTo, onOriginal, slowSpans } from '../shared/smooth.js';
 import { sourceAt } from '../shared/speed.js';
@@ -186,10 +186,10 @@ export async function smoothClips(projectId, clipIds, mode = 'smooth', { source 
       const t0 = o.in;
       const t1 = sourceAt(view, c.duration);
       let copy = Object.values(p.assets).find((a) => a.smooth?.of === root.id && !a.cleanOf && a.smooth.times >= times && a.smooth.start <= t0 + 0.02 && a.smooth.end >= t1 - 0.02
-        && spans.every(([a0, b0]) => a.smooth.slow.some(([x, y]) => a0 >= x - 0.03 && b0 <= y + 0.03)) && fs.existsSync(assetPath(projectId, a)));
+        && spans.every(([a0, b0]) => a.smooth.slow.some(([x, y]) => a0 >= x - 0.03 && b0 <= y + 0.03)) && fs.existsSync(sourceFile(projectId, a)));
       const started = Date.now();
       if (!copy) {
-        const file = assetPath(projectId, root);
+        const file = sourceFile(projectId, root);
         if (!fs.existsSync(file)) throw new Error(`The file of "${root.name}" is missing.`);
         job.show(root.name);
         // Nothing is gained above the size of the video that is being made, and the time grows with the size.

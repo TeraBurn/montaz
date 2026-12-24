@@ -2,6 +2,7 @@
 // so an exported video looks exactly like what was previewed.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { mediaUrl } from './api';
+import { useLightWhenNeeded, usePlayUrl } from './light';
 import lottieSource from 'lottie-web/build/player/lottie_light.min.js?raw';
 import { loadLut, looks, paintNow, useGradedPicture, type Look } from './colour';
 import { askAhead, drawFed, useFeedPlan } from './feed';
@@ -47,6 +48,9 @@ function duckAt(project: Project, clip: Clip, t: number) {
   return duckGain(clip, ranges, t);
 }
 
+/** Seconds from play() to the first new picture or sound (80–90 ms measured, whatever the file). */
+const START_UP = 0.085;
+
 function useMediaSync(ref: React.RefObject<HTMLMediaElement | null>, project: Project, clip: Clip, asset: Asset, time: number, playing: boolean, active: boolean, render: boolean, trackMuted: boolean, silent = false) {
   useLayoutEffect(() => {
     const el = ref.current;
@@ -57,6 +61,13 @@ function useMediaSync(ref: React.RefObject<HTMLMediaElement | null>, project: Pr
     const target = fileTime(clip, asset, time);
     el.dataset.active = active ? '1' : '0';
     if (!active) {
+      // The next clip is set going just before its cut, still hidden and silent, so it moves from its first picture on.
+      if (playing && local < 0 && local >= -START_UP && !render) {
+        el.muted = true;
+        el.playbackRate = clamp(speedAtSource(clip, inPoint), 0.0625, 16);
+        if (el.paused) el.play().catch(() => {});
+        return;
+      }
       if (!el.paused) el.pause();
       if (Math.abs(el.currentTime - inPoint) > 0.05 && !el.seeking) el.currentTime = Math.min(inPoint, max);
       return;
@@ -70,14 +81,20 @@ function useMediaSync(ref: React.RefObject<HTMLMediaElement | null>, project: Pr
       if (Math.abs(el.currentTime - want) > 0.0005) el.currentTime = want;
       return;
     }
+    let speed = speedAtSource(clip, target);
+    // A player needs about a tenth of a second to get going: it then runs a little faster until it has caught up, so
+    // that music, voice and pictures meet where they do in the export.
+    const late = playing && !el.paused && !el.seeking ? (target - el.currentTime) / speed : 0;
+    const chasing = Math.abs(late) < 0.3 && Math.abs(late) > (el.dataset.chasing ? 0.012 : 0.04);
+    if (chasing) speed *= 1 + clamp(Math.round(late * 100) / 100, -0.07, 0.07);
+    if (!chasing !== !el.dataset.chasing) chasing ? (el.dataset.chasing = '1') : delete el.dataset.chasing;
     // Along a ramp the speed changes all the time; small steps are left out, they would make the sound stutter.
-    const speed = speedAtSource(clip, target);
     if (Math.abs(el.playbackRate / speed - 1) > (clip.ramp ? 0.03 : 0.0001)) el.playbackRate = clamp(speed, 0.0625, 16);
     if (playing) {
       if (el.paused) {
         if (Math.abs(el.currentTime - target) > 0.05) el.currentTime = target;
         el.play().catch(() => {});
-      } else if (Math.abs(el.currentTime - target) > 0.3) el.currentTime = target;
+      } else if (Math.abs(late) >= 0.3) el.currentTime = target;
     } else {
       if (!el.paused) el.pause();
       if (Math.abs(el.currentTime - target) > 0.01) el.currentTime = target;
@@ -104,9 +121,12 @@ function GradedVideo({ video, look, style }: { video: React.RefObject<HTMLVideoE
     let handle = 0;
     const draw = () => {
       if (gone || v.readyState < 2 || !v.videoWidth) return;
-      if (canvas.width !== v.videoWidth || canvas.height !== v.videoHeight) {
-        canvas.width = v.videoWidth;
-        canvas.height = v.videoHeight;
+      // No larger than a screen shows: colouring 4K for every picture would make the preview stutter.
+      const k = Math.min(1, 1920 / Math.max(v.videoWidth, v.videoHeight));
+      const [w, h] = [Math.round(v.videoWidth * k), Math.round(v.videoHeight * k)];
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
       }
       paintNow(canvas.getContext('2d')!, v, canvas.width, canvas.height, look);
     };
@@ -136,22 +156,29 @@ function Picture({ project, clip, asset, ...img }: { project: Project; clip: Cli
   return <img {...img} src={src} draggable={false} data-grading={busy ? '1' : undefined} />;
 }
 
-function VideoEl(props: { project: Project; clip: Clip; asset: Asset; time: number; playing: boolean; active: boolean; render: boolean; trackMuted: boolean; silent?: boolean; style: CSSProperties }) {
+/** The preview's player of a video. */
+function PreviewVideo(props: { project: Project; clip: Clip; asset: Asset; time: number; playing: boolean; active: boolean; trackMuted: boolean; silent?: boolean; style: CSSProperties }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const src = usePlayUrl(props.project.id, props.asset);
+  useLightWhenNeeded(ref, props.asset, props.clip, props.playing && props.active);
+  useMediaSync(ref, props.project, props.clip, props.asset, props.time, props.playing, props.active, false, props.trackMuted, props.silent);
+  const look = lookOf(props.project, props.clip);
+  return (
+    <>
+      <video ref={ref} src={src} preload="auto" playsInline style={look ? { ...props.style, opacity: 0 } : props.style} />
+      {look && <GradedVideo video={ref} look={look} style={props.style} />}
+    </>
+  );
+}
+
+/** The exporter's. */
+function RenderVideo(props: { project: Project; clip: Clip; asset: Asset; time: number; active: boolean; style: CSSProperties }) {
   const ref = useRef<HTMLVideoElement>(null);
   const at = fileTime(props.clip, props.asset, props.time);
   // Reading starts where the clip will, a little before it is on.
-  const plan = useFeedPlan(props.render ? props.clip.id : null, fileTime(props.clip, props.asset, Math.max(props.time, props.clip.start)));
-  useMediaSync(ref, props.project, props.clip, props.asset, props.time, props.playing, props.active, props.render, props.trackMuted, props.silent);
-  const src = mediaUrl(props.project.id, props.asset.id);
+  const plan = useFeedPlan(props.clip.id, fileTime(props.clip, props.asset, Math.max(props.time, props.clip.start)));
+  useMediaSync(ref, props.project, props.clip, props.asset, props.time, false, props.active, true, true);
   const look = lookOf(props.project, props.clip);
-  if (!props.render) {
-    return (
-      <>
-        <video ref={ref} src={src} preload="auto" playsInline style={look ? { ...props.style, opacity: 0 } : props.style} />
-        {look && <GradedVideo video={ref} look={look} style={props.style} />}
-      </>
-    );
-  }
   const colours = (c: HTMLCanvasElement | null) => {
     if (!c) return;
     if (look) looks.set(c, look);
@@ -172,7 +199,7 @@ function VideoEl(props: { project: Project; clip: Clip; asset: Asset; time: numb
   // trail the rest of the page by a frame, while a canvas is painted together with everything else.
   return (
     <>
-      <video ref={ref} src={src} preload="auto" playsInline muted data-fps={props.asset.fps || 0} style={{ display: 'none' }} />
+      <video ref={ref} src={mediaUrl(props.project.id, props.asset.id)} preload="auto" playsInline muted data-fps={props.asset.fps || 0} style={{ display: 'none' }} />
       <canvas style={props.style} ref={colours} />
     </>
   );
@@ -180,8 +207,10 @@ function VideoEl(props: { project: Project; clip: Clip; asset: Asset; time: numb
 
 function AudioEl(props: { project: Project; clip: Clip; asset: Asset; time: number; playing: boolean; active: boolean; trackMuted: boolean }) {
   const ref = useRef<HTMLAudioElement>(null);
+  const src = usePlayUrl(props.project.id, props.asset);
+  useLightWhenNeeded(ref, props.asset, props.clip, false);
   useMediaSync(ref, props.project, props.clip, props.asset, props.time, props.playing, props.active, false, props.trackMuted);
-  return <audio ref={ref} src={mediaUrl(props.project.id, props.asset.id)} preload="auto" />;
+  return <audio ref={ref} src={src} preload="auto" />;
 }
 
 // ---------- motion graphics (HTML in a sandboxed frame, scrubbed by time) ----------
@@ -607,7 +636,7 @@ export function Stage({ project, time, playing, render = false, selection }: Pro
       if (clip.type === 'video' && asset) {
         addPicture(
           <div key={clip.id} data-clip-id={clip.id} style={wrap}>
-            <VideoEl project={project} clip={clip} asset={asset} time={time} playing={playing} active={active} render={render} trackMuted={!!track.muted} silent={held} style={fill} />
+            {render ? <RenderVideo project={project} clip={clip} asset={asset} time={time} active={active} style={fill} /> : <PreviewVideo project={project} clip={clip} asset={asset} time={time} playing={playing} active={active} trackMuted={!!track.muted} silent={held} style={fill} />}
           </div>,
         );
       } else if (clip.type === 'image' && asset) {

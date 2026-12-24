@@ -12,7 +12,7 @@ import { registerMedia, run } from './media.mjs';
 import { grainOf } from './grain.mjs';
 import { CALM, shakeOf, shakesMore } from './shake.mjs';
 import { asOneJob, exactRate, wordsBetween } from './copies.mjs';
-import { assetPath, loadProject, mediaFile, saveProject } from './project.mjs';
+import { sourceFile, loadProject, mediaFile, saveProject } from './project.mjs';
 import { findClip, updateClip } from '../shared/model.js';
 import { moveClipTo } from '../shared/smooth.js';
 import { onUntouched, recipeOf, sameRecipe } from '../shared/repair.js';
@@ -226,10 +226,10 @@ export async function repairClips(projectId, clipIds, changes, { source = 'user'
         continue;
       }
       const started = Date.now();
-      let copy = Object.values(p.assets).find((a) => a.repair?.of === root.id && !a.cleanOf && !a.smooth && fits(a.repair) && fs.existsSync(assetPath(projectId, a)));
+      let copy = Object.values(p.assets).find((a) => a.repair?.of === root.id && !a.cleanOf && !a.smooth && fits(a.repair) && fs.existsSync(sourceFile(projectId, a)));
       let dropped = [];
       if (!copy) {
-        const file = assetPath(projectId, root);
+        const file = sourceFile(projectId, root);
         if (!fs.existsSync(file)) throw new Error(`The file of "${root.name}" is missing.`);
         job.show(root.name);
         const stem = path.parse(root.name).name;

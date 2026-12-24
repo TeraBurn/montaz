@@ -63,7 +63,7 @@ export function loadProject(id) {
   if (!fs.existsSync(file)) throw new Error(`Project "${id}" was not found.`);
   const p = JSON.parse(fs.readFileSync(file, 'utf8'));
   p.id = id;
-  for (const a of Object.values(p.assets || {})) a.missing = !fs.existsSync(assetPath(id, a)) || undefined;
+  for (const a of Object.values(p.assets || {})) a.missing = !fs.existsSync(sourceFile(id, a)) || undefined;
   return p;
 }
 
@@ -145,6 +145,15 @@ export function trashProject(id) {
 export function assetPath(id, asset, { original = false } = {}) {
   const rel = !original && asset.proxy ? asset.proxy : asset.path;
   return path.isAbsolute(rel) ? rel : path.join(projectDir(id), rel);
+}
+
+/**
+ * The file an asset is read from: the recording itself, or, when that is gone, the copy an older version made of it for
+ * playing. A Lottie animation is always read from its copy, which has its pictures inside.
+ */
+export function sourceFile(id, asset) {
+  const original = assetPath(id, asset, { original: true });
+  return !asset.proxy || (asset.type !== 'lottie' && fs.existsSync(original)) ? original : assetPath(id, asset);
 }
 
 /** A free file name inside the project's media folder. */

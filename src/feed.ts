@@ -11,7 +11,7 @@ export interface FeedPlan {
   height: number;
   /** Where the picture lies in the clip's box, as fractions of it. */
   box: { x: number; y: number; w: number; h: number };
-  format: 'I420' | 'I420P10';
+  format: 'I420' | 'I420A' | 'I420P10';
   space: VideoColorSpaceInit;
 }
 
@@ -100,7 +100,10 @@ export async function drawFed(canvas: HTMLCanvasElement) {
     const look = looks.get(canvas);
     if (look?.lutUrl) await loadLut(look.lutUrl);
     if (look) paintNow(ctx, frame, plan.width, plan.height, look);
-    else ctx.drawImage(frame, 0, 0);
+    else {
+      if (plan.format === 'I420A') ctx.clearRect(0, 0, plan.width, plan.height); // the last picture would show through
+      ctx.drawImage(frame, 0, 0);
+    }
   } finally {
     frame.close();
   }

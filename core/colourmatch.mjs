@@ -25,12 +25,12 @@ function matrixOf(file) {
 export async function sampleClip(project, clip) {
   const asset = project.assets[clip.assetId];
   if (!asset || (clip.type !== 'video' && clip.type !== 'image')) throw new Error(`Clip ${clip.id} is not a video or a picture.`);
-  const file = store.assetPath(project.id, asset);
+  const file = store.sourceFile(project.id, asset);
   if (!fs.existsSync(file)) throw new Error(`The file of "${asset.name}" is missing.`);
   const from = clip.in || 0;
   const length = sourceLength(clip);
   const out = ['-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1'];
-  const small = `scale=${W}:${H}:flags=area${clip.type === 'video' ? `:in_color_matrix=${await matrixOf(file)}` : ''}`;
+  const small = `scale=${W}:${H}:flags=area+full_chroma_int${clip.type === 'video' ? `:in_color_matrix=${await matrixOf(file)}` : ''}`;
   // A short clip is read once from start to end: faster than looking for each frame (see below), which reads from the
   // last whole picture before it every time.
   if (clip.type === 'video' && length <= 12) {
@@ -189,7 +189,7 @@ export async function matchColour(id, ids, { reference = null, strength = 0.8, s
   const lutOf = (clip) => {
     const a = clip.grade?.lut && p.assets[clip.grade.lut];
     if (!a) return null;
-    if (!luts.has(a.id)) luts.set(a.id, parseCube(fs.readFileSync(store.assetPath(id, a), 'utf8'), a.name));
+    if (!luts.has(a.id)) luts.set(a.id, parseCube(fs.readFileSync(store.sourceFile(id, a), 'utf8'), a.name));
     return luts.get(a.id);
   };
   const ref = reference ? find(reference) : null;

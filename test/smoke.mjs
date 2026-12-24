@@ -267,20 +267,4 @@ const full = rms(0.1);
 const ratio = (t) => Math.round((rms(t) / full) * 100) / 100;
 ok(r.code === 0 && Math.abs(ratio(2) - 0.35) < 0.03 && Math.abs(ratio(5.7) - 1) < 0.03 && ratio(0.7) > 0.5 && ratio(0.7) < 0.9, `FFmpeg follows it (${[0.7, 2, 5.7].map(ratio)})`);
 
-const parts = await importMedia(talk.id, [video], { ranges: [{ start: 1, end: 2.5 }, { start: 3, end: 5 }] });
-ok(parts.length === 2 && Math.abs(parts[0].duration - 1.5) < 0.1 && Math.abs(parts[1].duration - 2) < 0.1 && parts[1].source.start === 3, `two parts of a recording, each its own asset (${parts.map((a) => a.name).join(', ')})`);
-const again = await importMedia(talk.id, [video], { ranges: [{ start: 3, end: 5 }] });
-ok(again[0].id === parts[1].id, 'the same part is not converted twice');
-// A conversion stopped half way: FFmpeg ends at once and leaves nothing behind.
-const slow = path.join(tmp, 'slow.avi');
-r = await run(['-y', '-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=30:duration=40', '-c:v', 'mpeg4', '-q:v', '8', slow]);
-ok(r.code === 0, 'a file that needs converting');
-const stopper = new AbortController();
-setTimeout(() => stopper.abort(), 400);
-const stopAt = Date.now();
-let stopped = '';
-try { await importMedia(talk.id, [slow], { signal: stopper.signal }); } catch (e) { stopped = e.message; }
-const left = fs.readdirSync(path.join(store.projectDir(talk.id), 'media')).filter((f) => f.startsWith('slow'));
-ok(/stopped/.test(stopped) && Date.now() - stopAt < 5000 && !left.length && !Object.values(store.loadProject(talk.id).assets).some((a) => a.name === 'slow.avi'), `a cancelled import stops within moments and deletes its half-made copy (${Date.now() - stopAt} ms)`);
-
 console.log(`\nAll good. Output in ${out} (job ${id})`);

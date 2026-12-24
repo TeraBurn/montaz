@@ -2,12 +2,13 @@
 // file (src/feed.ts); they come from the original recording, already cut and sized for what the clip shows
 // (shared/feed.js), as raw YUV with the file's own colour space, so the browser colours them as it does a <video>.
 import fs from 'node:fs';
-import { FrameReader, colourSpace, isHdr, videoInfo } from './frames.mjs';
-import { assetPath } from './project.mjs';
+import { FrameReader, colourSpace, isHdr, picturesOf, videoInfo } from './frames.mjs';
+import { sourceFile } from './project.mjs';
 import { feedPlan } from '../shared/feed.js';
 import { findClip } from '../shared/model.js';
 import { sourceAt } from '../shared/speed.js';
 
+const BT709 = { matrix: 'bt709', primaries: 'bt709', transfer: 'bt709', fullRange: false };
 const OPEN = 7; // recordings read at the same time; the one not used for longest is closed
 
 /**
@@ -20,33 +21,28 @@ export function createFeed(project, { scale = 1, fps = 0, start = 0 } = {}) {
   const readers = new Map(); // clip id → { reader, used }
   let clock = 0;
 
-  const fileOf = (asset) => {
-    const original = assetPath(project.id, asset, { original: true });
-    if (fs.existsSync(original)) return original;
-    const copy = assetPath(project.id, asset);
-    return copy !== original && fs.existsSync(copy) ? copy : null;
-  };
-
   async function makePlan(clipId) {
     const clip = findClip(project, clipId)?.clip;
     const asset = clip && project.assets[clip.assetId];
     if (!asset) return { kind: 'none' };
-    const file = fileOf(asset);
-    if (!file) return { kind: 'none' };
+    const file = sourceFile(project.id, asset);
+    if (!fs.existsSync(file)) return { kind: 'none' };
     if (!infos.has(file)) infos.set(file, videoInfo(file));
     const info = await infos.get(file);
     if (!info) return { kind: 'none' };
-    const space = colourSpace(info);
-    // See-through WebM and colours the browser cannot be told about: its own player shows those.
-    if (info.alpha || !space || /^(gbr|rgb|bgr|ya|pal8|yuva)/.test(info.pixFmt)) return { kind: 'video' };
-    const plan = feedPlan(project, clip, { ...info, fullRange: space.fullRange }, scale);
+    const { alpha, rgb } = picturesOf(info);
+    const space = rgb ? BT709 : colourSpace(info);
+    // Colours the browser cannot be told about, and see-through WebM: its own player shows those.
+    if (/^(h264|vp8|vp9|av1)$/.test(info.codec) && (!space || info.alpha)) return { kind: 'video' };
+    const plan = feedPlan(project, clip, { ...info, fullRange: !!space?.fullRange && !rgb }, scale);
     if (!plan) return { kind: 'none' };
-    const tenBit = isHdr(info);
-    const filter = [info.interlaced ? 'yadif' : '', plan.filter].filter(Boolean).join(',');
+    const tenBit = isHdr(info) && !alpha && !rgb;
+    const pixFmt = alpha ? 'yuva420p' : tenBit ? 'yuv420p10le' : 'yuv420p';
+    const filter = [info.interlaced ? 'yadif' : '', plan.filter, rgb ? 'scale=out_color_matrix=bt709:out_range=tv' : ''].filter(Boolean).join(',');
     // The moments an export will ask for are known when the speed does not change: the rest need not be scaled.
     const speed = clip.speed > 0 ? Number(clip.speed) : 1;
     const every = fps && !clip.ramp?.length ? { from: sourceAt(clip, start - clip.start), step: speed / fps } : null;
-    return { kind: 'feed', width: plan.width, height: plan.height, box: plan.box, format: tenBit ? 'I420P10' : 'I420', space: { ...space, fullRange: false }, file, filter, tenBit, fps: info.fps, every };
+    return { kind: 'feed', width: plan.width, height: plan.height, box: plan.box, format: { yuv420p: 'I420', yuva420p: 'I420A', yuv420p10le: 'I420P10' }[pixFmt], space: { ...(space || BT709), fullRange: false }, file, filter, pixFmt, fps: info.fps, every };
   }
 
   const planOf = (clipId) => {
@@ -74,7 +70,7 @@ export function createFeed(project, { scale = 1, fps = 0, start = 0 } = {}) {
     async plan(clipId, at) {
       const plan = await planOf(clipId);
       if (plan.kind === 'feed' && at != null) readerOf(clipId, plan).prepare(at);
-      const { file, filter, tenBit, every, ...told } = plan;
+      const { file, filter, pixFmt, every, ...told } = plan;
       return told;
     },
     /** The picture of a clip at second `at` of its file: { t, data }. */

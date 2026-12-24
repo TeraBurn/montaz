@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { elevenLabsKey, readConfig } from './config.mjs';
 import { run, registerMedia } from './media.mjs';
-import { assetPath, loadProject, mediaFile, saveProject } from './project.mjs';
+import { sourceFile, loadProject, mediaFile, saveProject } from './project.mjs';
 import { wordsFromAlignment } from '../shared/model.js';
 
 // The address can be overridden for tests (test/elevenlabs.mjs runs against a local stand-in).
@@ -139,10 +139,10 @@ export async function transcribeAsset(projectId, assetId, { languageCode, modelI
   const asset = p.assets[assetId];
   if (!asset) throw new Error(`Unknown asset "${assetId}".`);
   if (asset.type === 'image' || (asset.type === 'video' && !asset.hasAudio)) throw new Error(`"${asset.name}" has no sound to transcribe.`);
-  const src = assetPath(projectId, asset);
+  const src = sourceFile(projectId, asset);
   // Send compact mono audio, not the whole video file.
   const tmp = path.join(path.dirname(mediaFile(projectId, 'x.tmp')), `.transcribe-${process.pid}-${Date.now()}.mp3`);
-  const r = await run(['-y', '-v', 'error', '-i', src, '-vn', '-ac', '1', '-ar', '16000', '-b:a', '48k', tmp]);
+  const r = await run(['-y', '-v', 'error', '-i', src, '-map', '0:a:0', '-ac', '1', '-ar', '16000', '-b:a', '48k', tmp]);
   if (r.code !== 0) throw new Error(`Could not read the audio of "${asset.name}": ${r.stderr.slice(-200)}`);
   try {
     const audio = fs.readFileSync(tmp);

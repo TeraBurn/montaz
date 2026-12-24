@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer } from '../server/index.mjs';
+import { stopLight } from '../core/light.mjs';
+import { MEDIA_EXT } from '../core/media.mjs';
 import { createUpdater } from './updater.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -74,7 +76,7 @@ if (renderArg) {
         title: 'Import media',
         properties: ['openFile', 'multiSelections'],
         filters: [
-          { name: 'Media', extensions: ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi', 'mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'json', 'lottie', 'cube'] },
+          { name: 'Media', extensions: MEDIA_EXT.map((x) => x.slice(1)) },
           { name: 'All files', extensions: ['*'] },
         ],
       });
@@ -164,4 +166,5 @@ if (renderArg) {
   });
   app.whenReady().then(createWindow).then(() => updater.start());
   app.on('window-all-closed', () => app.quit());
+  app.on('will-quit', stopLight); // FFmpeg would go on by itself
 }

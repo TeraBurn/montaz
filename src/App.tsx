@@ -244,6 +244,7 @@ function ExportDialog({ close }: { close: () => void }) {
       </>}
       {job?.state === 'done' && <>
         <p className="ok">✓ {t('Your video is ready.')}</p>
+        {job.missing && <p className="error">{t('These files were not found, so their clips are empty:')} {job.missing.join(', ')}</p>}
         <p className="hint ellipsis" title={job.output}>{job.output}</p>
         <p className="hint">{job.width}×{job.height} · {fmt(job.duration)} · {(job.bytes / 1048576).toFixed(1)} MB</p>
         <footer>

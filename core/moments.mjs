@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { run } from './media.mjs';
 import { asOneJob } from './copies.mjs';
-import { assetPath, loadProject, projectDir, saveProject } from './project.mjs';
+import { lightOf } from './light.mjs';
+import { assetPath, loadProject, saveProject, sourceFile } from './project.mjs';
 import { findClip } from '../shared/model.js';
 import { listenedTo } from '../shared/moments.js';
 
@@ -370,14 +371,15 @@ export async function findMoments(projectId, ids, kind, { source = 'user', again
     let done = 0;
     for (const a of todo) {
       job.signal.throwIfAborted();
-      const file = assetPath(projectId, a);
+      const file = sourceFile(projectId, a);
       if (!fs.existsSync(file)) throw new Error(`The file of "${a.name}" is missing.`);
-      // Looking at the smaller copy that the preview plays is enough, when there is one.
-      const small = a.proxy && path.join(projectDir(projectId), a.proxy);
+      // Looking at a copy that is quicker to read is enough, when there is one.
+      const copies = [lightOf(file), assetPath(projectId, a)];
+      const picture = copies.find((f) => f && fs.existsSync(f)) || file;
       const found =
         kind === 'beats'
           ? ((await beatsOf(file, { signal: job.signal })) || { bpm: 0, times: [], strong: 0, clear: false })
-          : await bangsOf(file, { hasSound: a.type === 'audio' || !!a.hasAudio, hasPicture: a.type === 'video', duration: a.duration, picture: small && fs.existsSync(small) ? small : file, signal: job.signal });
+          : await bangsOf(file, { hasSound: a.type === 'audio' || !!a.hasAudio, hasPicture: a.type === 'video', duration: a.duration, picture, signal: job.signal });
       const now = loadProject(projectId); // it may have been edited meanwhile
       if (now.assets[a.id]) {
         now.assets[a.id][kind] = found;

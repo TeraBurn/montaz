@@ -176,27 +176,25 @@ tool('update_track', 'Rename, mute or hide a track.', {
 
 // ---------- media ----------
 
-tool('import_media', 'Add video, audio, image, Lottie (.json, .lottie) or LUT (.cube) files from disk to the project. Files stay where they are. Long HEVC/4K files: use ranges.', {
+tool('import_media', 'Add video, audio, image, Lottie (.json, .lottie) or LUT (.cube) files from disk to the project. At once, whatever their size: files stay where they are, nothing is converted.', {
   project: projectArg,
   paths: z.array(z.string()).describe('Absolute file paths. A folder path imports the media files directly inside it.'),
-  ranges: z.array(z.object({ start: z.number(), end: z.number() })).optional().describe('One file: only these parts (s), each its own asset.'),
-}, async ({ project, paths, ranges }, ex) => {
+}, async ({ project, paths }) => {
   const id = store.resolveProjectId(project);
   const files = [];
   for (const given of paths) {
     const p = resolvePath(given);
     if (fs.existsSync(p) && fs.statSync(p).isDirectory()) {
       for (const f of fs.readdirSync(p).sort()) {
-        if (/\.(mp4|mov|m4v|webm|mkv|avi|mp3|wav|m4a|aac|ogg|flac|png|jpe?g|webp|avif|lottie|cube)$/i.test(f)) files.push(path.join(p, f));
+        if (media.isMediaName(f)) files.push(path.join(p, f));
         else if (/\.json$/i.test(f) && (await isLottieFile(path.join(p, f)))) files.push(path.join(p, f));
       }
     } else files.push(p);
   }
   if (!files.length) throw new Error('No media files found at those paths.');
-  if (ranges?.length && files.length !== 1) throw new Error('ranges are for one file at a time.');
-  // A conversion longer than 25 minutes is stopped (the request would have timed out) and its half-made file deleted.
-  const assets = await media.importMedia(id, files, { ranges, timeoutMinutes: 25, signal: ex?.signal });
-  return text(`Imported ${assets.length} ${ranges?.length ? 'part(s)' : 'file(s)'}:\n` + assets.map((a) => `- ${a.id} | ${a.type} | "${a.name}"${a.duration ? ` | ${r2(a.duration)}s` : ''}${a.width ? ` | ${a.width}x${a.height}` : ''}${a.type === 'video' ? (a.hasAudio ? ' | has audio' : ' | no audio') : ''}${a.proxy ? ' | converted for playback' : ''}${a.source ? ` | ${r2(a.source.start)}–${r2(a.source.end)}s of the file` : ''}`).join('\n'));
+  const assets = await media.importMedia(id, files, { skipBad: true });
+  if (!assets.length) throw new Error(`None of these files could be read: ${assets.skipped.map((x) => `${path.basename(x.file)}: ${x.why}`).join('; ')}`);
+  return text(`Imported ${assets.length} file(s):\n` + assets.map((a) => `- ${a.id} | ${a.type} | "${a.name}"${a.duration ? ` | ${r2(a.duration)}s` : ''}${a.width ? ` | ${a.width}x${a.height}` : ''}${a.type === 'video' ? (a.hasAudio ? ' | has audio' : ' | no audio') : ''}`).join('\n') + (assets.skipped.length ? `\nNot imported: ${assets.skipped.map((x) => x.why).join('; ')}` : ''));
 });
 
 tool('look_at_media', 'See what is in a video or image asset: returns a grid of evenly spaced frames with their source timestamps. Use it to pick shots and in/out points.', {
@@ -213,7 +211,7 @@ tool('look_at_media', 'See what is in a video or image asset: returns a grid of 
   if (a.type === 'audio') throw new Error('That asset is audio only. Use transcribe to read it.');
   if (a.type === 'lut') throw new Error('That asset is a LUT. Give it to clips with grade_clips and look with render_frames.');
   if (a.type === 'lottie') throw new Error(`That asset is a Lottie animation (${a.width}x${a.height}, ${r2(a.duration)}s). Place it with add_clips and look at it with render_frames.`);
-  const sheet = await media.contactSheet(store.assetPath(id, a), a.type, a.duration, { frames, from: from ?? 0, to: to ?? null });
+  const sheet = await media.contactSheet(store.sourceFile(id, a), a.type, a.duration, { frames, from: from ?? 0, to: to ?? null });
   const caption = a.type === 'image' ? `Image "${a.name}" (${a.width}x${a.height}).` : `"${a.name}" — frames left to right, top to bottom, at source seconds: ${sheet.times.join(', ')} (grid ${sheet.columns} wide).`;
   return { content: [{ type: 'text', text: caption }, { type: 'image', data: sheet.jpeg.toString('base64'), mimeType: 'image/jpeg' }] };
 }, { readOnlyHint: true });
@@ -552,7 +550,7 @@ tool('remove_silences', 'Find silent stretches in the spoken audio on the timeli
     for (const c of track.clips) {
       const a = p.assets[c.assetId];
       if (!m.isMedia(c) || !a || c.muted || !(c.volume > 0) || (c.type === 'video' && !a.hasAudio)) continue;
-      if (!cache.has(a.id)) cache.set(a.id, await media.detectSilences(store.assetPath(id, a), { thresholdDb, minSilence: Math.max(0.2, minSilence / 2) }));
+      if (!cache.has(a.id)) cache.set(a.id, await media.detectSilences(store.sourceFile(id, a), { thresholdDb, minSilence: Math.max(0.2, minSilence / 2) }));
       const srcA = c.in || 0;
       const srcB = sourceAt(c, c.duration);
       const at = (s) => c.start + localAt(c, s);
@@ -1260,7 +1258,7 @@ function sentenceEnds(p) {
 
 const exportJobs = new Map();
 const describeJob = (st) => {
-  if (st.state === 'done') return `Export finished: ${st.output}\n${st.width}x${st.height}, ${r2(st.duration)}s, ${(st.bytes / 1048576).toFixed(1)} MB, rendered in ${st.seconds}s.`;
+  if (st.state === 'done') return `Export finished: ${st.output}\n${st.width}x${st.height}, ${r2(st.duration)}s, ${(st.bytes / 1048576).toFixed(1)} MB, rendered in ${st.seconds}s.${st.missing ? `\nEmpty in it, because the file is no longer where it was: ${st.missing.join(', ')}. Ask the person where it went, import it again and use it in those clips.` : ''}`;
   if (st.state === 'error') return `Export failed: ${st.error}`;
   if (st.state === 'cancelled') return 'Export was cancelled.';
   return `Export ${st.id} is ${st.state}: ${Math.round((st.progress || 0) * 100)}%${st.eta != null ? `, about ${st.eta}s left` : ''}. Call export_status with jobId "${st.id}" to follow it.`;

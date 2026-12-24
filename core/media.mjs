@@ -1,4 +1,4 @@
-// Everything that touches media files goes through FFmpeg: probing, proxies, thumbnails, waveforms,
+// Everything that touches media files goes through FFmpeg: probing, thumbnails, waveforms,
 // silence detection and the contact sheets that let an AI look at footage.
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -8,6 +8,8 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { cacheDir } from './config.mjs';
 import { assetPath, loadProject, mediaFile, projectDir, saveProject } from './project.mjs';
+import { inPool } from './pool.mjs';
+import { AUDIO_EXT, IMAGE_EXT, VIDEO_EXT } from './paths.mjs';
 import { uid } from '../shared/model.js';
 import { parseCube } from '../shared/colour.js';
 import { LOTTIE_EXT, lottieInfo, readLottie } from './lottie.mjs';
@@ -27,10 +29,21 @@ export function ffmpegPath() {
   return (cachedFfmpeg = 'ffmpeg');
 }
 
-export function run(args, { input = null, binary = false, onStderr = null, onStdout = null, signal = null } = {}) {
+/** Work in the background: the window, and the person's other programs, get the processor first. */
+export function giveWay(child) {
+  try {
+    os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
+  } catch {
+    /* it has ended already, or the system does not allow it */
+  }
+}
+
+/** Runs FFmpeg to its end: { code, stdout, stderr }. `gentle`: in the background, see giveWay. */
+export function run(args, { input = null, binary = false, onStderr = null, onStdout = null, signal = null, gentle = false } = {}) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(signal.reason || new Error('Stopped.'));
     const child = spawn(ffmpegPath(), args, { windowsHide: true });
+    if (gentle) giveWay(child);
     // Stopped (a time limit, or the request was cancelled): FFmpeg is ended at once, not left writing.
     const stop = () => child.kill();
     signal?.addEventListener('abort', stop, { once: true });
@@ -53,17 +66,17 @@ export function run(args, { input = null, binary = false, onStderr = null, onStd
   });
 }
 
-const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.avif', '.gif', '.svg']);
-const AUDIO_EXT = new Set(['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.oga', '.flac', '.opus', '.wma', '.aiff']);
-const WEB_VIDEO_CODECS = new Set(['h264', 'vp8', 'vp9', 'av1']);
-const WEB_AUDIO_EXT = new Set(['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.oga', '.flac', '.opus']);
+/** The kinds of files offered when choosing media, and found in a folder (Lottie .json files need a look inside). */
+export const MEDIA_EXT = [...VIDEO_EXT, ...AUDIO_EXT, ...IMAGE_EXT, '.json', '.lottie', '.cube'];
+/** Whether a file found in a folder is a video, a sound, a picture, an animation or a LUT, by its name. */
+export const isMediaName = (name) => !/^\./.test(name) && MEDIA_EXT.includes(path.extname(name).toLowerCase()) && !/\.json$/i.test(name);
 
 export function typeOfFile(file) {
   const ext = path.extname(file).toLowerCase();
   if (ext === '.cube') return 'lut';
   if (LOTTIE_EXT.has(ext)) return 'lottie';
-  if (IMAGE_EXT.has(ext)) return 'image';
-  if (AUDIO_EXT.has(ext)) return 'audio';
+  if (IMAGE_EXT.includes(ext)) return 'image';
+  if (AUDIO_EXT.includes(ext)) return 'audio';
   return 'video';
 }
 
@@ -133,150 +146,76 @@ export async function smallImage(file, width = 380) {
   return 'data:image/webp;base64,' + data;
 }
 
-const stamp = (t) => `${Math.floor(t / 60)}m${(t % 60).toFixed(1).padStart(4, '0')}s`;
+/** The same place on the disk (Windows does not tell capitals apart). */
+const samePlace = (a, b) => a === b || (process.platform === 'win32' && a.toLowerCase() === b.toLowerCase());
 
 /**
- * A signal that stops after `minutes` or when `signal` stops (the MCP request was cancelled). Its reason says which.
+ * Adds files to a project, at once: files stay where they are and nothing is converted. What the window cannot play
+ * itself gets a light copy when it is first shown (core/light.mjs); everything else reads the recording. With `copy`
+ * the files are copied into the project. Returns one asset per path, in order; a file that cannot be read stops the
+ * import, or with `skipBad` is left out and told in the list's `skipped` ([{ file, why }]).
  */
-function limit(minutes, signal, what) {
-  const ctl = new AbortController();
-  const timer = minutes > 0 ? setTimeout(() => ctl.abort(new Error(`Converting ${what} took more than ${minutes} minutes, so it was stopped and the half-made copy deleted. Import only the parts you need (ranges), they convert in a fraction of the time.`)), minutes * 60000) : null;
-  const onStop = () => ctl.abort(new Error(`Converting ${what} was stopped (the request was cancelled); the half-made copy was deleted.`));
-  if (signal) signal.aborted ? onStop() : signal.addEventListener('abort', onStop, { once: true });
-  return { signal: ctl.signal, done: () => (clearTimeout(timer), signal?.removeEventListener('abort', onStop)) };
-}
-
-/** Runs one FFmpeg conversion into `out`; on failure or when stopped, nothing half-written is left behind. */
-async function convert(args, out, { minutes, signal, what }) {
-  const l = limit(minutes, signal, what);
-  try {
-    const r = await run(args, { signal: l.signal });
-    if (r.code !== 0) throw new Error(`Could not convert ${what}: ${r.stderr.slice(-300)}`);
-  } catch (e) {
-    fs.rmSync(out, { force: true });
-    throw e;
-  } finally {
-    l.done();
-  }
-}
-
-const VIDEO_COPY = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart'];
-
-/**
- * Parts of one long recording as their own assets: each range (source seconds) becomes a converted copy of just that
- * part, so a 30-minute 2.7K HEVC file is not converted whole when three minutes of it are used.
- */
-async function importRanges(projectId, p, file, ranges, { minutes, signal }) {
-  const info = await probe(file);
-  if (info.type !== 'video' && info.type !== 'audio') throw new Error(`"${path.basename(file)}" is not a video or audio file; ranges are for recordings.`);
-  const added = [];
-  for (const r of ranges) {
-    const start = Math.max(0, Number(r.start) || 0);
-    const end = Math.min(info.duration || Infinity, Number(r.end));
-    if (!(end - start >= 0.1)) throw new Error(`The range ${r.start}–${r.end} s is not inside "${path.basename(file)}" (${Math.round(info.duration * 100) / 100} s long).`);
-    const existing = Object.values(p.assets).find((a) => a.source && path.resolve(a.source.path) === file && Math.abs(a.source.start - start) < 0.01 && Math.abs(a.source.end - end) < 0.01);
-    if (existing) {
-      added.push(existing);
-      continue;
-    }
-    const ext = path.extname(file);
-    const label = `${stamp(start)}-${stamp(end)}`;
-    const out = mediaFile(projectId, `${path.basename(file, ext)}.${label}${info.type === 'video' ? '.mp4' : '.m4a'}`);
-    const what = `${path.basename(file)} ${label}`;
-    const args = ['-y', '-v', 'error', '-ss', String(start), '-i', file, '-t', String(end - start), '-map', '0:v:0?', '-map', '0:a:0?'];
-    args.push(...(info.type === 'video' ? VIDEO_COPY : ['-vn', '-c:a', 'aac', '-b:a', '192k']), out);
-    await convert(args, out, { minutes, signal, what });
-    const got = await probe(out);
-    const asset = {
-      id: uid('a'),
-      type: got.type,
-      name: `${path.basename(file)} [${label}]`,
-      path: path.relative(projectDir(projectId), out).split(path.sep).join('/'),
-      duration: got.duration,
-      width: got.width,
-      height: got.height,
-      fps: got.fps,
-      hasAudio: got.hasAudio,
-      source: { path: file, start: Math.round(start * 1000) / 1000, end: Math.round(end * 1000) / 1000 },
-    };
-    p.assets[asset.id] = asset;
-    saveProject(p);
-    added.push(asset);
-  }
-  return added;
-}
-
-/**
- * Adds files to a project. Files stay where they are (videos are big); only what Chromium can't play
- * (HEVC from phones, ProRes, …) gets an H.264 proxy inside the project. With `ranges` (one file only), just those
- * parts are converted, each as its own asset. `timeoutMinutes` stops a conversion that takes longer; `signal` stops it
- * when the request is cancelled. Either way FFmpeg is ended and the half-made file deleted.
- */
-export async function importMedia(projectId, paths, { copy = false, ranges = null, timeoutMinutes = 0, signal = null } = {}) {
-  const p = loadProject(projectId);
-  if (ranges?.length) {
-    if (paths.length !== 1) throw new Error('ranges are for one file at a time.');
-    return importRanges(projectId, p, path.resolve(paths[0]), ranges, { minutes: timeoutMinutes, signal });
-  }
-  const added = [];
-  for (const raw of paths) {
-    const file = path.resolve(raw);
-    const existing = Object.values(p.assets).find((a) => path.resolve(assetPath(projectId, a, { original: true })) === file);
-    if (existing) {
+export async function importMedia(projectId, paths, { copy = false, skipBad = false } = {}) {
+  const files = paths.map((x) => path.resolve(x));
+  const find = (p, file) => Object.values(p.assets).find((a) => samePlace(path.resolve(assetPath(projectId, a, { original: true })), file));
+  const before = loadProject(projectId);
+  const skipped = [];
+  const looked = new Map(); // file → what is known about it
+  await inPool([...new Set(files)], 6, async (file) => {
+    const existing = find(before, file);
+    try {
+      if (!existing) looked.set(file, await look(projectId, file, copy));
       // Pictures added before Montaz measured the visible part: measure them now.
-      if (existing.type === 'image' && existing.content === undefined) {
-        existing.content = await contentBox(file, existing.width, existing.height).catch(() => null);
-      }
-      added.push(existing);
-      continue;
+      else if (existing.type === 'image' && existing.content === undefined) looked.set(file, { content: await contentBox(file, existing.width, existing.height).catch(() => null) });
+    } catch (e) {
+      if (!skipBad) throw e;
+      skipped.push({ file, why: e.message });
     }
-    const info = await probe(file);
-    let stored = file;
-    if (copy) {
-      stored = mediaFile(projectId, path.basename(file));
-      fs.copyFileSync(file, stored);
-    }
-    const inside = path.relative(projectDir(projectId), stored);
-    const asset = {
-      id: uid('a'),
-      type: info.type,
-      name: path.basename(file),
-      path: inside.startsWith('..') || path.isAbsolute(inside) ? stored : inside.split(path.sep).join('/'),
-      duration: info.duration,
-      width: info.width,
-      height: info.height,
-      fps: info.fps,
-      hasAudio: info.hasAudio,
-    };
-    if (info.type === 'image') asset.content = await contentBox(file, info.width, info.height).catch(() => null);
-    const ext = path.extname(file).toLowerCase();
-    if (info.type === 'lottie') {
-      // A .lottie file, or a .json with its pictures beside it: Montaz keeps one .json with everything inside.
-      const { anim, changed } = await readLottie(file);
-      if (changed) {
-        const out = mediaFile(projectId, path.basename(file, ext) + '.anim.json');
-        fs.writeFileSync(out, JSON.stringify(anim));
-        asset.proxy = path.relative(projectDir(projectId), out).split(path.sep).join('/');
-      }
-    }
-    const needsProxy = (info.type === 'video' && !WEB_VIDEO_CODECS.has(info.videoCodec)) || (info.type === 'audio' && !WEB_AUDIO_EXT.has(ext));
-    if (needsProxy) {
-      const out = mediaFile(projectId, path.basename(file, ext) + (info.type === 'video' ? '.proxy.mp4' : '.proxy.m4a'));
-      const args = info.type === 'video' ? ['-y', '-v', 'error', '-i', file, ...VIDEO_COPY, out] : ['-y', '-v', 'error', '-i', file, '-c:a', 'aac', '-b:a', '192k', out];
-      // Files converted before this one stay imported (saved below as each finishes).
-      try {
-        await convert(args, out, { minutes: timeoutMinutes, signal, what: `"${asset.name}"` });
-      } catch (e) {
-        if (added.length) saveProject(p);
-        throw e;
-      }
+  });
+  // Looking took a while: the project may have been edited meanwhile.
+  const p = loadProject(projectId);
+  const assets = new Map(); // file → its asset
+  for (const [file, known] of looked) {
+    const asset = find(p, file) || { id: uid('a'), ...known };
+    if (known.content !== undefined) asset.content = known.content;
+    p.assets[asset.id] = asset;
+    assets.set(file, asset);
+  }
+  if (looked.size) saveProject(p);
+  const added = files.map((file) => assets.get(file) || find(p, file)).filter(Boolean);
+  return Object.assign(added, { skipped });
+}
+
+/** What a project keeps about a new file. */
+async function look(projectId, file, copy) {
+  const info = await probe(file);
+  let stored = file;
+  if (copy) {
+    stored = mediaFile(projectId, path.basename(file));
+    fs.copyFileSync(file, stored);
+  }
+  const inside = path.relative(projectDir(projectId), stored);
+  const asset = {
+    type: info.type,
+    name: path.basename(file),
+    path: inside.startsWith('..') || path.isAbsolute(inside) ? stored : inside.split(path.sep).join('/'),
+    duration: info.duration,
+    width: info.width,
+    height: info.height,
+    fps: info.fps,
+    hasAudio: info.hasAudio,
+  };
+  if (info.type === 'image') asset.content = await contentBox(file, info.width, info.height).catch(() => null);
+  if (info.type === 'lottie') {
+    // A .lottie file, or a .json with its pictures beside it: Montaz keeps one .json with everything inside.
+    const { anim, changed } = await readLottie(file);
+    if (changed) {
+      const out = mediaFile(projectId, path.basename(file, path.extname(file)) + '.anim.json');
+      fs.writeFileSync(out, JSON.stringify(anim));
       asset.proxy = path.relative(projectDir(projectId), out).split(path.sep).join('/');
     }
-    p.assets[asset.id] = asset;
-    added.push(asset);
   }
-  saveProject(p);
-  return added;
+  return asset;
 }
 
 /** Registers a file that already sits in the project's media folder (voiceover, music, upload). */
@@ -300,7 +239,8 @@ export async function registerMedia(projectId, file, extra = {}) {
   return asset;
 }
 
-const keyOf = (file, extra = '') => {
+/** A name for something made from a file, which changes when the file does. */
+export const keyOf = (file, extra = '') => {
   const st = fs.statSync(file);
   return crypto.createHash('sha1').update(`${file}|${st.size}|${st.mtimeMs}|${extra}`).digest('hex');
 };
@@ -311,8 +251,12 @@ export async function thumbnail(file, type, t = 0) {
   const out = path.join(cacheDir('thumbs'), keyOf(file, 't' + t) + '.jpg');
   if (fs.existsSync(out)) return out;
   if (type === 'audio') return null;
-  await run(['-y', '-ss', String(t), '-i', file, '-frames:v', '1', '-vf', 'scale=320:-2', '-q:v', '5', out]);
-  return fs.existsSync(out) ? out : null;
+  // Some recordings (camcorder .mts with few key pictures) cannot be opened in the middle: those are read from the start.
+  for (const where of [['-ss', String(t), '-i', file], ['-i', file, '-ss', String(t)], ['-i', file]]) {
+    await run(['-y', ...where, '-frames:v', '1', '-vf', 'scale=320:-2', '-q:v', '5', out]);
+    if (fs.existsSync(out)) return out;
+  }
+  return null;
 }
 
 /** Loudness peaks (0..1), 50 per second, for drawing waveforms on the timeline. */
@@ -321,7 +265,7 @@ export async function waveform(file) {
   if (fs.existsSync(out)) return JSON.parse(fs.readFileSync(out, 'utf8'));
   const rate = 4000;
   const per = 80;
-  const { stdout } = await run(['-v', 'error', '-i', file, '-vn', '-ac', '1', '-ar', String(rate), '-f', 's16le', 'pipe:1'], { binary: true });
+  const { stdout } = await run(['-v', 'error', '-i', file, '-map', '0:a:0', '-ac', '1', '-ar', String(rate), '-f', 's16le', 'pipe:1'], { binary: true });
   const n = Math.floor(stdout.length / 2 / per);
   const peaks = new Array(n);
   for (let i = 0; i < n; i++) {
@@ -339,7 +283,7 @@ export async function waveform(file) {
 
 /** Silent stretches of a file, in source seconds. */
 export async function detectSilences(file, { thresholdDb = -35, minSilence = 0.5 } = {}) {
-  const { stderr } = await run(['-hide_banner', '-i', file, '-vn', '-af', `silencedetect=noise=${thresholdDb}dB:d=${minSilence}`, '-f', 'null', '-']);
+  const { stderr } = await run(['-hide_banner', '-i', file, '-map', '0:a:0', '-af', `silencedetect=noise=${thresholdDb}dB:d=${minSilence}`, '-f', 'null', '-']);
   const ranges = [];
   let start = null;
   for (const line of stderr.split(/\r?\n/)) {
@@ -401,7 +345,12 @@ export async function contactSheet(file, type, duration, { frames = 6, from = 0,
   const layout = times.map((_, i) => `${(i % cols) === 0 ? '0' : Array.from({ length: i % cols }, (_, k) => `w${k}`).join('+')}_${Math.floor(i / cols) === 0 ? '0' : Array.from({ length: Math.floor(i / cols) }, (_, k) => `h${k * cols}`).join('+')}`).join('|');
   const filter = n === 1 ? `[0:v]scale=${width * 2}:-2[out]` : `${scaled};${times.map((_, i) => `[s${i}]`).join('')}xstack=inputs=${n}:layout=${layout}:fill=black[out]`;
   args.push('-filter_complex', filter, '-map', '[out]', '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-q:v', '5', 'pipe:1');
-  const { stdout, stderr, code } = await run(args, { binary: true });
+  let { stdout, stderr, code } = await run(args, { binary: true });
+  if (code !== 0 || !stdout.length) {
+    // A recording that cannot be opened in the middle: read once from its start, one picture at each moment.
+    const pick = `select='${times.map((t) => `gte(t,${t})*(isnan(prev_t)+lt(prev_t,${t}))`).join('+')}',scale=${n === 1 ? width * 2 : width}:-2,setsar=1,tile=${cols}x${rows}`;
+    ({ stdout, stderr, code } = await run(['-v', 'error', '-t', String(end + 1), '-i', file, '-map', '0:v:0', '-vf', `setpts=PTS-STARTPTS,${pick}`, '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-q:v', '5', 'pipe:1'], { binary: true }));
+  }
   if (code !== 0 || !stdout.length) throw new Error(`Could not read frames: ${stderr.slice(-300)}`);
   return { jpeg: stdout, times, columns: cols, rows };
 }

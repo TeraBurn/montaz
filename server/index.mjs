@@ -15,6 +15,7 @@ import * as bundle from '../core/bundle.mjs';
 import * as clean from '../core/audioclean.mjs';
 import { matchColour } from '../core/colourmatch.mjs';
 import { makingNow, stopMaking } from '../core/copies.mjs';
+import { askLight, dropLight, lightOf, lightState, stopLight } from '../core/light.mjs';
 import { repairClips } from '../core/repair.mjs';
 import { serveFeed } from '../core/feed.mjs';
 import { findMoments } from '../core/moments.mjs';
@@ -239,14 +240,29 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
       if (on('POST', 'duplicate')) return sendJson(res, 200, { project: store.duplicateProject(id, (await readJson(req)).name) });
       if (on('POST', 'import')) {
         const b = await readJson(req);
-        const assets = await media.importMedia(id, b.paths || [], { copy: !!b.copy });
-        return sendJson(res, 200, { assets, project: store.loadProject(id) });
+        const assets = await media.importMedia(id, b.paths || [], { copy: !!b.copy, skipBad: true });
+        return sendJson(res, 200, { assets, skipped: assets.skipped, project: store.loadProject(id) });
       }
       if (on('PUT', 'upload')) {
         const file = store.mediaFile(id, url.searchParams.get('name') || 'upload.bin');
         await pipeline(req, fs.createWriteStream(file));
         const assets = await media.importMedia(id, [file]);
         return sendJson(res, 200, { assets, project: store.loadProject(id) });
+      }
+      // Light copies of recordings that this window cannot play, or not smoothly: { asset id: { state, progress, error } }.
+      if (on('GET', 'light') || on('POST', 'light')) {
+        const p = store.loadProject(id);
+        const plays = (a) => (a?.type === 'video' || a?.type === 'audio') && !a.missing;
+        if (m === 'POST') {
+          const b = await readJson(req);
+          const a = p.assets[b.asset];
+          if (!plays(a)) throw new HttpError(404, 'That is not a video or a sound of this project.');
+          const file = store.sourceFile(id, a);
+          if (b.drop) dropLight(file);
+          else askLight(file, { again: !!b.again });
+        }
+        const copies = Object.values(p.assets).filter(plays).map((a) => [a.id, lightState(store.sourceFile(id, a))]);
+        return sendJson(res, 200, { copies: Object.fromEntries(copies.filter(([, s]) => s)) });
       }
       if (on('GET', 'versions')) return sendJson(res, 200, { versions: store.listVersions(id) });
       if (on('POST', 'restore')) return sendJson(res, 200, { project: store.restoreVersion(id, (await readJson(req)).versionId) });
@@ -379,8 +395,14 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
         const p = job?.project || store.loadProject(id);
         const asset = p.assets[assetId];
         if (!asset) throw new HttpError(404, 'Unknown asset.');
-        const file = store.assetPath(id, asset);
-        if (kind === 'media') return sendFile(req, res, file);
+        const file = store.sourceFile(id, asset);
+        if (kind === 'media') {
+          // The window asks for a light copy by name, so the file under one address never changes while it plays.
+          // Projects of older versions have a copy of their own, which is always used.
+          const light = url.searchParams.get('light') === '1' && lightOf(file);
+          const own = store.assetPath(id, asset);
+          return sendFile(req, res, light || (!job && fs.existsSync(own) ? own : file));
+        }
         if (kind === 'thumb') {
           const thumb = await media.thumbnail(file, asset.type, Math.min(1, (asset.duration || 0) / 2));
           if (!thumb) throw new HttpError(404, 'No thumbnail.');
@@ -424,6 +446,7 @@ export async function startServer({ port = 0, token = crypto.randomBytes(18).toS
     },
     close: () => {
       watcher?.close();
+      stopLight();
       for (const c of clients) c.end();
       server.close();
     },

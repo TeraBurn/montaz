@@ -28,7 +28,10 @@ export function resolvePath(p) {
   return cur;
 }
 
-const MEDIA = /\.(mp4|mov|m4v|webm|mkv|avi|mp3|wav|m4a|aac|ogg|flac|png|jpe?g|webp|gif|avif|srt|vtt|txt|montaz)$/i;
+export const VIDEO_EXT = ['.mp4', '.mov', '.m4v', '.webm', '.mkv', '.avi', '.mts', '.m2ts', '.ts', '.mpg', '.mpeg', '.vob', '.3gp', '.wmv', '.flv', '.mxf', '.insv', '.360'];
+export const IMAGE_EXT = ['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.avif', '.gif', '.svg'];
+export const AUDIO_EXT = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.oga', '.flac', '.opus', '.wma', '.aif', '.aiff'];
+const MATERIAL = new Set([...VIDEO_EXT, ...IMAGE_EXT, ...AUDIO_EXT, '.lottie', '.cube', '.srt', '.vtt', '.txt', '.montaz']);
 
 /**
  * Lists media, subtitle and text files under a folder (names in composed form, paths that open).
@@ -60,7 +63,7 @@ export function listMaterial(folder, { depth = 3, match = '', limit = 400 } = {}
         if (level < depth) walk(full, level + 1);
         continue;
       }
-      if (!MEDIA.test(n)) continue;
+      if (!MATERIAL.has(path.extname(n).toLowerCase())) continue;
       const shown = full.normalize('NFC');
       if (needle && !shown.toLowerCase().includes(needle)) continue;
       // Shown composed; every tool that takes a path runs it through resolvePath, so either form opens.

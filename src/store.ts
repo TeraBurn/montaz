@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { api, ApiError, listen } from './api';
+import { lightsOf } from './light';
 import type { Config, Project, ProjectInfo, UpdateStatus } from './types';
 import { projectDuration } from '../shared/model.js';
 
@@ -104,6 +105,7 @@ export async function openProject(id: string) {
   lastLabeled = 0;
   setState({ canUndo: false, canRedo: false, playing: false });
   adopt(project);
+  lightsOf(project.id);
   const d = projectDuration(project);
   setState({ pxPerSec: d > 0 ? Math.max(8, Math.min(160, 900 / d)) : 60 });
 }
@@ -264,11 +266,11 @@ export function play() {
   const d = projectDuration(p);
   if (d <= 0) return;
   base = state.time >= d - 0.03 ? 0 : state.time;
-  wall = performance.now();
+  wall = performance.now() + 85; // the players need this long to get going
   setState({ playing: true, time: base });
   const tick = () => {
     const dur = state.project ? projectDuration(state.project) : 0;
-    const t = base + (performance.now() - wall) / 1000;
+    const t = base + Math.max(0, performance.now() - wall) / 1000;
     if (t >= dur) {
       setState({ time: dur, playing: false });
       return;

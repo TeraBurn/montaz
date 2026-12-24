@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { run, registerMedia } from './media.mjs';
-import { assetPath, loadProject, mediaFile, saveProject } from './project.mjs';
+import { sourceFile, loadProject, mediaFile, saveProject } from './project.mjs';
 import { isolateVoice } from './elevenlabs.mjs';
 import { findClip } from '../shared/model.js';
 import { CLEAN_IDS, CLEAN_PRESETS } from '../shared/clean.js';
@@ -18,7 +18,7 @@ const MAX_SECONDS = 600;
 export async function readSamples(file, { from = 0, duration = MAX_SECONDS } = {}) {
   // 16-bit, not float: to 16 bits FFmpeg averages the channels of a stereo file; to float it adds them at 0.707 each,
   // which puts a voice that is the same on both sides 3 dB too high (and a full-scale mix "over" full scale).
-  const r = await run(['-hide_banner', '-loglevel', 'error', '-ss', String(from), '-t', String(duration), '-i', file, '-vn', '-ac', '1', '-ar', String(RATE), '-f', 's16le', '-'], { binary: true });
+  const r = await run(['-hide_banner', '-loglevel', 'error', '-ss', String(from), '-t', String(duration), '-i', file, '-map', '0:a:0', '-ac', '1', '-ar', String(RATE), '-f', 's16le', '-'], { binary: true });
   if (r.code !== 0) throw new Error(`Could not read the sound of "${path.basename(file)}": ${r.stderr.slice(-300)}`);
   const n = Math.floor(r.stdout.length / 2);
   const out = new Float32Array(n);
@@ -265,7 +265,7 @@ export async function checkNoise(projectId, clipIds) {
   if (!files.size) throw new Error('None of these clips has sound.');
   const out = [];
   for (const a of files.values()) {
-    const r = analyzeNoise(await readSamples(assetPath(projectId, a)));
+    const r = analyzeNoise(await readSamples(sourceFile(projectId, a)));
     out.push({ assetId: a.id, name: a.name, ...(a.cleanOf ? { clean: a.clean, original: rootOf(p, a).name } : {}), ...r });
   }
   return out;
@@ -316,12 +316,13 @@ export async function cleanAsset(projectId, assetId, preset) {
   const root = rootOf(p, p.assets[assetId]);
   if (!hasSound(root)) throw new Error(`"${root?.name || assetId}" has no sound.`);
   if (preset === 'original') return root;
-  const made = Object.values(p.assets).find((a) => a.cleanOf === root.id && a.clean === preset && fs.existsSync(assetPath(projectId, a)));
+  const made = Object.values(p.assets).find((a) => a.cleanOf === root.id && a.clean === preset && fs.existsSync(sourceFile(projectId, a)));
   if (made) return made;
-  const src = assetPath(projectId, root);
+  const src = sourceFile(projectId, root);
   const label = CLEAN_PRESETS.find((x) => x.id === preset)?.label || preset;
   const stem = path.basename(root.name, path.extname(root.name));
-  const ext = root.type === 'video' ? (/\.(mp4|m4v|mov|mkv|webm)$/i.exec(root.name)?.[0].toLowerCase() || '.mp4') : '.wav';
+  // The picture is copied as it is: a kind of file that .mp4 cannot hold (WMV, old AVI) goes into .mkv, which holds all.
+  const ext = root.type === 'video' ? (/\.(mp4|m4v|mov|mkv|webm)$/i.exec(src)?.[0].toLowerCase() || '.mkv') : '.wav';
   const out = mediaFile(projectId, `${stem}-${preset}${ext}`);
   const audioCodec = ext === '.wav' ? ['-c:a', 'pcm_s16le'] : ext === '.webm' ? ['-c:a', 'libopus', '-b:a', '160k'] : ['-c:a', 'aac', '-b:a', '256k'];
   const tmp = [];
@@ -332,7 +333,7 @@ export async function cleanAsset(projectId, assetId, preset) {
       const send = path.join(path.dirname(out), `.isolate-${process.pid}-${Date.now()}.mp3`);
       const back = send.replace(/\.mp3$/, '-back.mp3');
       tmp.push(send, back);
-      const r = await run(['-y', '-v', 'error', '-i', src, '-vn', '-ac', '1', '-ar', '44100', '-b:a', '160k', send]);
+      const r = await run(['-y', '-v', 'error', '-i', src, '-map', '0:a:0', '-ac', '1', '-ar', '44100', '-b:a', '160k', send]);
       if (r.code !== 0) throw new Error(`Could not read the sound of "${root.name}": ${r.stderr.slice(-200)}`);
       fs.writeFileSync(back, await isolateVoice(fs.readFileSync(send), 'audio.mp3'));
       const dur = String(root.duration || MAX_SECONDS);
@@ -345,7 +346,7 @@ export async function cleanAsset(projectId, assetId, preset) {
       const af = filterFor(preset, a);
       args = root.type === 'video'
         ? ['-y', '-v', 'error', '-i', src, '-map', '0:v:0', '-map', '0:a:0', '-c:v', 'copy', '-af', af, ...audioCodec, '-movflags', '+faststart', out]
-        : ['-y', '-v', 'error', '-i', src, '-vn', '-af', af, ...audioCodec, out];
+        : ['-y', '-v', 'error', '-i', src, '-map', '0:a:0', '-af', af, ...audioCodec, out];
     }
     const r = await run(args);
     if (r.code !== 0) {

@@ -301,19 +301,19 @@ if (!/\nThe rainbow wrasse changes sex\.\n/.test(enSub.txt.replace(/\r/g, '')) |
 const enSheet = await call('render_frames', { project: 'Γύλος – Short (EN)', times: [1, 4], sheet: true });
 fs.writeFileSync(path.join(process.env.MONTAZ_TEST_OUT || tmp, 'mcp-english.jpg'), Buffer.from(enSheet.imgs[0].data, 'base64'));
 
-// Parts of a long recording, a cut moved to the end of a sentence, music that gets quieter under the voice.
-await call('create_project', { name: 'Ρόδος', format: '16:9' });
-const partsImp = await call('import_media', { paths: [clip], ranges: [{ start: 0.5, end: 2 }, { start: 3, end: 4.5 }] });
-if (!/Imported 2 part\(s\)/.test(partsImp.txt) || !/3–4\.5s of the file/.test(partsImp.txt)) throw new Error('import with ranges should give two parts');
-const partId = partsImp.txt.match(/- (\S+) \| video/)[1];
-const vo = await call('generate_voiceover', { project: 'Ρόδος', text: 'Πάμε για μπάνιο. Το νερό είναι κρύο.', voiceId: 'test-voice', start: 0 });
+// A cut moved to the end of a sentence, sound that gets quieter under the voice.
+await call('create_project', { name: 'Ταξίδι', format: '16:9' });
+const tripImp = await call('import_media', { paths: [clip, path.join(tmp, 'nothing-here.mp4')] });
+if (!/Imported 1 file\(s\)/.test(tripImp.txt) || !/Not imported: File not found/.test(tripImp.txt)) throw new Error('a missing file should be told, and the rest imported');
+const partId = tripImp.txt.match(/- (\S+) \| video/)[1];
+const vo = await call('generate_voiceover', { project: 'Ταξίδι', text: 'Πάμε για μπάνιο. Το νερό είναι κρύο.', voiceId: 'test-voice', start: 0 });
 const voClip = vo.txt.match(/as clip (\S+) /)[1];
-await call('update_clips', { project: 'Ρόδος', updates: [{ id: voClip, duration: 1.2 }] });
-const snappedVo = await call('more', { tool: 'snap_to_speech', args: { project: 'Ρόδος', ids: [voClip] } });
+await call('update_clips', { project: 'Ταξίδι', updates: [{ id: voClip, duration: 1.2 }] });
+const snappedVo = await call('more', { tool: 'snap_to_speech', args: { project: 'Ταξίδι', ids: [voClip] } });
 if (!/1 of 1 clip\(s\) changed/.test(snappedVo.txt) || !/out 1\.2 → 0\.8 \(before "Το νερό/.test(snappedVo.txt)) throw new Error('the cut should go back to the end of the first sentence');
-await call('add_clips', { project: 'Ρόδος', clips: [{ asset: partId, start: 0, volume: 0.3, duck: 0.35 }] });
-if (!/duck=0\.35 under speech/.test((await call('get_project', { project: 'Ρόδος' })).txt)) throw new Error('the project should say the music ducks');
-const duckEx = await call('export_video', { project: 'Ρόδος', quality: 'draft' });
+await call('add_clips', { project: 'Ταξίδι', clips: [{ asset: partId, start: 0, volume: 0.3, duck: 0.35 }] });
+if (!/duck=0\.35 under speech/.test((await call('get_project', { project: 'Ταξίδι' })).txt)) throw new Error('the project should say the music ducks');
+const duckEx = await call('export_video', { project: 'Ταξίδι', quality: 'draft' });
 const duckJob = duckEx.txt.match(/jobId "([^"]+)"/);
 const duckDone = duckJob ? await call('export_status', { jobId: duckJob[1], wait: 55 }) : duckEx;
 if (!/\.mp4/.test(duckDone.txt) || /fail|error/i.test(duckDone.txt)) throw new Error('the export with ducked music should work');
@@ -321,50 +321,50 @@ if (!/\.mp4/.test(duckDone.txt) || /fail|error/i.test(duckDone.txt)) throw new E
 // Colour correction: the same for several clips, a LUT from its path, a field through update_clips, back to the original.
 const cubeFile = path.join(tmp, 'look.cube');
 fs.writeFileSync(cubeFile, 'LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n');
-const filmed = (await call('add_clips', { project: 'Ρόδος', clips: [{ asset: partId, start: 2, grade: { exposure: 0.3 } }, { asset: partId, start: 4 }] })).txt.match(/c\w+(?= \(video\))/g);
-const gradedTwo = await call('grade_clips', { project: 'Ρόδος', ids: filmed, contrast: 0.2, temperature: -0.4, lut: cubeFile, lutAmount: 0.5 });
+const filmed = (await call('add_clips', { project: 'Ταξίδι', clips: [{ asset: partId, start: 2, grade: { exposure: 0.3 } }, { asset: partId, start: 4 }] })).txt.match(/c\w+(?= \(video\))/g);
+const gradedTwo = await call('grade_clips', { project: 'Ταξίδι', ids: filmed, contrast: 0.2, temperature: -0.4, lut: cubeFile, lutAmount: 0.5 });
 if (!/"exposure":0\.3,"contrast":0\.2/.test(gradedTwo.txt) || (gradedTwo.txt.match(/"lut":"a/g) || []).length !== 2) throw new Error('both clips should have the correction, the first with its own exposure too');
-await call('update_clips', { project: 'Ρόδος', updates: [{ id: filmed[0], grade: { contrast: null } }] });
-if (!/grade=\{exposure:0\.3,temperature:-0\.4/.test((await call('get_project', { project: 'Ρόδος' })).txt)) throw new Error('one setting should be gone, the rest kept');
-await call('render_frames', { project: 'Ρόδος', times: [2.5, 4.5], sheet: true });
-if (!/original colours/.test((await call('grade_clips', { project: 'Ρόδος', ids: filmed, reset: true })).txt)) throw new Error('reset should bring the original colours back');
-const matched = await call('match_color', { project: 'Ρόδος', ids: filmed });
+await call('update_clips', { project: 'Ταξίδι', updates: [{ id: filmed[0], grade: { contrast: null } }] });
+if (!/grade=\{exposure:0\.3,temperature:-0\.4/.test((await call('get_project', { project: 'Ταξίδι' })).txt)) throw new Error('one setting should be gone, the rest kept');
+await call('render_frames', { project: 'Ταξίδι', times: [2.5, 4.5], sheet: true });
+if (!/original colours/.test((await call('grade_clips', { project: 'Ταξίδι', ids: filmed, reset: true })).txt)) throw new Error('reset should bring the original colours back');
+const matched = await call('match_color', { project: 'Ταξίδι', ids: filmed });
 if (!/Matched 2 clip\(s\) to a common look/.test(matched.txt)) throw new Error('both clips should be matched');
-await call('match_color', { project: 'Ρόδος', ids: [filmed[1]], reference: filmed[0], strength: 0.5 });
+await call('match_color', { project: 'Ταξίδι', ids: [filmed[1]], reference: filmed[0], strength: 0.5 });
 // Speed along a clip: slow at one moment, described, refused outside the clip, taken off again.
-const slow = await call('speed_ramp', { project: 'Ρόδος', id: filmed[1], moments: [{ at: 1, speed: 0.25, hold: 0.2, ease: 0.2 }] });
+const slow = await call('speed_ramp', { project: 'Ταξίδι', id: filmed[1], moments: [{ at: 1, speed: 0.25, hold: 0.2, ease: 0.2 }] });
 if (!/Longer by 1\.2s; later clips/.test(slow.txt)) throw new Error('the clip should get longer by the slow moment');
-if (!/ramp\(source s:speed\)/.test((await call('get_project', { project: 'Ρόδος' })).txt)) throw new Error('the ramp should be in the project description');
-if (!/is not in this clip/.test((await call('speed_ramp', { project: 'Ρόδος', id: filmed[1], moments: [{ at: 999 }], __expectError: true })).txt)) throw new Error('a moment outside the clip should be an error');
+if (!/ramp\(source s:speed\)/.test((await call('get_project', { project: 'Ταξίδι' })).txt)) throw new Error('the ramp should be in the project description');
+if (!/is not in this clip/.test((await call('speed_ramp', { project: 'Ταξίδι', id: filmed[1], moments: [{ at: 999 }], __expectError: true })).txt)) throw new Error('a moment outside the clip should be an error');
 // In-between pictures for it, and back.
-const smooth = await call('smooth_motion', { project: 'Ρόδος', ids: [filmed[1], filmed[0]] });
+const smooth = await call('smooth_motion', { project: 'Ταξίδι', ids: [filmed[1], filmed[0]] });
 if (!/smooth, 4 pictures for each/.test(smooth.txt) || !/left as it is, its file has enough/.test(smooth.txt)) throw new Error('only the slow clip should get in-between pictures');
-if (!/back on the original file/.test((await call('smooth_motion', { project: 'Ρόδος', ids: [filmed[1]], mode: 'original' })).txt)) throw new Error('original should bring the file back');
+if (!/back on the original file/.test((await call('smooth_motion', { project: 'Ταξίδι', ids: [filmed[1]], mode: 'original' })).txt)) throw new Error('original should bring the file back');
 // A still clip keeps its picture; a shaky one gets a steady copy, and goes back.
-if (!/left as it is, it hardly shakes/.test((await call('repair_picture', { project: 'Ρόδος', ids: [filmed[0]], steady: 'medium' })).txt)) throw new Error('a still clip should keep its picture');
+if (!/left as it is, it hardly shakes/.test((await call('repair_picture', { project: 'Ταξίδι', ids: [filmed[0]], steady: 'medium' })).txt)) throw new Error('a still clip should keep its picture');
 const shakyFile = path.join(tmp, 'shaky.mp4');
 await run(['-y', '-v', 'error', '-f', 'lavfi', '-t', '1.5', '-i', 'mandelbrot=s=1000x500:maxiter=200:start_scale=0.3:end_scale=0.3:r=30', '-vf', "crop=640:360:x='100+8*sin(n*0.9)':y='60+7*sin(n*0.7+1)',format=yuv420p", shakyFile]);
-const shakyAsset = (await call('import_media', { project: 'Ρόδος', paths: [shakyFile] })).txt.match(/\ba[a-z0-9]{6}\b/)[0];
-const shakyId = (await call('add_clips', { project: 'Ρόδος', clips: [{ asset: shakyAsset, start: 12 }] })).txt.match(/c\w+(?= \(video\))/)[0];
-if (!/repaired \(steady light\); shake [\d.]+ → [\d.]+, enlarged by/.test((await call('repair_picture', { project: 'Ρόδος', ids: [shakyId], steady: 'light' })).txt)) throw new Error('the clip should be made steady');
-if (!/back on the original picture/.test((await call('repair_picture', { project: 'Ρόδος', ids: [shakyId], steady: 'off' })).txt)) throw new Error('off should bring the original picture back');
-if (!/one speed/.test((await call('speed_ramp', { project: 'Ρόδος', id: filmed[1], clear: true })).txt)) throw new Error('clear should bring one speed back');
+const shakyAsset = (await call('import_media', { project: 'Ταξίδι', paths: [shakyFile] })).txt.match(/\ba[a-z0-9]{6}\b/)[0];
+const shakyId = (await call('add_clips', { project: 'Ταξίδι', clips: [{ asset: shakyAsset, start: 12 }] })).txt.match(/c\w+(?= \(video\))/)[0];
+if (!/repaired \(steady light\); shake [\d.]+ → [\d.]+, enlarged by/.test((await call('repair_picture', { project: 'Ταξίδι', ids: [shakyId], steady: 'light' })).txt)) throw new Error('the clip should be made steady');
+if (!/back on the original picture/.test((await call('repair_picture', { project: 'Ταξίδι', ids: [shakyId], steady: 'off' })).txt)) throw new Error('off should bring the original picture back');
+if (!/one speed/.test((await call('speed_ramp', { project: 'Ταξίδι', id: filmed[1], clear: true })).txt)) throw new Error('clear should bring one speed back');
 // Closer at one moment and back, kept through a split, refused outside the clip, taken off again.
-const closer = await call('move_picture', { project: 'Ρόδος', id: filmed[1], moments: [{ at: 1, zoom: 2, x: 0.7, y: 0.4, hold: 0.3, move: 0.4 }] });
+const closer = await call('move_picture', { project: 'Ταξίδι', id: filmed[1], moments: [{ at: 1, zoom: 2, x: 0.7, y: 0.4, hold: 0.3, move: 0.4 }] });
 if (!/\(1\): x 0\.1, y 0\.7, scale 2;/.test(closer.txt)) throw new Error('the spot should be in the middle at second 1 of the file');
-if (!/motion\(source s:x,y,scale\)=/.test((await call('get_project', { project: 'Ρόδος' })).txt)) throw new Error('the motion should be in the project description');
-await call('render_frames', { project: 'Ρόδος', times: [2.5, 4.5], sheet: true });
-if (!/is not in this clip/.test((await call('move_picture', { project: 'Ρόδος', id: filmed[1], moments: [{ at: 999 }], __expectError: true })).txt)) throw new Error('a zoom outside the clip should be an error');
-if (!/no motion/.test((await call('move_picture', { project: 'Ρόδος', id: filmed[1], clear: true })).txt)) throw new Error('clear should take the motion off');
+if (!/motion\(source s:x,y,scale\)=/.test((await call('get_project', { project: 'Ταξίδι' })).txt)) throw new Error('the motion should be in the project description');
+await call('render_frames', { project: 'Ταξίδι', times: [2.5, 4.5], sheet: true });
+if (!/is not in this clip/.test((await call('move_picture', { project: 'Ταξίδι', id: filmed[1], moments: [{ at: 999 }], __expectError: true })).txt)) throw new Error('a zoom outside the clip should be an error');
+if (!/no motion/.test((await call('move_picture', { project: 'Ταξίδι', id: filmed[1], clear: true })).txt)) throw new Error('clear should take the motion off');
 // Moments: none in a quiet test clip, the beats of a made-up rhythm, and a wrong id.
 const rhythm = path.join(tmp, 'rhythm.wav');
 await run(['-y', '-v', 'error', '-f', 'lavfi', '-i', "aevalsrc='0.7*sin(2*PI*90*mod(t,0.5))*exp(-18*mod(t,0.5))':d=12", rhythm]);
-const rhythmAsset = (await call('import_media', { project: 'Ρόδος', paths: [rhythm] })).txt.match(/\ba[a-z0-9]{6}\b/)[0];
-const beats = await call('find_moments', { project: 'Ρόδος', ids: [rhythmAsset], kind: 'beats' });
+const rhythmAsset = (await call('import_media', { project: 'Ταξίδι', paths: [rhythm] })).txt.match(/\ba[a-z0-9]{6}\b/)[0];
+const beats = await call('find_moments', { project: 'Ταξίδι', ids: [rhythmAsset], kind: 'beats' });
 if (!/(119\.\d|120(\.\d)?) beats a minute/.test(beats.txt)) throw new Error('the rhythm has 120 beats a minute');
-if (!/none/.test((await call('find_moments', { project: 'Ρόδος', ids: [filmed[0]], kind: 'bangs' })).txt)) throw new Error('there is no shot in the test clip');
-if (!/No clip or file/.test((await call('find_moments', { project: 'Ρόδος', ids: ['nope'], kind: 'bangs', __expectError: true })).txt)) throw new Error('a wrong id should be an error');
-const badGrade = await call('update_clips', { project: 'Ρόδος', updates: [{ id: filmed[0], grade: { brightnes: 1 } }], __expectError: true });
+if (!/none/.test((await call('find_moments', { project: 'Ταξίδι', ids: [filmed[0]], kind: 'bangs' })).txt)) throw new Error('there is no shot in the test clip');
+if (!/No clip or file/.test((await call('find_moments', { project: 'Ταξίδι', ids: ['nope'], kind: 'bangs', __expectError: true })).txt)) throw new Error('a wrong id should be an error');
+const badGrade = await call('update_clips', { project: 'Ταξίδι', updates: [{ id: filmed[0], grade: { brightnes: 1 } }], __expectError: true });
 if (!/Unknown colour setting/.test(badGrade.txt)) throw new Error('a wrong colour setting should be an error');
 
 await client.close();

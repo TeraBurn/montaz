@@ -5,6 +5,7 @@ import { closeProject, edit, fail, getState, pause, play, pushHistory, redo, rep
 import { exportSubtitles, importSubtitlesFile, openProjectFile, saveCopy, saveNow, showProjectFolder } from './files';
 import { Timeline, deleteSelection, splitAtPlayhead } from './Timeline';
 import { UpdatePill } from './Updates';
+import { changeLight, useLights } from './light';
 import type { Asset, Clip, Grade, NoiseReport, Project, Repairs } from './types';
 import { Color, Field, Icon, Num, Slider, fmt, useT } from './ui';
 import { CAPTION_PRESETS, CAPTION_PRESET_NOTES, FONTS, FORMATS, TEXT_PRESETS, TRANSITIONS, TRANSITION_TYPES, addClip, captionLines, duplicateClips, findClip, formatOf, groupIds, pictureRect, projectDuration, rewriteWords, setFormat, rampClip, trackTransitions, motionHere, placeClip, transformAt, updateClip } from '../shared/model.js';
@@ -209,9 +210,27 @@ function Preview() {
         <button className="play" onClick={togglePlay} aria-label={playing ? 'pause' : 'play'}><Icon name={playing ? 'pause' : 'play'} size={18} /></button>
         <span className="time">{fmt(time)} <i>/ {fmt(duration)}</i></span>
         <span className="grow" />
+        <Lights project={project} />
         <span className="dim">{project.width}×{project.height} · {project.fps} fps</span>
       </div>
     </div>
+  );
+}
+
+/** Says that a light copy is being made for the preview, or that it could not be. */
+function Lights({ project }: { project: Project }) {
+  const t = useT();
+  const all = Object.entries(useLights()).filter(([id]) => project.assets[id]);
+  const going = all.filter(([, c]) => c.state === 'making' || c.state === 'waiting');
+  const [id, c] = going.find(([, x]) => x.state === 'making') || going[0] || all.find(([, x]) => x.state === 'failed') || [];
+  if (!id || !c) return null;
+  const name = project.assets[id].name;
+  if (c.state === 'failed') return <span className="lights error" title={c.error}>{t('This file cannot be played here')}: {name}</span>;
+  return (
+    <span className="lights" title={t('This computer cannot play the file smoothly by itself. A small copy is made for the preview; the export uses the original.')}>
+      <i className="live" />{Math.round(c.progress * 100)}%{going.length > 1 ? ` (+${going.length - 1})` : ''}
+      <button className="link" onClick={() => changeLight(id, { drop: true })}>{t('Stop')}</button> · {t('Preparing the preview of')} <b>{name}</b>
+    </span>
   );
 }
 
@@ -219,7 +238,7 @@ function Preview() {
 
 async function importFiles(project: Project, files: File[] | null) {
   try {
-    let res;
+    let res: Awaited<ReturnType<typeof api.importPaths>> | undefined;
     if (files) {
       const paths = desktop ? files.map((f) => desktop!.pathForFile(f)).filter(Boolean) : [];
       if (paths.length === files.length && paths.length) res = await api.importPaths(project.id, paths);
@@ -230,6 +249,8 @@ async function importFiles(project: Project, files: File[] | null) {
       res = await api.importPaths(project.id, paths);
     }
     if (res) replaceProject(res.project);
+    const bad = res?.skipped || [];
+    if (bad.length) toast(`${bad.map((x) => x.file.split(/[\\/]/).pop()).join(', ')}: ${bad[0].why}`, 'error');
   } catch (e) {
     fail(e);
   }
