@@ -55,7 +55,17 @@ async function openStage({ W, H, scale, baseUrl, token, projectId }) {
     if (e.level === 'error' || e.level === 3) console.log('[page]', e.message);
   });
 
-  await wc.loadURL(`${baseUrl}/?token=${token}&render=1&project=${encodeURIComponent(projectId)}`);
+  // Windows can refuse a connection for a moment (ERR_NO_BUFFER_SPACE, seen on a busy computer): no reason for an export
+  // to fail.
+  for (let tries = 0; ; tries++) {
+    try {
+      await wc.loadURL(`${baseUrl}/?token=${token}&render=1&project=${encodeURIComponent(projectId)}`);
+      break;
+    } catch (e) {
+      if (tries >= 4 || win.isDestroyed()) throw e;
+      await new Promise((r) => setTimeout(r, 500 * 2 ** tries));
+    }
+  }
   if (scale !== 1) wc.setZoomFactor(scale);
   await wc.executeJavaScript(`new Promise((res, rej) => { const t0 = Date.now(); const t = () => (window.__montaz && window.__montaz.ready) ? res(true) : (Date.now() - t0 > 30000 ? rej(new Error('The render page did not start.')) : setTimeout(t, 30)); t(); })`);
 

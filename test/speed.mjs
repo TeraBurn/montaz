@@ -97,7 +97,7 @@ store.saveProject(p);
 console.log('4. the export');
 const out = path.join(tmp, 'out.mp4');
 const st = await jobs.startJob({ type: 'video', projectId: p.id, output: out, workers: 1 }).done;
-ok(st.state === 'done', `exported in ${st.seconds}s`);
+ok(st.state === 'done', st.error || `exported in ${st.seconds}s`);
 const { stdout } = await run(['-v', 'error', '-i', out, '-vf', 'scale=2:1:flags=area', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'], { binary: true });
 const total = Math.round(model.projectDuration(p) * 30);
 let wrong = 0;

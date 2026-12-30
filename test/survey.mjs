@@ -96,7 +96,8 @@ assert.equal(by('GX010001 - Copy.MP4').copyOf ?? by('GX010001.MP4').copyOf, by('
 const first = by('GX010001.MP4').copyOf ? by('GX010001 - Copy.MP4') : by('GX010001.MP4');
 assert.ok([by('GX010001.MP4').number, first.number].includes(by('old film/01_GX010001_2.mp4').pieceOf), 'a piece of a recording');
 assert.ok(by('old film/GX010001 graded.mp4').copyOf, 'the whole recording saved again under a longer name');
-assert.equal(await ready(s, s.worth, 60000), 0);
+// The limit is for one that never comes: it runs behind everything else, and a busy computer can need minutes.
+assert.equal(await ready(s, s.worth, 240000), 0);
 assert.equal(by('beach.mp4').copyOf, by('GX010002.MP4').number, 'the same recording, smaller, under another name');
 assert.equal(by('GX010002.MP4').copyOf, undefined);
 assert.equal(by('GX010002.MP4').facts.date, '2025-08-25T10:00:00');
@@ -143,7 +144,7 @@ const s2 = await survey(folder);
 for (const x of s2.list) if (before[x.inside]) assert.equal(x.number, before[x.inside], 'the numbers stay');
 assert.equal(s2.list.find((x) => x.inside === '000 new.mp4').n, Math.max(...s.list.map((x) => x.n)) + 1, 'a new file gets the next number');
 assert.equal(s2.letter, 'A');
-assert.equal(await ready(s2, s2.worth, 60000), 0);
+assert.equal(await ready(s2, s2.worth, 240000), 0);
 console.log(`ok  the numbers stay when files are added (the second look took ${Date.now() - t0} ms)`);
 assert.equal(fileOf(before['GX010002.MP4'].toLowerCase()), at('GX010002.MP4'));
 assert.throws(() => fileOf('B7'), /no file B7/);
