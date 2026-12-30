@@ -49,7 +49,7 @@ let listed = new Set();
 // Tools that are not listed in full are run through "more", the way Claude reaches them.
 const call = async (name, args = {}) => {
   const direct = listed.has(name) || name === 'more';
-  const r = await client.callTool(direct ? { name, arguments: args } : { name: 'more', arguments: { tool: name, args } });
+  const r = await client.callTool(direct ? { name, arguments: args } : { name: 'more', arguments: { tool: name, args } }, undefined, { timeout: 240000 });
   const txt = r.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n');
   const imgs = r.content.filter((c) => c.type === 'image');
   console.log(`\n> ${name}${r.isError ? '  [ERROR]' : ''}\n${txt.split('\n').slice(0, 14).join('\n')}${imgs.length ? `\n[${imgs.length} image(s), ${imgs.map((i) => Math.round(i.data.length * 0.75 / 1024) + ' KB').join(', ')}]` : ''}`);

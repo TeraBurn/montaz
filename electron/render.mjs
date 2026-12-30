@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { loadProject } from '../core/project.mjs';
-import { openEncoder, planExport } from '../core/direct.mjs';
+import { openEncoder, planExport, wholePiece } from '../core/direct.mjs';
 import { createFeed } from '../core/feed.mjs';
 import { ffmpegPath } from '../core/media.mjs';
 import { mixSound } from '../core/mix.mjs';
@@ -266,7 +266,10 @@ export async function runJob(job, baseUrl, token, shown) {
     const stage = await open(job.scale || 1, { fps: job.fps, start: job.start });
     let done = 0;
     try {
-      for (const piece of job.pieces) await drawPiece({ stage, ...piece, start: job.start, fps: job.fps, outW: job.outW, outH: job.outH, job, stop, onFrame: () => ++done % 5 === 0 && status({ state: 'rendering', frame: done }) });
+      for (const piece of job.pieces) {
+        const before = done;
+        await wholePiece(() => drawPiece({ stage, ...piece, start: job.start, fps: job.fps, outW: job.outW, outH: job.outH, job, stop, onFrame: () => ++done % 5 === 0 && status({ state: 'rendering', frame: done }) }), () => (done = before));
+      }
       if (stop.error) throw stop.error;
       status({ state: 'done', progress: 1, frame: done, unverifiedFrames: stage.unverified() || undefined });
     } finally {
@@ -325,10 +328,16 @@ export async function runJob(job, baseUrl, token, shown) {
     };
     const draw = async () => {
       stage = await open(scale, { fps, start });
-      for (const piece of shares[0]) await drawPiece({ stage, ...piece, start, fps, outW, outH, job, stop, onFrame: () => made.drawn++ });
+      for (const piece of shares[0]) {
+        const before = made.drawn;
+        await wholePiece(() => drawPiece({ stage, ...piece, start, fps, outW, outH, job, stop, onFrame: () => made.drawn++ }), () => (made.drawn = before));
+      }
     };
     const copy = async () => {
-      for (const piece of footage) await direct.make(piece, { crf: job.crf, preset: job.preset, stop, onFrame: () => made.footage++ });
+      for (const piece of footage) {
+        const before = made.footage;
+        await wholePiece(() => direct.make(piece, { crf: job.crf, preset: job.preset, stop, onFrame: () => made.footage++ }), () => (made.footage = before));
+      }
     };
     const [, ...results] = await Promise.all([
       Promise.all([shares.length && draw().catch(failed), copy().catch(failed), mix().catch(failed)]),

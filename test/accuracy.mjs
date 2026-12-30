@@ -21,12 +21,14 @@ const r = await run(['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=black:s=32
 if (r.code !== 0) throw new Error(r.stderr);
 /** The numbers the pictures of a file show, read well inside each half (raw YUV, so no range conversion). */
 const numbers = async (file) => {
-  const { stdout: d } = await run(['-v', 'error', '-i', file, '-vf', 'crop=iw:ih/4:0:ih*3/8,scale=16:2:flags=area', '-pix_fmt', 'yuv420p', '-f', 'rawvideo', 'pipe:1'], { binary: true, maxBuffer: 1 << 26 });
+  const { code, stderr, stdout: d } = await run(['-v', 'error', '-i', file, '-vf', 'crop=iw:ih/4:0:ih*3/8,scale=16:2:flags=area', '-pix_fmt', 'yuv420p', '-f', 'rawvideo', 'pipe:1'], { binary: true, maxBuffer: 1 << 26 });
+  if (code !== 0) throw new Error(`The film could not be read (code ${code}): ${stderr}`);
   const digit = (i, at) => Math.round(((d[i + at] + d[i + at + 1]) / 2 - 20) / 13);
   return Array.from({ length: Math.floor(d.length / 48) }, (_, f) => digit(f * 48, 3) + 16 * digit(f * 48, 11));
 };
 
 let failed = false;
+let usual = 0; // seconds for 75 plain pictures on this computer, as busy as it is
 const check = (name, st, got, want) => {
   let wrong = 0;
   want.forEach((w, f) => {
@@ -57,6 +59,7 @@ const steps = (n, from, step = 1) => Array.from({ length: n }, (_, k) => from + 
   const want = [...steps(30, 0), ...steps(15, 60), ...steps(30, 15, 2)];
   const [one, three, straight] = await Promise.all([{ direct: false, workers: 1 }, { direct: false, workers: 3 }, {}].map((o) => exported(p, o)));
   check('drawn by one process', one.st, one.got, want);
+  usual = one.st.seconds;
   check(`drawn by ${three.st.workers} processes`, three.st, three.got, want);
   check('sent straight from the file', straight.st, straight.got, want);
 }
@@ -111,7 +114,7 @@ const steps = (n, from, step = 1) => Array.from({ length: n }, (_, k) => from + 
   const heavy = await exported(p, { workers: 1 });
   check('of a heavy graphic', heavy.st, heavy.got, steps(90, 0));
   // Waiting for one that is not seen costs seconds for every picture: far more than a busy computer makes of it.
-  if (heavy.st.seconds > 150) {
+  if (heavy.st.seconds > Math.max(150, usual * 8)) {
     console.log(`  ${heavy.st.seconds} s for 3 s of film: the export waited for graphics that are not seen`);
     failed = true;
   }

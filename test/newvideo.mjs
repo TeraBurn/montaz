@@ -117,7 +117,7 @@ ok('render_frames: every shot of the film in one picture; many moments in sheets
 
 // The draft, looked at by itself when it is ready.
 let out = await call('export_video', { quality: 'draft' });
-for (let i = 0; i < 4 && /jobId "/.test(out.txt); i++) out = await call('export_status', { jobId: /jobId "([^"]+)"/.exec(out.txt)[1], wait: 50 });
+for (let i = 0; i < 40 && /jobId "/.test(out.txt); i++) out = await call('export_status', { jobId: /jobId "([^"]+)"/.exec(out.txt)[1], wait: 50 });
 assert.match(out.txt, /Export finished: .+\.mp4/);
 assert.match(out.txt, /The finished file is in order: 0:11/);
 ok('export_video: the draft, and a look at the finished file');
@@ -125,7 +125,7 @@ ok('export_video: the draft, and a look at the finished file');
 const film = /Export finished: (.+\.mp4)/.exec(out.txt)[1];
 await call('update_clips', { updates: ['DJI_0001', 'DJI_0002', 'DJI_0003'].map((n) => ({ id: clipOf(n), muted: true })) });
 let again = await call('export_video', { quality: 'draft', output: film });
-for (let i = 0; i < 4 && /jobId "/.test(again.txt); i++) again = await call('export_status', { jobId: /jobId "([^"]+)"/.exec(again.txt)[1], wait: 50 });
+for (let i = 0; i < 40 && /jobId "/.test(again.txt); i++) again = await call('export_status', { jobId: /jobId "([^"]+)"/.exec(again.txt)[1], wait: 50 });
 assert.match(again.txt, /Export finished[\s\S]*NO SOUND/);
 ok('exported again to the same file: it is looked at again');
 

@@ -130,6 +130,25 @@ console.log('2. the same picture both ways');
   console.log('   and drawn without a graphics card');
   clips.forEach(([name], k) => compare(z, name, k));
 }
+console.log('3. a film that is cut short is never taken for a whole one');
+{
+  const { openEncoder, wholePiece } = await import('../core/direct.mjs');
+  const stop = { error: null, kill: [] };
+  let tries = 0;
+  // The first `short` tries lose the pipe after 7 of 30 pictures: FFmpeg takes that for the end and is content.
+  const piece = (short) => async () => {
+    const cut = tries++ < short;
+    const out = openEncoder({ file: path.join(tmp, 'piece.mp4'), width: 64, height: 36, pixFmt: 'yuv420p', outW: 64, outH: 36, fps: 30, frames: 30, stop });
+    for (let i = 0; i < (cut ? 7 : 30); i++) await out.write(Buffer.alloc(64 * 36 * 1.5, i * 8));
+    await out.end();
+  };
+  let undone = 0;
+  await wholePiece(piece(1), () => undone++);
+  ok(tries === 2 && undone === 1, 'cut short once: made again');
+  tries = 0;
+  const said = await wholePiece(piece(2), () => {}).then(() => '', (e) => e.message);
+  ok(tries === 2 && /cut short \(7 of 30 pictures\)/.test(said), `cut short twice: ${said}`);
+}
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log('\nFootage goes straight to the encoder where it can, and looks the same.');
 process.exit(0);

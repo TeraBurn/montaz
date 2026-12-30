@@ -19,17 +19,20 @@ import { fileTime } from '../shared/speed.js';
  * cancelled or fails: { error, kill }.
  */
 export function openEncoder({ file, width, height, pixFmt, outW, outH, fps, frames, crf = 18, preset = 'medium', stop }) {
-  const args = ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', pixFmt, '-s', `${width}x${height}`, '-r', String(fps), '-i', 'pipe:0'];
+  const args = ['-y', '-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1', '-f', 'rawvideo', '-pix_fmt', pixFmt, '-s', `${width}x${height}`, '-r', String(fps), '-i', 'pipe:0'];
   // BT.709, and it says so in the file: left to itself FFmpeg writes BT.601, which players show with other colours.
   if (pixFmt !== 'yuv420p') args.push('-vf', `scale=${outW}:${outH}:flags=${width !== outW || height !== outH ? 'lanczos' : 'bicubic'}:in_range=pc:out_range=tv:out_color_matrix=bt709,format=yuv420p`);
   args.push('-c:v', 'libx264', '-preset', preset, '-crf', String(crf), '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv');
   args.push('-r', String(fps), '-frames:v', String(frames), file);
-  const ff = spawn(ffmpegPath(), args, { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
+  const ff = spawn(ffmpegPath(), args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
   giveWay(ff);
   let errors = '';
   let gone = false;
+  let broken = null; // the pipe to it failed
+  let told = '';
+  ff.stdout.on('data', (d) => (told = (told + d).slice(-2000)));
   ff.stderr.on('data', (d) => (errors = (errors + d).slice(-2000)));
-  ff.stdin.on('error', () => {}); // it went away: `closed` tells why
+  ff.stdin.on('error', (e) => (broken ??= e)); // it went away: `closed` tells why
   const closed = new Promise((res) => {
     ff.on('error', (e) => ((gone = true), (errors += e.message), res(-1)));
     ff.on('close', (code) => ((gone = true), res(code)));
@@ -38,18 +41,37 @@ export function openEncoder({ file, width, height, pixFmt, outW, outH, fps, fram
   return {
     /** False when the encoder has gone: there is no use in going on. */
     async write(buf) {
-      if (gone) return false;
+      if (gone || broken) return false;
       // The next picture is made while FFmpeg takes this one; wait only when three are queued.
-      ff.stdin.write(buf);
-      if (ff.stdin.writableLength > 3 * buf.length) await Promise.race([once(ff.stdin, 'drain'), closed]);
-      return !gone;
+      const full = !ff.stdin.write(buf); // only then it says when there is room again
+      if (full && ff.stdin.writableLength > 3 * buf.length) await Promise.race([once(ff.stdin, 'drain').catch(() => {}), closed]);
+      return !gone && !broken;
     },
     async end() {
       ff.stdin.end();
       const code = await closed;
-      if (code !== 0 && !stop.error) throw new Error(`FFmpeg failed while encoding (code ${code}, frames ${width}x${height}): ${errors.slice(-600)}`);
+      if (stop.error) return;
+      if (code !== 0) throw Object.assign(new Error(`FFmpeg failed while encoding (code ${code}, frames ${width}x${height}): ${errors.slice(-600) || broken?.message || ''}`), { short: !!broken });
+      // When the pipe breaks, FFmpeg takes it for the end of the film and is content: only the count tells.
+      const written = Number(told.match(/frame=\s*(\d+)/g)?.at(-1).slice(6) || 0);
+      if (broken || written !== frames) throw Object.assign(new Error(`A part of the film was cut short (${written} of ${frames} pictures${broken ? `, ${broken.message}` : ''}). Export it again.`), { short: true });
     },
   };
+}
+
+/**
+ * Makes a piece of the export, and once more when it was cut short (a computer with too much to do). `undo` takes back
+ * what the first try has counted.
+ */
+export async function wholePiece(make, undo) {
+  try {
+    await make();
+  } catch (e) {
+    if (!e.short) throw e;
+    console.log(e.message, 'Once more.');
+    undo();
+    await make();
+  }
 }
 
 /** Filters that do what the page does with a clip's colour correction. Tables are written to `dir`, if there is one. */
