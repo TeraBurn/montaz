@@ -110,7 +110,8 @@ const steps = (n, from, step = 1) => Array.from({ length: n }, (_, k) => from + 
   store.saveProject(p);
   const heavy = await exported(p, { workers: 1 });
   check('of a heavy graphic', heavy.st, heavy.got, steps(90, 0));
-  if (heavy.st.seconds > 40) {
+  // Waiting for one that is not seen costs seconds for every picture: far more than a busy computer makes of it.
+  if (heavy.st.seconds > 150) {
     console.log(`  ${heavy.st.seconds} s for 3 s of film: the export waited for graphics that are not seen`);
     failed = true;
   }

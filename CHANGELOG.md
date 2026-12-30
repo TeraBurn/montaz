@@ -10,6 +10,7 @@
 
 **Mended**
 - Graphics that take long to draw were exported one picture late, and empty at their start. The exporter now waits until each moment has really been shown.
+- On a busy computer a graphic could be missing from an export, and nothing said so: the exporter gave up waiting after 5 seconds, and a graphic that had started anew was now and then never shown.
 - A graphic wholly outside the picture, or not visible yet, held up every picture of the export for seconds.
 - The fonts of Montaz (Manrope, Commissioner, Inter…) now really reach HTML graphics.
 - A place name with HTML in it could break the map.

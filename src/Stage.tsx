@@ -222,6 +222,10 @@ interface GraphicState {
   sent: number;
   acked: number;
   last: { t: number; duration: number } | null;
+  /** It did not answer in all the time it was given: the export goes on without waiting so long again. */
+  silent?: boolean;
+  /** Has the frame made anew. */
+  remake?: () => void;
 }
 const graphics = new Map<string, GraphicState>();
 
@@ -232,16 +236,34 @@ function postSeek(id: string) {
   g.win.postMessage({ type: 'montaz:seek', id, seq: g.sent, t: g.last.t, duration: g.last.duration }, '*');
 }
 
+/** Whether anything of a graphic is seen now; `marks`: whether one of the dots it is watched by is (see SHOWN). */
+function inPicture(el: HTMLElement, stage: HTMLElement, marks = false) {
+  if (el.closest<HTMLElement>('[style*="opacity: 0;"]')) return false;
+  const box = el.getBoundingClientRect();
+  const all = stage.getBoundingClientRect();
+  const inside = (from: number, size: number, a: number, b: number) =>
+    marks ? [0.03, 0.5, 0.97].some((p) => from + p * size > a && from + p * size < b - 4) : from + size > a && from < b;
+  return inside(box.left, box.width, all.left, all.right) && inside(box.top, box.height, all.top, all.bottom);
+}
+
 if (typeof window !== 'undefined') {
   window.addEventListener('message', (e) => {
     const m = e.data;
     if (!m || typeof m !== 'object' || typeof m.id !== 'string') return;
     const g = graphics.get(m.id);
-    if (!g) return;
+    if (!g || e.source !== g.win) return; // a frame that has been replaced may still speak
     if (m.type === 'montaz:ready') {
       g.ready = true;
       postSeek(m.id);
-    } else if (m.type === 'montaz:ack') g.acked = Math.max(g.acked, m.seq);
+    } else if (m.type === 'montaz:again') g.remake?.();
+    else if (m.type === 'montaz:ack') {
+      // It has drawn, but the browser never showed it, though it is in the picture: a new frame is.
+      const stage = document.getElementById('stage');
+      const el = m.seen === false && stage ? stage.querySelector<HTMLElement>(`[data-graphic-active="${CSS.escape(m.id)}"]`) : null;
+      if (el && g.remake && inPicture(el, stage!, true)) return g.remake();
+      g.acked = Math.max(g.acked, m.seq);
+      g.silent = false;
+    }
   });
 }
 
@@ -329,23 +351,24 @@ function useFontCss(html: string) {
 // A graphic lives in a process of its own, so the exporter has to know when a moment of it has reached the screen: a
 // heavy one gets there well after its script has run, and an export that did not wait showed it one picture late. A
 // few marks go into the page with every moment, dots nobody can see, and the browser reports when one was shown (Element
-// Timing). They are spread out, because a graphic can lie partly outside the picture. Where no report comes it goes on
-// after half a second.
-const SHOWN = `var mark=null,marks=0,waiting=null,tells=false;
-try{new PerformanceObserver(function(l){l.getEntries().forEach(function(e){if(waiting&&e.identifier===waiting.name){var w=waiting;waiting=null;clearTimeout(w.timer);w.go();}});}).observe({type:'element'});tells=true;}catch(e){}
+// Timing). They are spread out, because a graphic can lie partly outside the picture. On a busy computer the report can
+// take seconds; where none came in that time (all the marks are outside) the next moments wait for one only briefly.
+const SHOWN = `var mark=null,marks=0,waiting=null,tells=false,patience=8000;
+try{new PerformanceObserver(function(l){l.getEntries().forEach(function(e){if(waiting&&e.identifier===waiting.name){var w=waiting;waiting=null;patience=8000;clearTimeout(w.timer);w.go(true);}});}).observe({type:'element'});tells=true;}catch(e){}
 function shown(go){
-  if(!tells){requestAnimationFrame(function(){requestAnimationFrame(function(){requestAnimationFrame(go);});});return;}
+  if(!tells){requestAnimationFrame(function(){requestAnimationFrame(function(){requestAnimationFrame(function(){go(true);});});});return;}
   if(waiting)clearTimeout(waiting.timer);
   var name='montaz-'+(++marks),e=document.createElement('montaz-marks');e.style.cssText='all:initial';
   for(var i=0;i<9;i++){var o=document.createElement('montaz-mark');o.setAttribute('elementtiming',name);o.textContent='.';
     o.style.cssText='all:initial;position:fixed;left:'+(3+i%3*47)+'%;top:'+(3+Math.floor(i/3)*47)+'%;font:4px/4px sans-serif;color:rgba(0,0,0,.004);pointer-events:none';e.appendChild(o);}
   if(mark)mark.remove();document.body.appendChild(mark=e);
-  waiting={name:name,go:go,timer:setTimeout(function(){waiting=null;go();},500)};}`;
+  waiting={name:name,go:go,timer:setTimeout(function(){waiting=null;patience=300;go(false);},patience)};}`;
 // In the window nothing waits for the answer.
 const NOT_WAITED = 'function shown(go){requestAnimationFrame(go);}';
 const exporting = () => document.body.classList.contains('render');
 
-const runtime = (id: string) => `<script>(function(){
+/** `again`: whether the frame may ask to be made anew. */
+const runtime = (id: string, again: boolean) => `<script>(function(){
 var dur=0;
 function apply(t){
   var r=document.documentElement;r.style.setProperty('--t',t);r.style.setProperty('--duration',dur);r.style.setProperty('--progress',dur?t/dur:0);
@@ -355,11 +378,12 @@ function apply(t){
 }
 ${exporting() ? SHOWN : NOT_WAITED}
 window.addEventListener('message',function(e){var m=e.data;if(!m||m.type!=='montaz:seek')return;dur=m.duration;apply(m.t);
-  shown(function(){parent.postMessage({type:'montaz:ack',id:${JSON.stringify(id)},seq:m.seq},'*');});});
+  shown(function(seen){parent.postMessage({type:'montaz:ack',id:${JSON.stringify(id)},seq:m.seq,seen:seen!==false},'*');});});
 // A frame made before the page was laid out can run its scripts at size 0 (the exporter's first frame): drawings
-// sized from innerWidth then stay empty. Start such a frame once more, now that it has a size (window.name survives).
+// sized from innerWidth then stay empty. Montaz makes a new frame in place of such a one. It must not reload itself:
+// about 1 in 20 that did was never shown by the browser again.
 var w0=innerWidth;
-function ready(){if(!w0&&window.name!=='montaz-again'){if(!innerWidth){requestAnimationFrame(ready);return;}window.name='montaz-again';location.reload();return;}
+function ready(){if(!w0&&${again}){if(!innerWidth){requestAnimationFrame(ready);return;}parent.postMessage({type:'montaz:again',id:${JSON.stringify(id)}},'*');return;}
   var go=function(){apply(0);parent.postMessage({type:'montaz:ready',id:${JSON.stringify(id)}},'*');};
   // Embedded fonts (maps, titles) must be in before the first frame is measured and drawn.
   if(document.fonts&&document.fonts.ready)document.fonts.ready.then(go,go);else go();}
@@ -371,14 +395,14 @@ if(document.readyState==='complete')ready();else window.addEventListener('load',
 const GRAPHIC_CSP =
   "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline' https: data:; img-src data: blob: https:; font-src data: https:; media-src data: blob: https:; connect-src 'none'; form-action 'none'\">";
 
-function graphicDoc(id: string, html: string, fonts = '') {
+function graphicDoc(id: string, html: string, fonts = '', again = false) {
   const base = (fonts ? `<style>${fonts}</style>` : '') + '<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}*{box-sizing:border-box}</style>';
   if (/<html[\s>]/i.test(html)) {
     const own = fonts ? `<style>${fonts}</style>` : '';
     let doc = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => m + GRAPHIC_CSP + own) : html.replace(/<html[^>]*>/i, (m) => m + '<head>' + GRAPHIC_CSP + own + '</head>');
-    return /<\/body>/i.test(doc) ? doc.replace(/<\/body>/i, runtime(id) + '</body>') : doc + runtime(id);
+    return /<\/body>/i.test(doc) ? doc.replace(/<\/body>/i, runtime(id, again) + '</body>') : doc + runtime(id, again);
   }
-  return `<!doctype html><html><head><meta charset="utf-8">${GRAPHIC_CSP}${base}</head><body>${html}${runtime(id)}</body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8">${GRAPHIC_CSP}${base}</head><body>${html}${runtime(id, again)}</body></html>`;
 }
 
 /** A graphic at a moment of its clip. Until its fonts are read nothing is drawn; the export waits meanwhile (data-graphic-active). */
@@ -392,11 +416,12 @@ export function GraphicEl(props: { clip: Clip; local: number; width: number; hei
 
 function GraphicFrame({ clip, local, width, height, source, fonts }: { clip: Clip; local: number; width: number; height: number; source: string; fonts: string }) {
   const ref = useRef<HTMLIFrameElement>(null);
-  const doc = useMemo(() => graphicDoc(clip.id, source, fonts), [clip.id, source, fonts]);
+  const [made, setMade] = useState(0); // how many times the frame was made anew
+  const doc = useMemo(() => graphicDoc(clip.id, source, fonts, made < 4), [clip.id, source, fonts, made < 4]);
   useLayoutEffect(() => {
-    graphics.set(clip.id, { win: null, ready: false, sent: 0, acked: 0, last: null });
+    graphics.set(clip.id, { win: null, ready: false, sent: 0, acked: 0, last: null, remake: made < 4 ? () => setMade(made + 1) : undefined });
     return () => void graphics.delete(clip.id);
-  }, [clip.id, doc]);
+  }, [clip.id, doc, made]);
   useLayoutEffect(() => {
     const g = graphics.get(clip.id);
     if (!g) return;
@@ -405,7 +430,7 @@ function GraphicFrame({ clip, local, width, height, source, fonts }: { clip: Cli
     postSeek(clip.id);
   });
   // colorScheme matches the frame's own (light) document; with a mismatch Chromium gives the frame an opaque background.
-  return <iframe ref={ref} srcDoc={doc} sandbox="allow-scripts" referrerPolicy="no-referrer" data-graphic={clip.id} style={{ width, height, border: 0, display: 'block', pointerEvents: 'none', background: 'transparent', colorScheme: 'light' }} />;
+  return <iframe key={made} ref={ref} srcDoc={doc} sandbox="allow-scripts" referrerPolicy="no-referrer" data-graphic={clip.id} style={{ width, height, border: 0, display: 'block', pointerEvents: 'none', background: 'transparent', colorScheme: 'light' }} />;
 }
 
 // ---------- Lottie animations (drawn by lottie-web in the same sandboxed frame, scrubbed by time) ----------
@@ -996,18 +1021,24 @@ export async function settle() {
   stage.querySelectorAll<HTMLImageElement>('img').forEach((img) => {
     waits.push(until(() => !img.dataset.grading && img.complete, 20000).then(() => img.decode().catch(() => {})));
   });
+  const answered = (id: string) => {
+    const g = graphics.get(id);
+    return !!g && g.ready && g.sent > 0 && g.acked >= g.sent;
+  };
   stage.querySelectorAll<HTMLElement>('[data-graphic-active]').forEach((el) => {
     const id = el.dataset.graphicActive!;
     // Not seen at all at this moment (the first picture of a fade, outside the picture): nothing of it can be late, and
     // the browser draws nothing of a frame outside the picture, so its answer would never come.
-    const box = el.getBoundingClientRect();
-    const all = stage.getBoundingClientRect();
-    if (el.closest<HTMLElement>('[style*="opacity: 0;"]') || box.right <= all.left || box.left >= all.right || box.bottom <= all.top || box.top >= all.bottom) return;
+    if (!inPicture(el, stage)) return;
+    // On a computer with much else to do a graphic can need many seconds to start. Going on without it would leave it
+    // out of the picture and tell nobody.
     waits.push(
-      until(() => {
+      until(() => answered(id), graphics.get(id)?.silent ? 500 : 60000).then((ok) => {
         const g = graphics.get(id);
-        return !!g && g.ready && g.sent > 0 && g.acked >= g.sent;
-      }, 5000),
+        if (ok || !g || g.silent) return;
+        g.silent = true;
+        console.error(`The graphic ${id} did not draw in a minute: it is left out where it does not answer.`);
+      }),
     );
   });
   await Promise.all(waits);
