@@ -4,7 +4,7 @@ Where Montaz is going. Nothing here is a promise of dates; it is the order we th
 
 The guiding idea: **anything a person can do by hand, an AI app can do with a tool, and the other way round**, on the same project file, with every change undoable.
 
-## Done, for the next version
+## Done in 0.10.0
 
 - **Ready graphics**: labels, titles, counter, charts, a map with a route, arrows, icons, film grain, with fields for the words and colours; for people and for AI apps.
 

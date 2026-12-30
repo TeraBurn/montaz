@@ -1,9 +1,9 @@
 # Changelog
 
-## Not released yet
+## 0.10.0
 
 **Ready graphics**
-- A new panel, *Graphics*: 20 pieces that move by themselves, one click each. Name labels, a label with an icon, a place with a pin, three titles and an end card, a counter, a bar chart, a countdown, a list, a map with your route, a hand-drawn arrow and circle, an icon, film grain, a light leak, the marks of an old video camera, cinema bars, confetti. Point at one to see it move.
+- A new panel, *Graphics*: 20 pieces that move by themselves, one click each. Name labels, a label with an icon, a place with a pin, two titles and an end card, a counter, a bar chart, a countdown, a list, a map with your route, a hand-drawn arrow and circle, an icon, film grain, a light leak, the marks of an old video camera, cinema bars, confetti. Point at one to see it move.
 - Their words, colours, letters and size are fields on the right; no code. They fit every shape of video, and long words get smaller instead of leaving the picture. 66 icons to choose from.
 - The map knows about 75 more places, Greek towns and islands and European cities, in Greek and in English. Any other place takes its latitude and longitude after its name.
 - Claude and ChatGPT put them in by themselves (`piece` in `add_clips` and `update_clips`; the guide `graphics` lists them), and are told when a place is not on the map.

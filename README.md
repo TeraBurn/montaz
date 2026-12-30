@@ -34,7 +34,7 @@ You choose what kind of video you want and give a folder. Claude (or ChatGPT) lo
 
 ## What is new
 
-- **Ready graphics** (next version): name labels, titles, an end card, a counter, charts, a map with your route, arrows, film grain. One click, and you write the words.
+- **Ready graphics**: name labels, titles, an end card, a counter, charts, a map with your route, arrows, film grain. One click, and you write the words.
 - **New video with AI**: choose the kind, drop the folder, press *Open in Claude* or *Open in ChatGPT*.
 - **ChatGPT** can drive Montaz too, with the same tools.
 - **Computer** says what your computer has and how long an export will take on it, before you start.
@@ -163,7 +163,7 @@ The exporter renders the same React stage as the preview in an offscreen window 
 **Κατέβασμα:** από τα [Releases](https://github.com/TeraBurn/montaz/releases). Στα Windows το `Montaz-Setup-…-x64.exe` (διπλό κλικ, χωρίς δικαιώματα διαχειριστή) ή το zip χωρίς εγκατάσταση. Στο Mac το `.dmg` (Apple Silicon). Επειδή η έκδοση για Windows δεν έχει ακόμη ψηφιακή υπογραφή, τα Windows δείχνουν μπλε προειδοποίηση: «Περισσότερες πληροφορίες» → «Εκτέλεση οπωσδήποτε». Στο Mac ανοίγει κανονικά: από την 0.5.2 είναι υπογεγραμμένο και ελεγμένο από την Apple.
 
 **Τι νέο υπάρχει:**
-- **Έτοιμα γραφικά** (στην επόμενη έκδοση): ταμπέλες, τίτλοι, κάρτα τέλους, μετρητής, γραφήματα, χάρτης με τη διαδρομή σου, βέλη, κόκκος φιλμ. Ένα κλικ, και γράφεις τα λόγια σου.
+- **Έτοιμα γραφικά** (καρτέλα *Γραφικά*): ταμπέλες, τίτλοι, κάρτα τέλους, μετρητής, γραφήματα, χάρτης με τη διαδρομή σου, βέλη, κόκκος φιλμ. Ένα κλικ, και γράφεις τα λόγια σου.
 - **Νέο βίντεο με AI:** διαλέγεις το είδος (κυνήγι, ψάρεμα, οικογένεια, ταξίδι, γιορτή, σπορ, ομιλία στην κάμερα, Short με αφήγηση, φωτογραφίες, διαφήμιση), ρίχνεις τον φάκελο και πατάς *Άνοιγμα στο Claude* ή *Άνοιγμα στο ChatGPT*. Το Montaz εξηγεί στο AI πώς φτιάχνεται τέτοιο βίντεο, οπότε δεν το γράφεις κάθε φορά. Όσα σου αρέσουν πάντα τα γράφεις μία φορά, και μένουν μόνο στον υπολογιστή σου.
 - **Και με ChatGPT:** δουλεύει με την εφαρμογή του ChatGPT για υπολογιστή, με τα ίδια εργαλεία.
 - **Όλος ο φάκελος με μία κίνηση:** το AI βλέπει όλα τα πλάνα σε φύλλα με εικόνες, με ημερομηνία, διάρκεια και κάμερα, και ποια είναι σκοτεινά, κουνημένα, χωρίς ήχο ή διπλά.
