@@ -4,6 +4,10 @@ Where Montaz is going. Nothing here is a promise of dates; it is the order we th
 
 The guiding idea: **anything a person can do by hand, an AI app can do with a tool, and the other way round**, on the same project file, with every change undoable.
 
+## Done, for the next version
+
+- **Ready graphics**: labels, titles, counter, charts, a map with a route, arrows, icons, film grain, with fields for the words and colours; for people and for AI apps.
+
 ## Done in 0.9.1
 
 - **New video with AI**: ready commands for each kind of video (hunting, family, trip…), with your own wishes kept on your computer.
@@ -76,7 +80,7 @@ The guiding idea: **anything a person can do by hand, an AI app can do with a to
 - `reformat_project`: one tool call makes 9:16, 1:1 and 16:9 versions with re-framing and caption positions adjusted.
 - Watch folder: new recordings are imported, cleaned (silences, filler words), captioned and exported as drafts.
 - Chapters, a title, a description and hashtags from the transcript; a thumbnail export (PNG of any frame).
-- Templates and a brand kit: fonts, colours, logo, intro and outro, saved once and used by every project.
+- Templates and a brand kit (also as the colours and letters of the ready graphics): fonts, colours, logo, intro and outro, saved once and used by every project.
 
 **Export and sharing**
 - Export presets (fast / balanced / best) plus custom resolution, frame rate, bitrate and a time range.

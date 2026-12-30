@@ -34,6 +34,7 @@ You choose what kind of video you want and give a folder. Claude (or ChatGPT) lo
 
 ## What is new
 
+- **Ready graphics** (next version): name labels, titles, an end card, a counter, charts, a map with your route, arrows, film grain. One click, and you write the words.
 - **New video with AI**: choose the kind, drop the folder, press *Open in Claude* or *Open in ChatGPT*.
 - **ChatGPT** can drive Montaz too, with the same tools.
 - **Computer** says what your computer has and how long an export will take on it, before you start.
@@ -123,7 +124,7 @@ The key stays in `~/.montaz/config.json` on your computer and is never shown to 
 | Captions | From word-level transcripts (free on your computer with whisper.cpp, or ElevenLabs); follow every cut; 10 styles; edit a line by double-clicking it |
 | Subtitle files | Export SRT, WebVTT, plain text; import SRT/VTT as editable clips; optional `.srt` next to every export |
 | Clean-up | Remove silences, cut mistakes from the transcript; find and remove background noise (hum, hiss, fans, wind, clicks) in one click, or keep only the voice with ElevenLabs |
-| Motion graphics | HTML/CSS written by the AI (or you), and Lottie animations (.json, .lottie); scrubbed in sync with the timeline, sandboxed |
+| Motion graphics | 20 ready ones (labels, titles, counter, charts, route map, arrows, film grain…) with fields for words and colours; HTML/CSS written by the AI (or you), and Lottie animations (.json, .lottie); scrubbed in sync with the timeline, sandboxed |
 | Whole videos | A story in scenes from a narration, subtitles and pictures; looks you can save (your brand, colours, closing card); a map, cards, gauges, ready drawings |
 | Languages | The same video again in another language, with the same voice |
 | Checks | The timeline (empty moments, the same shot twice, cut sentences, soft or jerky pictures, texts too short to read), layout (texts out of frame, overlaps), voice (cuts, question-like endings, clicks, loudness), stills per shot or sentence |
@@ -162,6 +163,7 @@ The exporter renders the same React stage as the preview in an offscreen window 
 **Κατέβασμα:** από τα [Releases](https://github.com/TeraBurn/montaz/releases). Στα Windows το `Montaz-Setup-…-x64.exe` (διπλό κλικ, χωρίς δικαιώματα διαχειριστή) ή το zip χωρίς εγκατάσταση. Στο Mac το `.dmg` (Apple Silicon). Επειδή η έκδοση για Windows δεν έχει ακόμη ψηφιακή υπογραφή, τα Windows δείχνουν μπλε προειδοποίηση: «Περισσότερες πληροφορίες» → «Εκτέλεση οπωσδήποτε». Στο Mac ανοίγει κανονικά: από την 0.5.2 είναι υπογεγραμμένο και ελεγμένο από την Apple.
 
 **Τι νέο υπάρχει:**
+- **Έτοιμα γραφικά** (στην επόμενη έκδοση): ταμπέλες, τίτλοι, κάρτα τέλους, μετρητής, γραφήματα, χάρτης με τη διαδρομή σου, βέλη, κόκκος φιλμ. Ένα κλικ, και γράφεις τα λόγια σου.
 - **Νέο βίντεο με AI:** διαλέγεις το είδος (κυνήγι, ψάρεμα, οικογένεια, ταξίδι, γιορτή, σπορ, ομιλία στην κάμερα, Short με αφήγηση, φωτογραφίες, διαφήμιση), ρίχνεις τον φάκελο και πατάς *Άνοιγμα στο Claude* ή *Άνοιγμα στο ChatGPT*. Το Montaz εξηγεί στο AI πώς φτιάχνεται τέτοιο βίντεο, οπότε δεν το γράφεις κάθε φορά. Όσα σου αρέσουν πάντα τα γράφεις μία φορά, και μένουν μόνο στον υπολογιστή σου.
 - **Και με ChatGPT:** δουλεύει με την εφαρμογή του ChatGPT για υπολογιστή, με τα ίδια εργαλεία.
 - **Όλος ο φάκελος με μία κίνηση:** το AI βλέπει όλα τα πλάνα σε φύλλα με εικόνες, με ημερομηνία, διάρκεια και κάμερα, και ποια είναι σκοτεινά, κουνημένα, χωρίς ήχο ή διπλά.

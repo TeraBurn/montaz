@@ -15,6 +15,8 @@ import * as eleven from '../core/elevenlabs.mjs';
 import * as jobs from '../core/render-client.mjs';
 import * as m from '../shared/model.js';
 import * as subs from '../shared/subtitles.js';
+import { pieceList } from '../shared/graphics.js';
+import { problemText } from '../shared/graphics-draw.js';
 import * as bundle from '../core/bundle.mjs';
 import * as looks from '../core/looks.mjs';
 import { listMaterial, localTime, placeAndRest, resolvePath } from '../core/paths.mjs';
@@ -64,7 +66,7 @@ How to work
 2. You cannot see or hear files: survey_footage for a folder, look_at_media for one file, more → transcribe / get_transcript for speech. After changes, render_frames with sheet:true (all moments in one picture).
 3. Batch: add_clips / update_clips take many items. "word" starts a clip when a word is spoken. Text "preset" takes the project's styles (label, headline, name…). Clips of one group (an end card) move together.
 4. Speech: cut with more → cut_ranges (keeps everything in sync) or remove_silences; captions come from transcripts: more → set_captions.
-5. A "graphic" clip has "html": a transparent frame of the canvas' size, vw/vh units, CSS animations with fill-mode both, or window.onFrame = (t, duration) => {}. No timers or requestAnimationFrame.
+5. A "graphic" clip is a ready "piece" (label, title, end card, counter, chart, route map, arrow…: guide graphics) or your own "html": a transparent frame of the canvas' size, vw/vh units, CSS animations with fill-mode both, or window.onFrame = (t, duration) => {}. No timers or requestAnimationFrame.
 6. check_video before you show or export; export_video renders the MP4, export_status follows it.
 7. Every change is a version marked "AI" (more → restore_version undoes it). Tell the person what you changed, in their language and plain words.`;
 
@@ -158,7 +160,7 @@ const clipLine = (c) => `${c.id} (${c.type}) ${c.start}→${r2(m.clipEnd(c))}s`;
 /** Clips in a line each, with what they show: the file's number (or name) and second, or the text. */
 function clipLines(p, clips) {
   const numbers = numbersIn(p);
-  const what = (c) => (c.type === 'text' ? JSON.stringify(c.text.length > 40 ? c.text.slice(0, 40) + '…' : c.text) : c.assetId ? `${numbers.get(c.assetId) || p.assets[c.assetId]?.name}${m.isMedia(c) ? ` from ${r2(c.in || 0)}` : ''}` : '');
+  const what = (c) => (c.type === 'text' ? JSON.stringify(c.text.length > 40 ? c.text.slice(0, 40) + '…' : c.text) : c.piece ? `${c.piece.id}${c.piece.title ? ` ${JSON.stringify(c.piece.title)}` : ''}` : c.assetId ? `${numbers.get(c.assetId) || p.assets[c.assetId]?.name}${m.isMedia(c) ? ` from ${r2(c.in || 0)}` : ''}` : '');
   return clips.map((c) => `- ${clipLine(c)} ${what(c)}`.trimEnd()).join('\n');
 }
 const rippleArg = z.union([z.boolean(), z.literal('all')]);
@@ -461,6 +463,7 @@ const clipProps = {
   dashed: z.boolean().optional(),
   loop: z.boolean().optional().describe('Lottie: replay when longer.'),
   transition: z.union([z.string(), z.object({ kind: z.string(), duration: z.number().optional() })]).nullable().optional().describe('Into this clip from the one ending where it starts (same track), which runs on underneath for that long, past its cut: crossfade, dip (black), dip-white, slide-*/wipe-* (left|right|up|down), zoom. Or {kind, duration} (0.5 s); null removes.'),
+  piece: z.record(z.string(), z.any()).optional().describe('Ready graphic: {id, …fields}, see guide graphics.'),
   html: z.string().optional().describe('type graphic: HTML/CSS drawn over the canvas.'),
   name: z.string().optional(),
 };
@@ -473,6 +476,13 @@ function checkStyle(st, where) {
 }
 
 const updateShape = z.object({ id: z.string(), track: z.string().optional(), assetId: z.string().optional(), before: z.string().optional(), ...clipProps, start: z.number().optional(), motion: motionShape.nullable().optional(), group: z.string().optional() }).strict();
+
+/** A ready graphic that would not show what is meant (a place the map does not know, no words) is refused, with the reason. */
+function wellDrawn(clip) {
+  const wrong = clip.piece && problemText(clip.piece);
+  if (wrong) throw new Error(wrong);
+  return clip;
+}
 
 tool('add_clips', 'Put clips on the timeline: media from assets (video, audio, image, Lottie), text, or HTML motion graphics. Several at once, in order.', {
   project: projectArg,
@@ -491,10 +501,10 @@ tool('add_clips', 'Put clips on the timeline: media from assets (video, audio, i
   const idOf = new Map([...files.keys()].map((k, i) => [k, imported[i].id]));
   const { p, result } = mutate(id, 'add clips', (p) => clips.map((c) => {
     const { asset, track, word, after, ...rest } = c;
-    if (!asset && !rest.type) throw new Error('Each clip needs an "asset" or a "type" (text, graphic or ring).');
+    if (!asset && !rest.type && !rest.piece) throw new Error('Each clip needs an "asset", a "piece" or a "type" (text, graphic or ring).');
     if (word) rest.start = atWord(p, word, after);
     rest.style = checkStyle(rest.style, 'Clip');
-    return m.addClip(p, { ...rest, assetId: idOf.get(asset) ?? asset }, track);
+    return wellDrawn(m.addClip(p, { ...rest, assetId: idOf.get(asset) ?? asset }, track));
   }));
   return text(`Added ${result.length} clip(s):\n${clipLines(p, result)}`);
 });
@@ -516,6 +526,7 @@ tool('update_clips', 'Change properties of existing clips (timing, position, vol
     const f = m.findClip(p, id);
     const end = f && m.clipEnd(f.clip);
     const c = m.changeClip(p, id, word ? { ...patch, start: atWord(p, word, after) } : patch, { ripple });
+    if (patch.piece) wellDrawn(c);
     if (before) m.orderClip(p, id, before);
     if (before || (ripple === true && Math.abs(m.clipEnd(c) - end) > 0.001)) (from = Math.min(from, end, c.start)), (moved = m.findClip(p, id).track);
     return c;
@@ -1367,14 +1378,14 @@ tool('check_video', 'Check a film before you show or export it: black holes and 
 const GUIDES = {
   speech: 'cleaning up a recording of somebody talking, talk in footage, captions, subtitle files',
   effects: 'slow and fast motion, zoom, repairs, colours, transitions',
-  graphics: 'motion graphics in HTML',
+  graphics: 'the ready graphics (labels, titles, counters, charts, map, marks, grain) and their fields; your own in HTML',
   narration: 'a video from a script, or from a narration with its SRT and pictures',
   stories: 'drawn scenes with make_story; the same video in another language',
   formats: 'vertical from landscape, project files',
 };
 tool('guide', 'How something is done well in Montaz, step by step, with the tools and numbers that work. Read the one you need before you begin.', {
   about: z.enum(Object.keys(GUIDES)).describe(Object.entries(GUIDES).map(([k, v]) => `${k}: ${v}`).join('; ')),
-}, async ({ about }) => text(fs.readFileSync(path.join(APP_ROOT, 'mcp', 'guides', `${about}.md`), 'utf8')), { readOnlyHint: true });
+}, async ({ about }) => text(fs.readFileSync(path.join(APP_ROOT, 'mcp', 'guides', `${about}.md`), 'utf8').replace('{{pieces}}', () => pieceList())), { readOnlyHint: true });
 
 // ---------- project files ----------
 

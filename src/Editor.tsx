@@ -18,6 +18,7 @@ import { GRADE } from '../shared/colour.js';
 import { CLEAN_PRESETS } from '../shared/clean.js';
 import { AiButton } from './Status';
 import { AskPanel } from './Ask';
+import { GraphicsPanel, PieceInspector } from './Graphics';
 import { progressText, readyToTranscribe, useWhisperProgress } from './Transcription';
 
 // ---------- preview ----------
@@ -314,14 +315,6 @@ function MediaPanel({ project }: { project: Project }) {
   );
 }
 
-const SAMPLE_GRAPHIC = `<style>
-  .tag { position:absolute; left:6vw; bottom:24vh; padding:2.4vw 4vw; border-radius:2vw;
-         background:#0e7490; color:#fff; font:700 5vw 'Manrope Variable', system-ui, sans-serif;
-         animation: in .5s cubic-bezier(.2,.9,.3,1.2) both; }
-  @keyframes in { from { opacity:0; transform:translateY(6vh) scale(.9); } }
-</style>
-<div class="tag">Motion graphic</div>`;
-
 function TextPanel() {
   const t = useT();
   const own = useStore((s) => s.project?.styles);
@@ -350,13 +343,6 @@ function TextPanel() {
           );
         })}
       </div>
-      <h4>{t('Motion graphic (HTML)')}</h4>
-      <button className="block" onClick={() => edit((p) => {
-        const c = addClip(p, { type: 'graphic', html: SAMPLE_GRAPHIC, start: getState().time, duration: 4, name: 'Graphic' }, 'V2');
-        setTimeout(() => setState({ selection: [c.id] }));
-      })}>
-        <Icon name="plus" /> {t('Motion graphic (HTML)')}
-      </button>
     </div>
   );
 }
@@ -705,6 +691,8 @@ function Inspector({ project }: { project: Project }) {
           ))}
         </div>
       )}
+      {c.piece && <PieceInspector key={c.id} clip={c} />}
+      {c.piece && <h4>{t('Time')}</h4>}
       <Field label={t('Start')}><Num value={c.start} min={0} onChange={(v) => set({ start: v })} /></Field>
       <Field label={t('Duration')}><Num value={c.duration} min={0.1} onChange={(v) => set({ duration: v })} /></Field>
       {media && <>
@@ -776,7 +764,7 @@ function Inspector({ project }: { project: Project }) {
         <label className="check"><input type="checkbox" checked={!!s.uppercase} onChange={(e) => style({ uppercase: e.target.checked })} /> {t('Capitals')}</label>
         <label className="check"><input type="checkbox" checked={!!s.italic} onChange={(e) => style({ italic: e.target.checked })} /> {t('Italic')}</label>
       </>}
-      {c.type === 'graphic' && <>
+      {c.type === 'graphic' && !c.piece && <>
         <h4>HTML</h4>
         <textarea className="code" rows={14} spellCheck={false} value={c.html} onChange={(e) => set({ html: e.target.value }, 'html')} />
       </>}
@@ -1198,7 +1186,7 @@ export const SHORTCUTS: [string, string][] = [
 
 // ---------- the editor ----------
 
-const PANELS: [string, string, string][] = [['media', 'media', 'Media'], ['text', 'text', 'Text'], ['captions', 'captions', 'Captions'], ['voice', 'voice', 'Voice'], ['ask', 'anim', 'AI'], ['history', 'history', 'History']];
+const PANELS: [string, string, string][] = [['media', 'media', 'Media'], ['text', 'text', 'Text'], ['graphics', 'shapes', 'Graphics'], ['captions', 'captions', 'Captions'], ['voice', 'voice', 'Voice'], ['ask', 'anim', 'AI'], ['history', 'history', 'History']];
 
 export function Editor() {
   const t = useT();
@@ -1259,6 +1247,7 @@ export function Editor() {
           </nav>
           {panel === 'media' && <MediaPanel project={project} />}
           {panel === 'text' && <TextPanel />}
+          {panel === 'graphics' && <GraphicsPanel />}
           {panel === 'captions' && <CaptionsPanel project={project} />}
           {panel === 'voice' && <VoicePanel project={project} />}
           {panel === 'ask' && <AskPanel project={project} />}

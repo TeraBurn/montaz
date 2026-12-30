@@ -3,6 +3,7 @@
 
 import { normalGrade } from './colour.js';
 import { localAt, normalRamp, sourceAt } from './speed.js';
+import { PIECES, normalPiece, pieceDuration } from './graphics.js';
 import { addKey, keysAt, normalKeys, placeKey, shiftKeys, zoomMoment } from './motion.js';
 
 export const FORMATS = {
@@ -262,15 +263,18 @@ export function ensureTrack(p, id, kind) {
     id = prefix + n;
   }
   t = { id, kind, name: id, clips: [] };
+  // From the top down, and a higher number lies above a lower one, in whatever order they come to be.
+  const no = (x) => Number(/^V(\d+)$/.exec(x)?.[1] ?? NaN);
+  const below = p.tracks.findIndex((x) => x.kind !== 'audio' && !(no(x.id) > no(id)));
   if (kind === 'audio') p.tracks.push(t);
-  else p.tracks.unshift(t);
+  else p.tracks.splice(Math.max(0, below), 0, t);
   return t;
 }
 
 export function defaultTrackFor(p, clip) {
   if (clip.type === 'audio') return 'A1';
   if (clip.type === 'video' || clip.type === 'image') return 'V1';
-  return 'V2';
+  return (clip.piece && PIECES[clip.piece.id]?.track) || 'V2';
 }
 
 function sortTrack(track) {
@@ -295,10 +299,19 @@ function clipGrade(p, type, patch, before = null) {
 
 export function normalizeClip(p, clip) {
   const c = { ...clip };
-  c.id = c.id || uid(c.type ? c.type[0] : 'c');
+  c.id = c.id || uid(c.type ? c.type[0] : c.piece ? 'g' : 'c');
   c.start = r3(Math.max(0, Number(c.start) || 0));
   const asset = c.assetId ? p.assets[c.assetId] : null;
   if (c.assetId && !asset) throw new Error(`Unknown asset "${c.assetId}".`);
+  // One of the ready graphics (shared/graphics.js) instead of HTML of its own.
+  if (c.piece != null) {
+    if (c.type && c.type !== 'graphic') throw new Error(`A ready graphic is a graphic clip, not ${c.type}.`);
+    c.type = 'graphic';
+    c.piece = normalPiece(c.piece);
+    delete c.html;
+    c.duration ??= pieceDuration(c.piece);
+    c.name = c.name || PIECES[c.piece.id].name[0];
+  } else delete c.piece;
   if (asset?.type === 'lut') throw new Error(`"${asset.name}" is a LUT (colours for clips), not something to put on the timeline: give it to a clip as grade.lut.`);
   if (asset && !c.type) c.type = asset.type;
   if (!c.type) throw new Error('Clip needs a type.');
@@ -400,6 +413,17 @@ export function updateClip(p, id, patch) {
     // The clip keeps showing the same part of the file, so it gets longer or shorter.
     if (patch.duration === undefined) clip.duration = localAt(clip, out);
   }
+  // A ready graphic takes new words and colours; HTML of its own makes it a graphic like any other.
+  if (patch.piece != null) {
+    if (clip.type !== 'graphic') throw new Error(`A ready graphic is a graphic clip, not ${clip.type}.`);
+    const names = PIECES[clip.piece?.id]?.name;
+    clip.piece = normalPiece(patch.piece, clip.piece);
+    // A count of ten seconds needs ten seconds.
+    if (clip.piece.id === 'countdown' && patch.piece.seconds !== undefined && patch.duration === undefined) clip.duration = pieceDuration(clip.piece);
+    // The clip is called like the piece until somebody names it.
+    if (names?.includes(clip.name) && patch.name === undefined) clip.name = PIECES[clip.piece.id].name[names.indexOf(clip.name)];
+    delete clip.html;
+  } else if (patch.html !== undefined) delete clip.piece;
   if ('points' in patch) {
     clip.points = glowPoints(patch.points);
     if (!clip.points) delete clip.points;
@@ -1167,6 +1191,7 @@ export function describeProject(p, { from = null, to = null, numbers = null } = 
       if (isMedia(c) && (c.volume !== 1 || c.muted)) bits.push(c.muted ? 'muted' : `vol=${c.volume}`);
       if (c.duck != null) bits.push(`duck=${c.duck} under speech`);
       if (c.type === 'text') bits.push(`text=${JSON.stringify(c.text)}`);
+      if (c.piece) bits.push(`piece=${brief ? c.piece.id : JSON.stringify(c.piece)}`);
       if (c.type !== 'audio' && (c.x !== 0.5 || c.y !== 0.5 || c.scale !== 1)) bits.push(`pos=(${c.x},${c.y}) scale=${c.scale}`);
       if (c.motion) bits.push(c.motion.keys && !brief ? `motion(${c.type === 'video' ? 'source s' : 's into clip'}:x,y,scale)=${c.motion.keys.map((k) => `${k.at}:${k.x},${k.y},${k.scale}`).join(' ')}` : 'motion');
       if (c.grade) bits.push(brief ? 'graded' : `grade=${JSON.stringify(c.grade).replace(/"/g, '')}`);

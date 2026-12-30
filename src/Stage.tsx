@@ -7,6 +7,7 @@ import lottieSource from 'lottie-web/build/player/lottie_light.min.js?raw';
 import { loadLut, looks, paintNow, useGradedPicture, type Look } from './colour';
 import { askAhead, drawFed, useFeedPlan } from './feed';
 import { fileTime, speedAtSource } from '../shared/speed.js';
+import { pieceHtml } from '../shared/graphics-draw.js';
 import type { Asset, Clip, Project } from './types';
 import { captionLines, duckGain, findClip, pictureRect, speechRanges, swimAt, trackTransitions, transformAt, transitionLook, unit, upper } from '../shared/model.js';
 
@@ -244,6 +245,106 @@ if (typeof window !== 'undefined') {
   });
 }
 
+// The fonts of Montaz for a graphic that names them: the frame may not load anything from Montaz itself, so the files
+// its letters need travel inside it. Those that bring their own rules (the maps of stories) are left as they are.
+const OWN_FONTS = /(Inter|Manrope|Roboto Condensed|Noto Serif|Commissioner|Literata) Variable/g;
+const fontFiles = new Map<string, Promise<string>>();
+const fontCss = new Map<string, string>();
+
+function fontFile(url: string) {
+  let p = fontFiles.get(url);
+  if (!p) {
+    p = fetch(url).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status))))).then((b) => new Promise<string>((done, fail) => {
+      const r = new FileReader();
+      r.onload = () => done(String(r.result).replace(/^data:[^;,]*/, 'data:font/woff2'));
+      r.onerror = () => fail(r.error);
+      r.readAsDataURL(b);
+    }));
+    p.catch(() => fontFiles.delete(url));
+    fontFiles.set(url, p);
+  }
+  return p;
+}
+
+/** Which fonts a graphic wants, as a key: the names and the ranges of its letters. */
+function fontsWanted(html: string) {
+  if (/@font-face/i.test(html)) return '';
+  const names = [...new Set(html.match(OWN_FONTS) || [])].sort();
+  if (!names.length) return '';
+  // Small steps of 32 letters: enough to tell Greek from Cyrillic, and few enough to be a key.
+  const letters = [...new Set(Array.from(html, (c) => c.codePointAt(0)! >> 5))].filter((n) => n > 5).sort((a, b) => a - b);
+  return JSON.stringify([names, letters, /italic/i.test(html)]);
+}
+
+async function makeFontCss(key: string) {
+  const [names, letters, italic] = JSON.parse(key) as [string[], number[], boolean];
+  const wanted = (range: string) => !range || range.split(',').some((r) => {
+    const m = r.trim().match(/^U\+([0-9a-f]+)(?:-([0-9a-f]+))?$/i);
+    if (!m) return false;
+    const [from, to] = [parseInt(m[1], 16), parseInt(m[2] || m[1], 16)];
+    // Digits and Latin letters always: a counter writes its own.
+    return (from <= 0x20 && to >= 0x7f) || letters.some((n) => from <= n * 32 + 31 && to >= n * 32);
+  });
+  const rules: Promise<string>[] = [];
+  for (const sheet of Array.from(document.styleSheets)) {
+    let list: CSSRule[] = [];
+    try {
+      list = Array.from(sheet.cssRules);
+    } catch {
+      continue;
+    }
+    for (const rule of list) {
+      if (!(rule instanceof CSSFontFaceRule)) continue;
+      const s = rule.style;
+      if (!names.includes(s.getPropertyValue('font-family').replace(/["']/g, '').trim())) continue;
+      if (!italic && s.getPropertyValue('font-style').includes('italic')) continue;
+      if (!wanted(s.getPropertyValue('unicode-range'))) continue;
+      const url = s.getPropertyValue('src').match(/url\(["']?([^"')]+)/)?.[1];
+      if (!url) continue;
+      const css = rule.cssText;
+      rules.push(fontFile(new URL(url, sheet.href || document.baseURI).href).then((data) => css.replace(/src:\s*[^;]+;/, `src:url(${data}) format("woff2");`), () => ''));
+    }
+  }
+  return (await Promise.all(rules)).join('');
+}
+
+/** The rules for a graphic's fonts; null until the files are read. */
+function useFontCss(html: string) {
+  const key = useMemo(() => fontsWanted(html), [html]);
+  const [, again] = useState(0);
+  useEffect(() => {
+    if (!key) return;
+    // Another graphic with the same letters may have read them since this one was drawn.
+    if (fontCss.has(key)) return again((n) => n + 1);
+    let live = true;
+    makeFontCss(key).catch(() => '').then((css) => {
+      fontCss.set(key, css);
+      if (live) again((n) => n + 1);
+    });
+    return () => void (live = false);
+  }, [key]);
+  return key ? fontCss.get(key) ?? null : '';
+}
+
+// A graphic lives in a process of its own, so the exporter has to know when a moment of it has reached the screen: a
+// heavy one gets there well after its script has run, and an export that did not wait showed it one picture late. A
+// few marks go into the page with every moment, dots nobody can see, and the browser reports when one was shown (Element
+// Timing). They are spread out, because a graphic can lie partly outside the picture. Where no report comes it goes on
+// after half a second.
+const SHOWN = `var mark=null,marks=0,waiting=null,tells=false;
+try{new PerformanceObserver(function(l){l.getEntries().forEach(function(e){if(waiting&&e.identifier===waiting.name){var w=waiting;waiting=null;clearTimeout(w.timer);w.go();}});}).observe({type:'element'});tells=true;}catch(e){}
+function shown(go){
+  if(!tells){requestAnimationFrame(function(){requestAnimationFrame(function(){requestAnimationFrame(go);});});return;}
+  if(waiting)clearTimeout(waiting.timer);
+  var name='montaz-'+(++marks),e=document.createElement('montaz-marks');e.style.cssText='all:initial';
+  for(var i=0;i<9;i++){var o=document.createElement('montaz-mark');o.setAttribute('elementtiming',name);o.textContent='.';
+    o.style.cssText='all:initial;position:fixed;left:'+(3+i%3*47)+'%;top:'+(3+Math.floor(i/3)*47)+'%;font:4px/4px sans-serif;color:rgba(0,0,0,.004);pointer-events:none';e.appendChild(o);}
+  if(mark)mark.remove();document.body.appendChild(mark=e);
+  waiting={name:name,go:go,timer:setTimeout(function(){waiting=null;go();},500)};}`;
+// In the window nothing waits for the answer.
+const NOT_WAITED = 'function shown(go){requestAnimationFrame(go);}';
+const exporting = () => document.body.classList.contains('render');
+
 const runtime = (id: string) => `<script>(function(){
 var dur=0;
 function apply(t){
@@ -252,11 +353,9 @@ function apply(t){
   for(var i=0;i<as.length;i++){try{as[i].pause();as[i].currentTime=t*1000;}catch(e){}}
   if(typeof window.onFrame==='function'){try{window.onFrame(t,dur);}catch(e){console.error(e);}}
 }
-var painted=0;
+${exporting() ? SHOWN : NOT_WAITED}
 window.addEventListener('message',function(e){var m=e.data;if(!m||m.type!=='montaz:seek')return;dur=m.duration;apply(m.t);
-  var ack=function(){painted++;parent.postMessage({type:'montaz:ack',id:${JSON.stringify(id)},seq:m.seq},'*');};
-  // The frame's very first picture can take a few frames to reach the screen (a new process, a big SVG): wait for it.
-  if(painted)requestAnimationFrame(ack);else requestAnimationFrame(function(){requestAnimationFrame(function(){requestAnimationFrame(ack);});});});
+  shown(function(){parent.postMessage({type:'montaz:ack',id:${JSON.stringify(id)},seq:m.seq},'*');});});
 // A frame made before the page was laid out can run its scripts at size 0 (the exporter's first frame): drawings
 // sized from innerWidth then stay empty. Start such a frame once more, now that it has a size (window.name survives).
 var w0=innerWidth;
@@ -272,19 +371,28 @@ if(document.readyState==='complete')ready();else window.addEventListener('load',
 const GRAPHIC_CSP =
   "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline' https: data:; img-src data: blob: https:; font-src data: https:; media-src data: blob: https:; connect-src 'none'; form-action 'none'\">";
 
-function graphicDoc(id: string, html: string) {
-  const base = '<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}*{box-sizing:border-box}</style>';
+function graphicDoc(id: string, html: string, fonts = '') {
+  const base = (fonts ? `<style>${fonts}</style>` : '') + '<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}*{box-sizing:border-box}</style>';
   if (/<html[\s>]/i.test(html)) {
-    let doc = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => m + GRAPHIC_CSP) : html.replace(/<html[^>]*>/i, (m) => m + '<head>' + GRAPHIC_CSP + '</head>');
+    const own = fonts ? `<style>${fonts}</style>` : '';
+    let doc = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => m + GRAPHIC_CSP + own) : html.replace(/<html[^>]*>/i, (m) => m + '<head>' + GRAPHIC_CSP + own + '</head>');
     return /<\/body>/i.test(doc) ? doc.replace(/<\/body>/i, runtime(id) + '</body>') : doc + runtime(id);
   }
   return `<!doctype html><html><head><meta charset="utf-8">${GRAPHIC_CSP}${base}</head><body>${html}${runtime(id)}</body></html>`;
 }
 
-function GraphicEl({ clip, local, width, height, html }: { clip: Clip; local: number; width: number; height: number; html?: string }) {
+/** A graphic at a moment of its clip. Until its fonts are read nothing is drawn; the export waits meanwhile (data-graphic-active). */
+export function GraphicEl(props: { clip: Clip; local: number; width: number; height: number; html?: string }) {
+  const { clip, width, height } = props;
+  const drawn = useMemo(() => (clip.piece ? pieceHtml(clip.piece, { width, height, duration: clip.duration }) : ''), [clip.piece, width, height, clip.duration]);
+  const source = props.html ?? (clip.piece ? drawn : clip.html ?? '');
+  const fonts = useFontCss(source);
+  return fonts == null ? null : <GraphicFrame {...props} source={source} fonts={fonts} />;
+}
+
+function GraphicFrame({ clip, local, width, height, source, fonts }: { clip: Clip; local: number; width: number; height: number; source: string; fonts: string }) {
   const ref = useRef<HTMLIFrameElement>(null);
-  const source = html ?? clip.html ?? '';
-  const doc = useMemo(() => graphicDoc(clip.id, source), [clip.id, source]);
+  const doc = useMemo(() => graphicDoc(clip.id, source, fonts), [clip.id, source, fonts]);
   useLayoutEffect(() => {
     graphics.set(clip.id, { win: null, ready: false, sent: 0, acked: 0, last: null });
     return () => void graphics.delete(clip.id);
@@ -890,6 +998,11 @@ export async function settle() {
   });
   stage.querySelectorAll<HTMLElement>('[data-graphic-active]').forEach((el) => {
     const id = el.dataset.graphicActive!;
+    // Not seen at all at this moment (the first picture of a fade, outside the picture): nothing of it can be late, and
+    // the browser draws nothing of a frame outside the picture, so its answer would never come.
+    const box = el.getBoundingClientRect();
+    const all = stage.getBoundingClientRect();
+    if (el.closest<HTMLElement>('[style*="opacity: 0;"]') || box.right <= all.left || box.left >= all.right || box.bottom <= all.top || box.top >= all.bottom) return;
     waits.push(
       until(() => {
         const g = graphics.get(id);

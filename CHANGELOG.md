@@ -1,5 +1,20 @@
 # Changelog
 
+## Not released yet
+
+**Ready graphics**
+- A new panel, *Graphics*: 20 pieces that move by themselves, one click each. Name labels, a label with an icon, a place with a pin, three titles and an end card, a counter, a bar chart, a countdown, a list, a map with your route, a hand-drawn arrow and circle, an icon, film grain, a light leak, the marks of an old video camera, cinema bars, confetti. Point at one to see it move.
+- Their words, colours, letters and size are fields on the right; no code. They fit every shape of video, and long words get smaller instead of leaving the picture. 66 icons to choose from.
+- The map knows about 75 more places, Greek towns and islands and European cities, in Greek and in English. Any other place takes its latitude and longitude after its name.
+- Claude and ChatGPT put them in by themselves (`piece` in `add_clips` and `update_clips`; the guide `graphics` lists them), and are told when a place is not on the map.
+
+**Mended**
+- Graphics that take long to draw were exported one picture late, and empty at their start. The exporter now waits until each moment has really been shown.
+- A graphic wholly outside the picture, or not visible yet, held up every picture of the export for seconds.
+- The fonts of Montaz (Manrope, Commissioner, Inter…) now really reach HTML graphics.
+- A place name with HTML in it could break the map.
+- A new track goes to its place by number: V4 lies between V3 and V5, whichever was made first.
+
 ## 0.9.1
 
 (0.9.0 was never released.)

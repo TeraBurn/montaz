@@ -93,5 +93,27 @@ const steps = (n, from, step = 1) => Array.from({ length: n }, (_, k) => from + 
   const slow = await exported(p, { workers: 1 });
   check('of a film with a moment that takes long to draw', slow.st, slow.got, steps(9, 30));
 }
+{
+  // Graphics are drawn by another process, and a heavy one needs long: every exported picture must still show the
+  // graphic at its own moment. This one counts like the recording above, over 260 words that all change.
+  let p = store.createProject('heavy graphic', '16:9', 30);
+  const words = Array.from({ length: 260 }, (_, i) => `<b>word${i} </b>`).join('');
+  const html = (from) => `<style>i{position:absolute;top:0;width:50%;height:66%}#w{position:absolute;top:66%;width:100%;height:34%;overflow:hidden;font:700 40px sans-serif;color:#fff;text-shadow:0 4px 18px #000}</style><i id="a"></i><i id="b" style="left:50%"></i><div id="w">${words}</div><script>
+    var q=document.querySelectorAll('b');function grey(d){var v=Math.round((4+13*d)*255/219);return'rgb('+v+','+v+','+v+')'}
+    window.onFrame=function(t){var n=Math.round(t*30)+${from};a.style.background=grey(n%16);b.style.background=grey(n>>4);for(var i=0;i<q.length;i++){q[i].style.fontSize=30+((n+i)%9)*2.3+'px'}}</script>`;
+  for (let i = 0; i < 3; i++) model.addClip(p, { type: 'graphic', html: html(i * 30), start: i, duration: 1 });
+  // Beside them: one quite and one mostly outside the picture, and one that is not seen yet at its first moment. None
+  // of them may keep the export waiting.
+  model.addClip(p, { type: 'graphic', html: '<p>.</p>', start: 0, duration: 1, x: 1.6 }, 'V3');
+  model.addClip(p, { type: 'graphic', html: '<p>.</p>', start: 0, duration: 1, x: 1.4, y: 1.4 }, 'V4');
+  model.addClip(p, { type: 'graphic', html: '<p>.</p>', start: 1, duration: 2, fadeIn: 0.5 }, 'V3');
+  store.saveProject(p);
+  const heavy = await exported(p, { workers: 1 });
+  check('of a heavy graphic', heavy.st, heavy.got, steps(90, 0));
+  if (heavy.st.seconds > 40) {
+    console.log(`  ${heavy.st.seconds} s for 3 s of film: the export waited for graphics that are not seen`);
+    failed = true;
+  }
+}
 fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(failed ? 1 : 0);

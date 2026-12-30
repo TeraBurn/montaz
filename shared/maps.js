@@ -83,6 +83,87 @@ export const PLACES = {
   'Στενά του Γιβραλτάρ': P(-5.6, 35.95, 'pin'),
   'Βόσπορος': P(29.06, 41.12, 'pin'),
   'Δαρδανέλια': P(26.4, 40.2, 'pin'),
+  'Ιωάννινα': P(20.85, 39.66, 'pin'),
+  'Μέτσοβο': P(21.18, 39.77, 'pin'),
+  'Τρίκαλα': P(21.77, 39.56, 'pin'),
+  'Καλαμπάκα': P(21.63, 39.7, 'pin'),
+  'Μετέωρα': P(21.63, 39.72, 'pin'),
+  'Λίμνη Πλαστήρα': P(21.74, 39.3, 'pin'),
+  'Καρδίτσα': P(21.92, 39.36, 'pin'),
+  'Λάρισα': P(22.42, 39.64, 'pin'),
+  'Βόλος': P(22.94, 39.36, 'pin'),
+  'Πήλιο': P(23.05, 39.44, 'pin'),
+  'Όλυμπος': P(22.35, 40.08, 'pin'),
+  'Κατερίνη': P(22.5, 40.27, 'pin'),
+  'Κοζάνη': P(21.79, 40.3, 'pin'),
+  'Γρεβενά': P(21.43, 40.08, 'pin'),
+  'Καστοριά': P(21.27, 40.52, 'pin'),
+  'Φλώρινα': P(21.41, 40.78, 'pin'),
+  'Σέρρες': P(23.55, 41.09, 'pin'),
+  'Δράμα': P(24.15, 41.15, 'pin'),
+  'Καβάλα': P(24.41, 40.94, 'pin'),
+  'Ξάνθη': P(24.88, 41.13, 'pin'),
+  'Κομοτηνή': P(25.4, 41.12, 'pin'),
+  'Αλεξανδρούπολη': P(25.87, 40.85, 'pin'),
+  'Λαμία': P(22.43, 38.9, 'pin'),
+  'Καρπενήσι': P(21.79, 38.91, 'pin'),
+  'Δελφοί': P(22.5, 38.48, 'pin'),
+  'Χαλκίδα': P(23.6, 38.46, 'pin'),
+  'Κόρινθος': P(22.93, 37.94, 'pin'),
+  'Ναύπλιο': P(22.8, 37.57, 'pin'),
+  'Τρίπολη': P(22.37, 37.51, 'pin'),
+  'Σπάρτη': P(22.43, 37.07, 'pin'),
+  'Καλαμάτα': P(22.11, 37.04, 'pin'),
+  'Μονεμβασιά': P(23.05, 36.69, 'pin'),
+  'Χανιά': P(24.02, 35.51, 'pin'),
+  'Ρέθυμνο': P(24.47, 35.37, 'pin'),
+  'Λευκάδα': P(20.65, 38.72, 'pin'),
+  'Κεφαλονιά': P(20.55, 38.2, 'pin'),
+  'Ζάκυνθος': P(20.8, 37.78, 'pin'),
+  'Θάσος': P(24.7, 40.7, 'pin'),
+  'Λήμνος': P(25.2, 39.9, 'pin'),
+  'Σκιάθος': P(23.48, 39.17, 'pin'),
+  'Σκόπελος': P(23.7, 39.12, 'pin'),
+  'Μύκονος': P(25.35, 37.45, 'pin'),
+  'Πάρος': P(25.18, 37.06, 'pin'),
+  'Νάξος': P(25.48, 37.05, 'pin'),
+  'Σαντορίνη': P(25.43, 36.4, 'pin'),
+  'Μήλος': P(24.43, 36.7, 'pin'),
+  'Κως': P(27.2, 36.85, 'pin'),
+  'Κάρπαθος': P(27.15, 35.55, 'pin'),
+  'Λευκωσία': P(33.36, 35.17, 'pin'),
+  'Λεμεσός': P(33.03, 34.69, 'pin'),
+  'Τίρανα': P(19.82, 41.33, 'pin'),
+  'Σόφια': P(23.32, 42.7, 'pin'),
+  'Βουκουρέστι': P(26.1, 44.43, 'pin'),
+  'Βελιγράδι': P(20.46, 44.8, 'pin'),
+  'Βουδαπέστη': P(19.04, 47.5, 'pin'),
+  'Βιέννη': P(16.37, 48.21, 'pin'),
+  'Πράγα': P(14.42, 50.09, 'pin'),
+  'Βερολίνο': P(13.4, 52.52, 'pin'),
+  'Μόναχο': P(11.58, 48.14, 'pin'),
+  'Ζυρίχη': P(8.54, 47.37, 'pin'),
+  'Ρώμη': P(12.5, 41.9, 'pin'),
+  'Νάπολη': P(14.27, 40.85, 'pin'),
+  'Μπάρι': P(16.87, 41.12, 'pin'),
+  'Μιλάνο': P(9.19, 45.46, 'pin'),
+  'Παρίσι': P(2.35, 48.86, 'pin'),
+  'Βρυξέλλες': P(4.35, 50.85, 'pin'),
+  'Άμστερνταμ': P(4.9, 52.37, 'pin'),
+  'Λονδίνο': P(-0.13, 51.51, 'pin'),
+  'Βαρκελώνη': P(2.17, 41.39, 'pin'),
+  'Μαδρίτη': P(-3.7, 40.42, 'pin'),
+  'Λισαβόνα': P(-9.14, 38.72, 'pin'),
+  'Κάιρο': P(31.24, 30.04, 'pin'),
+};
+// The same places by their English names.
+const ENGLISH = {
+  'Mediterranean': 'Μεσόγειος', 'Aegean': 'Αιγαίο', 'Ionian': 'Ιόνιο', 'Adriatic': 'Αδριατική', 'Black Sea': 'Μαύρη Θάλασσα', 'Red Sea': 'Ερυθρά Θάλασσα',
+  'Greece': 'Ελλάδα', 'Italy': 'Ιταλία', 'Spain': 'Ισπανία', 'Portugal': 'Πορτογαλία', 'France': 'Γαλλία', 'Turkey': 'Τουρκία', 'Albania': 'Αλβανία', 'Croatia': 'Κροατία', 'Bulgaria': 'Βουλγαρία', 'Cyprus': 'Κύπρος', 'Egypt': 'Αίγυπτος', 'Tunisia': 'Τυνησία', 'Morocco': 'Μαρόκο',
+  'Crete': 'Κρήτη', 'Rhodes': 'Ρόδος', 'Corfu': 'Κέρκυρα', 'Lesbos': 'Λέσβος', 'Chios': 'Χίος', 'Samos': 'Σάμος', 'Cyclades': 'Κυκλάδες', 'Peloponnese': 'Πελοπόννησος', 'Athens': 'Αθήνα', 'Piraeus': 'Πειραιάς', 'Thessaloniki': 'Θεσσαλονίκη', 'Patras': 'Πάτρα', 'Heraklion': 'Ηράκλειο', 'Chania': 'Χανιά', 'Ioannina': 'Ιωάννινα', 'Larissa': 'Λάρισα', 'Volos': 'Βόλος', 'Meteora': 'Μετέωρα', 'Olympus': 'Όλυμπος', 'Kavala': 'Καβάλα', 'Delphi': 'Δελφοί', 'Corinth': 'Κόρινθος', 'Nafplio': 'Ναύπλιο', 'Sparta': 'Σπάρτη', 'Kalamata': 'Καλαμάτα',
+  'Kefalonia': 'Κεφαλονιά', 'Zakynthos': 'Ζάκυνθος', 'Thassos': 'Θάσος', 'Skiathos': 'Σκιάθος', 'Mykonos': 'Μύκονος', 'Paros': 'Πάρος', 'Naxos': 'Νάξος', 'Santorini': 'Σαντορίνη', 'Milos': 'Μήλος', 'Kos': 'Κως',
+  'Sicily': 'Σικελία', 'Sardinia': 'Σαρδηνία', 'Corsica': 'Κορσική', 'Malta': 'Μάλτα', 'Venice': 'Βενετία', 'Marseille': 'Μασσαλία', 'Istanbul': 'Κωνσταντινούπολη', 'Izmir': 'Σμύρνη', 'Alexandria': 'Αλεξάνδρεια', 'Suez': 'Σουέζ', 'Gibraltar': 'Γιβραλτάρ',
+  'Nicosia': 'Λευκωσία', 'Limassol': 'Λεμεσός', 'Tirana': 'Τίρανα', 'Sofia': 'Σόφια', 'Bucharest': 'Βουκουρέστι', 'Belgrade': 'Βελιγράδι', 'Budapest': 'Βουδαπέστη', 'Vienna': 'Βιέννη', 'Prague': 'Πράγα', 'Berlin': 'Βερολίνο', 'Munich': 'Μόναχο', 'Zurich': 'Ζυρίχη', 'Rome': 'Ρώμη', 'Naples': 'Νάπολη', 'Bari': 'Μπάρι', 'Milan': 'Μιλάνο', 'Paris': 'Παρίσι', 'Brussels': 'Βρυξέλλες', 'Amsterdam': 'Άμστερνταμ', 'London': 'Λονδίνο', 'Barcelona': 'Βαρκελώνη', 'Madrid': 'Μαδρίτη', 'Lisbon': 'Λισαβόνα', 'Cairo': 'Κάιρο',
 };
 // Routes and waterways drawn often enough to have a name (as in a story project's MedMap).
 export const ROUTES = {
@@ -94,7 +175,7 @@ ROUTES['σουεζ'] = ROUTES.suez;
 // The Suez Canal, from Suez to Port Said.
 export const CANAL = [[32.56, 29.92], [32.36, 30.35], [32.33, 30.85], [32.31, 31.3]];
 
-const BY_NORM = new Map(Object.entries(PLACES).map(([k, v]) => [normWord(k), [k, v]]));
+const BY_NORM = new Map([...Object.entries(ENGLISH).map(([en, k]) => [normWord(en), [en, PLACES[k]]]), ...Object.entries(PLACES).map(([k, v]) => [normWord(k), [k, v]])]);
 
 /** A place by name (accents and case ignored), or null. */
 export function findPlace(name) {
@@ -165,7 +246,7 @@ export function mapHtml(opts) {
 .pin i{display:block;border-radius:50%;background:${c.accent};box-shadow:0 0 0 .25em rgba(255,207,74,.35);flex:none}
 </style><div id="m"><svg id="s" width="${MAP_AREA.width}" height="${MAP_AREA.height}" viewBox="0 0 ${MAP_AREA.width} ${MAP_AREA.height}"><path class="shadow" id="sh" d="${MAP_LAND}"/><path class="land" id="land" d="${MAP_LAND}"/><path class="borders" id="bd" d="${MAP_BORDERS}"/>${routeEls}</svg>${labelEls}${fishEls}<div style="position:absolute;opacity:0;pointer-events:none"><span style="font-family:'Literata Variable';font-style:italic;font-weight:700">Αα</span><span style="font-family:'Commissioner Variable';font-weight:600">Αα</span></div></div>
 <script>(function(){
-var C=${JSON.stringify(cfg)};
+var C=${JSON.stringify(cfg).replace(/</g, "\\u003c")};
 var A=C.area,PER=A.width/(A.east-A.west)*60;
 function ease(k){k=Math.max(0,Math.min(1,k));return k<.5?4*k*k*k:1-Math.pow(-2*k+2,3)/2}
 function cam(t){var ks=C.camera;if(t<=ks[0].t||ks.length<2)return ks[0];for(var i=1;i<ks.length;i++){if(t<=ks[i].t){var a=ks[i-1],b=ks[i],k=ease((t-a.t)/Math.max(.001,b.t-a.t));return{xy:[a.xy[0]+(b.xy[0]-a.xy[0])*k,a.xy[1]+(b.xy[1]-a.xy[1])*k],zoom:Math.exp(Math.log(a.zoom)+(Math.log(b.zoom)-Math.log(a.zoom))*k)}}}return ks[ks.length-1]}

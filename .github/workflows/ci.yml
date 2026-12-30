@@ -60,6 +60,10 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 10
         run: node test/accuracy.mjs
+      - name: Ready graphics
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
+        run: node test/graphics.mjs
       - name: Pictures read from the recordings
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 10

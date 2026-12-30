@@ -90,6 +90,22 @@ const gid = proj.txt.match(/- (g\w+) \| graphic/)[1];
 await call('update_clips', { updates: [{ id: gid, transition: { kind: 'wipe-up', duration: 0.4 } }] });
 if (!/transition=wipe-up 0\.4s/.test((await call('get_project')).txt)) throw new Error('the transition is not in the project');
 await call('update_clips', { updates: [{ id: gid, transition: null }] });
+// Ready graphics: listed in the guide, added and changed by their fields, refused with the reason.
+{
+  const guide = (await call('guide', { about: 'graphics' })).txt;
+  if (!/- \*\*counter\*\*/.test(guide) || /\{\{/.test(guide)) throw new Error('the guide does not list the ready graphics');
+  const added = await call('add_clips', { clips: [{ piece: { id: 'place', title: 'Old harbour' }, start: 2, track: 'V6' }] });
+  const id = added.txt.match(/- (g\w+) .*place "Old harbour"/)?.[1];
+  if (!id) throw new Error('the ready graphic is not told: ' + added.txt);
+  await call('update_clips', { updates: [{ id, piece: { sub: 'May' } }] });
+  if (!/piece=\{"id":"place","title":"Old harbour","sub":"May"\}/.test((await call('get_project')).txt)) throw new Error('get_project does not show the piece');
+  const lost = await call('add_clips', { clips: [{ piece: { id: 'route', stops: ['Rhodes', 'Nowhere hut'] } }], __expectError: true });
+  if (!/does not know "Nowhere hut"/.test(lost.txt)) throw new Error('a place the map does not know was taken: ' + lost.txt);
+  const wrong = await call('update_clips', { updates: [{ id, piece: { colour: 'red' } }], __expectError: true });
+  if (!/has no "colour"\. It takes: title/.test(wrong.txt)) throw new Error('an unknown field was taken: ' + wrong.txt);
+  if (/route/.test((await call('get_project')).txt)) throw new Error('the refused graphic is in the project');
+  await call('remove_clips', { ids: [id] });
+}
 await call('set_captions', { enabled: true, preset: 'karaoke' });
 await call('get_transcript');
 const fr = await call('render_frames', { times: [1, 2.8] });

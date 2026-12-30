@@ -24,6 +24,7 @@ For people and AI apps that change Montaz itself. (Editing videos with it: the `
 - `feed.js`: which part of a video's picture a clip shows, and at what size. `plain.js`: which moments are footage and nothing else.
 - `check.js`: what looks wrong in a film, from the timeline alone.
 - `kinds.js`: what an AI app should know about each kind of video. `request.js`: a video ordered in the window, put into words.
+- `graphics.js`, `graphics-draw.js`, `icon-data.js`: the ready graphics. The first says what there is and what each takes (names in both languages, limits), the second draws them as HTML. A project keeps only `piece: { id, …values }`, so a better drawing reaches old projects too: never change what a field means. A new piece is an entry in each file and nothing else; the window, the tools and the guide read them. The icons are made by `scripts/make-icons.mjs`.
 - `story.js`, `recipes.js`, `looks.js`, `gfx.js`, `maps.js`: whole videos in scenes, and what they are drawn with.
 
 ### `core/`
@@ -54,6 +55,7 @@ Each prints what it checked and ends with an error when something is wrong. They
 |---|---|
 | anything | `node test/names.mjs` (2 s: names that are not defined, texts of the window without Greek) |
 | `shared/model.js`, `src/Stage.tsx`, `electron/render.mjs` | `npm test`, `node test/accuracy.mjs`, `node test/mcp.mjs` |
+| `shared/graphics.js`, `shared/graphics-draw.js`, `shared/maps.js` | `node test/graphics.mjs` (every piece in three shapes, words that are too long, words that try to get out) |
 | `core/frames.mjs`, `core/feed.mjs`, `shared/feed.js`, `src/feed.ts` | `node test/frames.mjs`, `node test/accuracy.mjs` |
 | `core/direct.mjs`, `shared/plain.js` | `node test/direct.mjs` |
 | `core/light.mjs`, `core/media.mjs`, `src/light.ts` | `node test/light.mjs` |
@@ -80,6 +82,8 @@ Each prints what it checked and ends with an error when something is wrong. They
 
 **Exports**
 - The exporter captures an offscreen Chromium window. A captured picture counts only when the counter strip under the stage shows the frame that was asked for, and the strip changes *after* everything is drawn (`RenderApp.tsx`). Pictures of videos come from FFmpeg by their time (`core/feed.mjs`); where a `<video>` must be used after all, its picture is copied to a canvas and checked by its media timestamp (`drawExact` in `Stage.tsx`). Keep these checks: `test/accuracy.mjs` fails without them.
+- A graphic lives in a process of its own. That its script has run does not mean that its picture is on the screen, and waiting a number of animation frames does not help. In the exporter it marks every moment with a few invisible dots and answers when the browser reports them shown (Element Timing, `SHOWN` in `Stage.tsx`); `accuracy.mjs` has heavy graphics for it.
+- A graphic's script can run before its frame has a size and before its fonts are in: whatever is measured once must be measured again after both.
 - Where one video fills the frame and nothing lies on it, its pictures go straight from the recording to the encoder. `shared/plain.js` must follow every rule of `Stage.tsx` about what covers what: a new effect that `Stage.tsx` draws needs a line there.
 - Exports, repairs and everything that measures read the recording itself (`sourceFile`), never a light copy.
 - Without a graphics card the browser makes the blue of HD video paler than it is. The page finds out by drawing pure blue (`src/feed.ts`) and then gets its pictures as RGB from FFmpeg.

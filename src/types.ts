@@ -79,6 +79,8 @@ export interface Clip {
   style?: TextStyle;
   anim?: string;
   html?: string;
+  /** Graphics: one of the ready ones (shared/graphics.js) and its words, numbers and colours, instead of HTML. */
+  piece?: { id: string; [field: string]: string | number | boolean };
   /** Pictures: gentle swimming (1 = normal), mirrored, soft drop shadow. */
   swim?: number;
   seed?: string;

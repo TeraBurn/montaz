@@ -92,7 +92,12 @@ Press **?** in the editor to see them. On a Mac use Cmd instead of Ctrl.
 
 **Text** panel: title, subtitle, label, lower third, serif. Each lands at the playhead on the overlay track. In the inspector: the words, font, size, weight, colour, outline, box, alignment, shadow, capitals and an entrance animation (fade, pop, slide up, typewriter).
 
-**Motion graphics** are small HTML/CSS pages shown over the video and scrubbed with the timeline. The AI writes them for you ("an animated label with the fish's Latin name"), or edit the HTML in the inspector. For safety they run in a sandbox: they can load fonts and pictures but cannot send anything anywhere.
+**Ready graphics**: the *Graphics* panel has 20 that move by themselves: name labels, a place with a pin, titles, an end card, a counter, a bar chart, a countdown, a list, a map with a route, an arrow, a circle, an icon, film grain, a light leak, an old video camera, cinema bars, confetti. Point at one to see it move, click to put it at the playhead. Its words, colours, letters and size are in the inspector. How long it lasts is the length of the clip: it goes out by itself at the end.
+- *Route on the map*: one stop in each line. When a place is not known, write its latitude and longitude after the name: `Hut 39.30, 21.75` (a right click in Google Maps shows them).
+- *Bar chart*: one bar in each line, `Saturday: 14`.
+- *Film grain*, *Video camera* and *Cinema bars* over a whole film make its export slower, because every picture has to be drawn.
+
+**Your own motion graphics** are small HTML/CSS pages shown over the video and scrubbed with the timeline (*Graphics* → *Your own*). The AI writes them for you ("an animated label with the fish's Latin name"), or edit the HTML in the inspector. For safety they run in a sandbox: they can load fonts and pictures but cannot send anything anywhere.
 
 **Lottie animations** (`.json` or `.lottie`, from LottieFiles or After Effects with Bodymovin) are imported like any file and play with the timeline. Inspector: speed, *Loop*, *Fit*, position and size. They run in the same sandbox as motion graphics, and code inside a Lottie file (expressions) is not run.
 
